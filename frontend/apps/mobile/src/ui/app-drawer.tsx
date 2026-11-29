@@ -282,7 +282,8 @@ function createStyles(theme: Theme) {
 			right: 0,
 			bottom: 0,
 			left: 0,
-			backgroundColor: colors.backdrop,
+			// 半透明遮罩：平板宽屏下抽屉只占 360px，右侧内容必须还能看见。
+			backgroundColor: colors.modalBackdrop,
 		},
 		panel: {
 			position: "absolute",

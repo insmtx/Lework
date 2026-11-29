@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ComponentRef, type Ref, useCallback, useEffect, useState } from "react";
 import {
 	Keyboard,
 	type KeyboardEvent,
@@ -43,6 +43,8 @@ export interface GlobalComposerProps {
 	onPickTarget?: () => void;
 	/** 会话页标题已经写明了对象，再显示 chip 就是重复信息。 */
 	showChip?: boolean;
+	/** 会话页用它把光标预置到输入框；其它页面不传。 */
+	inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }
 
 /**
@@ -145,6 +147,7 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					<Text style={styles.attachText}>＋</Text>
 				</Pressable>
 				<TextInput
+					ref={props.inputRef}
 					style={styles.input}
 					value={props.value}
 					onChangeText={props.onChangeText}

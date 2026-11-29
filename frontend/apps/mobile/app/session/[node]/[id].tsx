@@ -1,6 +1,14 @@
 import { attachmentNote, type PendingPermission, type Session } from "@lework/api";
-import { router, useLocalSearchParams } from "expo-router";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import {
+	type ComponentRef,
+	Fragment,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	FlatList,
 	Modal,
@@ -280,6 +288,18 @@ export default function SessionScreen() {
 	const sendingRef = useRef(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [switcherOpen, setSwitcherOpen] = useState(false);
+	const composerRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+	// 打开会话即把光标放进输入框：平板接了键盘时，用户直接敲字应该落在输入框，
+	// 而不是丢在页面上。延迟一拍等导航转场结束，否则聚焦会被转场吞掉。
+	// 依赖 settings/sessionID：冷启动时输入框晚于页面挂载、切会话也不重新聚焦。
+	useFocusEffect(
+		// biome-ignore lint/correctness/useExhaustiveDependencies: 切会话或设置就绪后需要重新聚焦
+		useCallback(() => {
+			const timer = setTimeout(() => composerRef.current?.focus(), 60);
+			return () => clearTimeout(timer);
+		}, [nodeID, sessionID, settings]),
+	);
 
 	// idle 结束标记与只有被隐藏的过程内容的消息不占位，列表里只剩真正可读的内容。
 	const visibleMessages = useMemo(
@@ -538,6 +558,7 @@ export default function SessionScreen() {
 			) : null}
 
 			<GlobalComposer
+				inputRef={composerRef}
 				target={{
 					projectKey: project?.key ?? `${nodeID}:${sessionID}`,
 					projectName: title,

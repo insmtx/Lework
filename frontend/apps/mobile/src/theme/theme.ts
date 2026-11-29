@@ -74,7 +74,7 @@ export interface ThemeColors {
 	badgeText: string;
 	/** 底部弹层/抽屉后面的遮罩。 */
 	modalBackdrop: string;
-	/** 抽屉全屏遮罩的底色，配合 Animated 透明度使用。 */
+	/** 全屏更新提示的不透明底色，需要盖住底层页面。 */
 	backdrop: string;
 }
 
