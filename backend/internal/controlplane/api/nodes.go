@@ -226,19 +226,8 @@ func (a *API) handleOpenCodeStop(w http.ResponseWriter, r *http.Request) {
 // handleOpenCodeLifecycle 转发进程启停；旧 agent 不上报 capabilities 时按
 // 支持处理，调用失败再让浏览器提示升级，避免按钮被永久隐藏。
 func (a *API) handleOpenCodeLifecycle(w http.ResponseWriter, r *http.Request, method string) {
-	nodeID := r.PathValue("id")
-	view, ok, err := a.findNode(r.Context(), nodeID)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
-		return
-	}
+	nodeID, ok := a.nodeWithCapabilities(w, r, method)
 	if !ok {
-		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
-		return
-	}
-	if len(view.Capabilities) > 0 && !slices.Contains(view.Capabilities, method) {
-		writeAPIError(w, http.StatusConflict, "capability_unavailable",
-			"node agent does not support "+method)
 		return
 	}
 
@@ -248,6 +237,87 @@ func (a *API) handleOpenCodeLifecycle(w http.ResponseWriter, r *http.Request, me
 		return
 	}
 	writeRawJSON(w, http.StatusOK, result)
+}
+
+// engineParams 是通用引擎生命周期请求的参数体。
+type engineParams struct {
+	Engine string `json:"engine"`
+}
+
+// handleListEngines 透传节点 agent 的 engine.list 结果。
+func (a *API) handleListEngines(w http.ResponseWriter, r *http.Request) {
+	nodeID, ok := a.nodeWithCapabilities(w, r, "engine.list")
+	if !ok {
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, "engine.list", nil)
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// handleEngineLifecycle 把 /engines/{engine}/{action} 映射到 engine.* 方法。
+//
+// 路径取值先于节点查询校验：非法 engine/action 不应当借 404 暴露节点是否存在。
+func (a *API) handleEngineLifecycle(w http.ResponseWriter, r *http.Request) {
+	engine := r.PathValue("engine")
+	if engine != "opencode" && engine != "codex" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode or codex")
+		return
+	}
+	var method string
+	switch r.PathValue("action") {
+	case "start":
+		method = "engine.start"
+	case "restart":
+		method = "engine.restart"
+	case "stop":
+		method = "engine.stop"
+	default:
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "action must be start, restart or stop")
+		return
+	}
+
+	nodeID, ok := a.nodeWithCapabilities(w, r, method, "engine."+engine)
+	if !ok {
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, method, engineParams{Engine: engine})
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// nodeWithCapabilities 是节点查询与能力门禁的共用前置逻辑；返回 false 表示
+// 响应已写好。required 为空时不做门禁。
+func (a *API) nodeWithCapabilities(w http.ResponseWriter, r *http.Request, required ...string) (string, bool) {
+	nodeID := r.PathValue("id")
+	view, ok, err := a.findNode(r.Context(), nodeID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return "", false
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+		return "", false
+	}
+	// 旧 agent 不上报 capabilities 时按支持处理，调用失败再由 agent 报错。
+	if len(view.Capabilities) > 0 {
+		for _, capability := range required {
+			if !slices.Contains(view.Capabilities, capability) {
+				writeAPIError(w, http.StatusConflict, "capability_unavailable",
+					"node agent does not support "+capability)
+				return "", false
+			}
+		}
+	}
+	return nodeID, true
 }
 
 // findNode 返回 nodeID 对应的节点视图；未登记时第二个返回值为 false。

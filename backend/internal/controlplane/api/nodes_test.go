@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,5 +183,111 @@ func TestClaimNodeRecordsOwnerAndClaimedAt(t *testing.T) {
 	}
 	if !ok || role != store.NodeRoleOwner {
 		t.Fatalf("role = %q, ok %v; want owner", role, ok)
+	}
+}
+
+// TestEngineRoutes 覆盖通用引擎路由：列表透传、启停动作映射、参数形状、
+// 非法取值与能力门禁，并钉住旧 /opencode/* 别名不被重新接线。
+func TestEngineRoutes(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNodeWithCapabilities("dev-box", []string{
+		"engine.list", "engine.start", "engine.restart", "engine.stop",
+		"engine.opencode", "engine.codex", "opencode.start",
+	})
+
+	t.Run("list", func(t *testing.T) {
+		const result = `[{"Name":"opencode","Running":true},{"Name":"codex","Running":false}]`
+		got := replyOK(t, agent, conn, result)
+		httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/engines", "")
+		requireStatus(t, httpRec, http.StatusOK)
+		if body := strings.TrimSpace(httpRec.Body.String()); body != result {
+			t.Fatalf("body = %q, want %q", body, result)
+		}
+		if frame := waitFrame(t, got); frame.Method != "engine.list" {
+			t.Fatalf("method = %q, want engine.list", frame.Method)
+		}
+	})
+
+	for _, tc := range []struct {
+		engine  string
+		action  string
+		method  string
+		outcome string
+	}{
+		{"codex", "start", "engine.start", `{"running":true}`},
+		{"opencode", "restart", "engine.restart", `null`},
+		{"opencode", "stop", "engine.stop", `null`},
+	} {
+		t.Run(tc.engine+" "+tc.action, func(t *testing.T) {
+			got := replyOK(t, agent, conn, tc.outcome)
+			httpRec := env.do(http.MethodPost,
+				"/api/nodes/"+rec.ID+"/engines/"+tc.engine+"/"+tc.action, "")
+			requireStatus(t, httpRec, http.StatusOK)
+			if body := strings.TrimSpace(httpRec.Body.String()); body != tc.outcome {
+				t.Fatalf("body = %q, want %q", body, tc.outcome)
+			}
+			frame := waitFrame(t, got)
+			if frame.Method != tc.method {
+				t.Fatalf("method = %q, want %q", frame.Method, tc.method)
+			}
+			var params engineParams
+			if err := json.Unmarshal(frame.Params, &params); err != nil {
+				t.Fatalf("decode params %q: %v", string(frame.Params), err)
+			}
+			if params.Engine != tc.engine {
+				t.Fatalf("params.engine = %q, want %q", params.Engine, tc.engine)
+			}
+		})
+	}
+
+	t.Run("invalid engine and action", func(t *testing.T) {
+		for _, tc := range []struct{ engine, action, wantMessage string }{
+			{"other", "start", "engine must be opencode or codex"},
+			{"codex", "launch", "action must be start, restart or stop"},
+		} {
+			httpRec := env.do(http.MethodPost,
+				"/api/nodes/"+rec.ID+"/engines/"+tc.engine+"/"+tc.action, "")
+			requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+			if body := decodeBody[apiError](t, httpRec); body.Message != tc.wantMessage {
+				t.Fatalf("message = %q, want %q", body.Message, tc.wantMessage)
+			}
+			requireNoFrame(t, agent)
+		}
+	})
+
+	t.Run("capability gating", func(t *testing.T) {
+		listNode, _, _ := env.addNodeWithCapabilities("list-less", []string{"engine.start"})
+		codexNode, _, _ := env.addNodeWithCapabilities("codex-less", []string{"engine.start"})
+		startNode, _, _ := env.addNodeWithCapabilities("start-less", []string{"engine.codex"})
+
+		requireErrorCode(t,
+			env.do(http.MethodGet, "/api/nodes/"+listNode.ID+"/engines", ""),
+			http.StatusConflict, "capability_unavailable")
+		requireErrorCode(t,
+			env.do(http.MethodPost, "/api/nodes/"+codexNode.ID+"/engines/codex/start", ""),
+			http.StatusConflict, "capability_unavailable")
+		requireErrorCode(t,
+			env.do(http.MethodPost, "/api/nodes/"+startNode.ID+"/engines/codex/start", ""),
+			http.StatusConflict, "capability_unavailable")
+	})
+
+	t.Run("legacy opencode alias", func(t *testing.T) {
+		got := replyOK(t, agent, conn, `null`)
+		httpRec := env.do(http.MethodPost, "/api/nodes/"+rec.ID+"/opencode/start", "")
+		requireStatus(t, httpRec, http.StatusOK)
+		if frame := waitFrame(t, got); frame.Method != "opencode.start" {
+			t.Fatalf("method = %q, want opencode.start", frame.Method)
+		}
+	})
+}
+
+// requireNoFrame 断言控制面没有向 agent 发出任何请求帧。
+func requireNoFrame(t *testing.T, agent *fakeAgent) {
+	t.Helper()
+
+	select {
+	case frame := <-agent.frames:
+		t.Fatalf("agent received unexpected frame %q", frame.Method)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
