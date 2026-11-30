@@ -3,7 +3,6 @@ import { type PrefetchPort, runPrefetch } from "./prefetch";
 
 function port(overrides: Partial<PrefetchPort> = {}): PrefetchPort {
 	return {
-		me: vi.fn().mockResolvedValue({}),
 		listNodes: vi.fn().mockResolvedValue([{ id: "n1" }]),
 		getNodeProjects: vi.fn().mockResolvedValue([{ canonical: "/work/a" }]),
 		listSessions: vi.fn().mockResolvedValue([{ id: "s1" }, { id: "s2" }]),

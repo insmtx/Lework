@@ -17,6 +17,7 @@ vi.mock("@lework/api", async (importOriginal) => {
 			return {
 				me,
 				logout: vi.fn(),
+				listMessages: vi.fn(),
 				getAuthMethods: vi
 					.fn()
 					.mockResolvedValue({ initialized: true, registration_mode: "closed" }),
@@ -61,6 +62,10 @@ describe("ConsoleShell", () => {
 
 		await act(async () => {
 			root.render(<ConsoleShell navigation={navigation}>content</ConsoleShell>);
+		});
+		// 缓存客户端在 me() 成功后还要落一次本地元数据，多等一个宏任务让门禁完成重渲染。
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 
 		expect(container.textContent).toContain("content");

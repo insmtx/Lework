@@ -1,6 +1,5 @@
 /** PrefetchPort 是预取需要的客户端能力，抽出来便于用假客户端测试。 */
 export interface PrefetchPort {
-	me(): Promise<unknown>;
 	listNodes(): Promise<{ id: string }[]>;
 	getNodeProjects(node: string): Promise<{ canonical: string }[]>;
 	listSessions(node: string, directory?: string): Promise<{ id: string }[]>;
@@ -30,12 +29,6 @@ function isNetworkError(error: unknown): boolean {
 export async function runPrefetch(port: PrefetchPort, now = Date.now()): Promise<void> {
 	const last = await port.getPrefetchedAt().catch(() => null);
 	if (last != null && now - last < PREFETCH_INTERVAL_MS) return;
-
-	try {
-		await port.me();
-	} catch {
-		return;
-	}
 
 	let stopped = false;
 	const targets: { node: string; session: string }[] = [];

@@ -121,6 +121,7 @@ export function createCachedApiClient(
 	};
 
 	let meta: Meta | null = null;
+	let prefetching = false;
 	let keysPromise: Promise<CacheKeys> | null = null;
 	const keys = (): Promise<CacheKeys> => {
 		keysPromise ??= namespace().then(cacheKeys);
@@ -276,6 +277,12 @@ export function createCachedApiClient(
 				await saveMeta({ authenticatedAt: Date.now(), accountID });
 			});
 			markOnline();
+			if (!prefetching) {
+				prefetching = true;
+				void cache.prefetch().finally(() => {
+					prefetching = false;
+				});
+			}
 			return me;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await clear();
@@ -333,7 +340,6 @@ export function createCachedApiClient(
 		},
 		prefetch() {
 			const port: PrefetchPort = {
-				me: () => client.me(),
 				listNodes: () => client.listNodes(),
 				getNodeProjects: (node) => client.getNodeProjects(node),
 				listSessions: (node, directory) => client.listSessions(node, directory),

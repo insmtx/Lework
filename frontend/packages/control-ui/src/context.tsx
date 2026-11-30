@@ -2,6 +2,7 @@
 
 import type { ApiClient } from "@lework/api";
 import { createContext, type ReactNode, useContext } from "react";
+import type { CacheSource } from "./cache/client";
 
 /**
  * ControlApiContextValue 是控制面 UI 与宿主应用之间的唯一接口。
@@ -17,6 +18,8 @@ export interface ControlApiContextValue {
 	eventsUrl?: string;
 	/** 构造 PTY WebSocket 地址；缺省按当前页面 origin 推导。 */
 	ptyUrl?: (parts: { nodeID: string; sessionID: string; ptyID: string }) => string;
+	/** 离线缓存状态；没有注入时控制台按纯在线处理。 */
+	cache?: CacheSource;
 }
 
 const ControlApiContext = createContext<ControlApiContextValue | null>(null);
@@ -25,10 +28,11 @@ export function ControlApiProvider({
 	client,
 	eventsUrl,
 	ptyUrl,
+	cache,
 	children,
 }: ControlApiContextValue & { children: ReactNode }) {
 	return (
-		<ControlApiContext.Provider value={{ client, eventsUrl, ptyUrl }}>
+		<ControlApiContext.Provider value={{ client, eventsUrl, ptyUrl, cache }}>
 			{children}
 		</ControlApiContext.Provider>
 	);
