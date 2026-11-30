@@ -98,6 +98,7 @@ func validConfigWithCredentialFile(path string) Config {
 		WorkspaceRoots:  []string{"/tmp/work"},
 		CredentialFile:  path,
 		OpenCode:        OpenCodeConfig{Port: 4096, ServiceMode: "shared"},
+		Codex:           CodexConfig{Port: 4097},
 	}
 }
 
@@ -115,5 +116,95 @@ func TestValidateAcceptsBlankCredentialFile(t *testing.T) {
 	cfg := validConfigWithCredentialFile("")
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil when credential_file is blank", err)
+	}
+}
+
+func TestCodexDefaultsBinaryAndPort(t *testing.T) {
+	cfg := Default()
+	if cfg.Codex.Binary != "codex" {
+		t.Errorf("binary = %q, want codex", cfg.Codex.Binary)
+	}
+	if cfg.Codex.Port != 4097 {
+		t.Errorf("port = %d, want 4097", cfg.Codex.Port)
+	}
+	if cfg.Codex.Enabled != nil {
+		t.Errorf("enabled = %v, want nil (defer to PATH)", *cfg.Codex.Enabled)
+	}
+}
+
+func TestCodexEnabledExplicitTrue(t *testing.T) {
+	path := writeConfig(t, `
+control_plane_url: ws://127.0.0.1:7443/api/agent/connect
+node_name: dev
+workspace_roots:
+  - /tmp/work
+codex:
+  enabled: true
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Codex.Enabled == nil || !*cfg.Codex.Enabled {
+		t.Fatalf("enabled = %v, want true", cfg.Codex.Enabled)
+	}
+	// enabled: true 必须强制开启，即便二进制不存在。
+	cfg.Codex.Binary = filepath.Join(t.TempDir(), "codex-absent")
+	if !cfg.CodexEnabled() {
+		t.Fatal("CodexEnabled() = false, want true when enabled: true forces it on")
+	}
+}
+
+func TestCodexEnabledExplicitFalse(t *testing.T) {
+	path := writeConfig(t, `
+control_plane_url: ws://127.0.0.1:7443/api/agent/connect
+node_name: dev
+workspace_roots:
+  - /tmp/work
+codex:
+  enabled: false
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Codex.Enabled == nil || *cfg.Codex.Enabled {
+		t.Fatalf("enabled = %v, want false", cfg.Codex.Enabled)
+	}
+	if cfg.CodexEnabled() {
+		t.Fatal("CodexEnabled() = true, want false when enabled: false forces it off")
+	}
+}
+
+func TestCodexEnabledDefersToPath(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "codex-present")
+	if err := os.WriteFile(present, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absent := filepath.Join(dir, "codex-absent")
+
+	t.Run("binary on path", func(t *testing.T) {
+		cfg := Config{Codex: CodexConfig{Binary: present}}
+		if !cfg.CodexEnabled() {
+			t.Fatalf("CodexEnabled() = false, want true for %s", present)
+		}
+	})
+	t.Run("binary missing", func(t *testing.T) {
+		cfg := Config{Codex: CodexConfig{Binary: absent}}
+		if cfg.CodexEnabled() {
+			t.Fatalf("CodexEnabled() = true, want false for %s", absent)
+		}
+	})
+}
+
+func TestValidateRejectsBadCodexPort(t *testing.T) {
+	for _, port := range []int{-1, 0, 65536} {
+		cfg := validConfigWithCredentialFile("")
+		cfg.Codex.Port = port
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "codex.port") {
+			t.Fatalf("port %d: err = %v, want codex.port error", port, err)
+		}
 	}
 }
