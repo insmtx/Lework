@@ -31,6 +31,13 @@ const serviceFileName = "service.json"
 // would leave it retrying forever with "Authentication required".
 const passwordFileName = "opencode-password"
 
+// codexFileName and codexTokenFileName live in the lework state directory next
+// to the OpenCode endpoint so `lework codex` finds them by the same rules.
+const (
+	codexFileName      = "codex-service.json"
+	codexTokenFileName = "codex-ws-token"
+)
+
 // Info is the published endpoint and credential of the agent-owned OpenCode
 // service. PID identifies the agent process that wrote it, so a second agent
 // does not remove another instance's file on shutdown.
@@ -46,14 +53,20 @@ type Info struct {
 // otherwise the XDG default under the home directory is used. A node without a
 // resolvable home directory cannot publish or read the endpoint.
 func Path() (string, error) {
+	return statePath(fileName)
+}
+
+// statePath resolves a file under the per-user lework state directory. XDG
+// wins when set; otherwise the XDG default under the home directory is used.
+func statePath(name string) (string, error) {
 	if dir := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); dir != "" {
-		return filepath.Join(dir, "lework", fileName), nil
+		return filepath.Join(dir, "lework", name), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home directory for opencode service file: %w", err)
+		return "", fmt.Errorf("resolve home directory for lework state file: %w", err)
 	}
-	return filepath.Join(home, ".local", "state", "lework", fileName), nil
+	return filepath.Join(home, ".local", "state", "lework", name), nil
 }
 
 // Write publishes info atomically: the temporary file is created 0600 in the
@@ -221,6 +234,111 @@ func Remove() error {
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove service file %s: %w", path, err)
+	}
+	return nil
+}
+
+// CodexInfo is the published endpoint and credential of the agent-owned Codex
+// app-server. PID identifies the agent process that wrote it, so a second agent
+// does not remove another instance's file on shutdown.
+type CodexInfo struct {
+	URL     string    `json:"url"`
+	Token   string    `json:"token"`
+	PID     int       `json:"pid"`
+	Updated time.Time `json:"updated"`
+}
+
+// CodexTokenPath returns the path that persists the Codex WebSocket token.
+func CodexTokenPath() (string, error) {
+	return statePath(codexTokenFileName)
+}
+
+// WriteCodex publishes info atomically, like Write, so a concurrent reader
+// never observes a half-written endpoint.
+func WriteCodex(info CodexInfo) error {
+	if strings.TrimSpace(info.URL) == "" {
+		return errors.New("servicefile: url is required")
+	}
+	if info.Token == "" {
+		return errors.New("servicefile: token is required")
+	}
+	if info.Updated.IsZero() {
+		info.Updated = time.Now().UTC()
+	}
+
+	path, err := statePath(codexFileName)
+	if err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode codex service file: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := writeAtomic(path, data); err != nil {
+		return fmt.Errorf("write codex service file %s: %w", path, err)
+	}
+	return nil
+}
+
+// LoadOrCreateCodexToken returns the persisted token, storing candidate on
+// first use, so a restarted agent keeps the credential a TUI already holds.
+func LoadOrCreateCodexToken(candidate string) (string, error) {
+	if candidate == "" {
+		return "", errors.New("servicefile: token is required")
+	}
+	tokenPath, err := CodexTokenPath()
+	if err != nil {
+		return "", err
+	}
+
+	data, err := os.ReadFile(tokenPath)
+	if err == nil {
+		if saved := strings.TrimSpace(string(data)); saved != "" {
+			return saved, nil
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("read codex token %s: %w", tokenPath, err)
+	}
+
+	if err := writeAtomic(tokenPath, []byte(candidate+"\n")); err != nil {
+		return "", fmt.Errorf("store codex token %s: %w", tokenPath, err)
+	}
+	return candidate, nil
+}
+
+// ReadCodex loads the published Codex endpoint. A missing file is reported as
+// fs.ErrNotExist so callers can tell "agent not running" from a broken file.
+func ReadCodex() (CodexInfo, error) {
+	path, err := statePath(codexFileName)
+	if err != nil {
+		return CodexInfo{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return CodexInfo{}, fmt.Errorf("read codex service file %s: %w", path, err)
+	}
+
+	var info CodexInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return CodexInfo{}, fmt.Errorf("decode codex service file %s: %w", path, err)
+	}
+	if strings.TrimSpace(info.URL) == "" || info.Token == "" {
+		return CodexInfo{}, fmt.Errorf("decode codex service file %s: invalid codex service file", path)
+	}
+	return info, nil
+}
+
+// RemoveCodex deletes the published Codex endpoint, idempotently like Remove.
+func RemoveCodex() error {
+	path, err := statePath(codexFileName)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove codex service file %s: %w", path, err)
 	}
 	return nil
 }
