@@ -6,6 +6,7 @@ import {
 	migrateControlPlaneBaseURL,
 	readDesktopConfig,
 	toAPIBaseURL,
+	toControlPlaneBaseURL,
 	writeDesktopConfig,
 } from "../desktop-config";
 
@@ -44,6 +45,15 @@ describe("single control-plane address", () => {
 				controlPlaneBaseURL: "https://control",
 			}),
 		).toBeNull();
+	});
+
+	it("keeps the deployment path when deriving the control-plane base", () => {
+		expect(
+			migrateControlPlaneBaseURL({ apiBaseURL: "https://host.example.com/lework/v1" }),
+		).toEqual({ controlPlaneBaseURL: "https://host.example.com/lework" });
+		expect(toControlPlaneBaseURL(toAPIBaseURL("https://host.example.com/lework"))).toBe(
+			"https://host.example.com/lework",
+		);
 	});
 
 	it("normalizes a user-entered service root to /v1", () => {

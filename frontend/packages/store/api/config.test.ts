@@ -73,4 +73,14 @@ describe("testServerConnection", () => {
 		);
 		expect(fetchMock.mock.calls[0]?.[0]).toBe("https://lework.example.com/api/me");
 	});
+
+	it("keeps the deployment path in the /api/me probe", async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(testServerConnection("https://host.example.com/lework")).resolves.toBe(
+			"https://host.example.com/lework/v1",
+		);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("https://host.example.com/lework/api/me");
+	});
 });

@@ -22,6 +22,7 @@ import {
 	migrateControlPlaneBaseURL,
 	readDesktopConfig,
 	toAPIBaseURL,
+	toControlPlaneBaseURL,
 	writeDesktopConfig,
 } from "./desktop-config";
 import { isProductionDevToolsShortcut } from "./devtools-shortcut";
@@ -317,7 +318,7 @@ async function migrateFromFileOrigin(): Promise<void> {
 	const storedServerURL = entries["lework-server-base-url"];
 	if (storedServerURL && isHttpURL(storedServerURL)) {
 		const apiBaseURL = toAPIBaseURL(storedServerURL);
-		const controlPlaneBaseURL = new URL(apiBaseURL).origin;
+		const controlPlaneBaseURL = toControlPlaneBaseURL(apiBaseURL);
 		writeDesktopConfig(configDir, { apiBaseURL, controlPlaneBaseURL });
 		localOrigin?.setUpstreams({ apiBaseURL, controlPlaneBaseURL });
 	}
@@ -349,15 +350,20 @@ ipcMain.handle(desktopOpenExternalChannel, async (_event, url: unknown) => {
 ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 	if (typeof raw !== "string") return;
 	const trimmed = raw.trim();
-	// 渲染层只交一个地址；控制面 origin 由同一个地址派生，不再单独配置。
-	let upstreams = resolveUpstreams(readDesktopConfig(configDir));
-	if (trimmed) {
-		const apiBaseURL = toAPIBaseURL(trimmed);
-		if (!isHttpURL(apiBaseURL)) {
-			throw new Error("服务地址必须是 http(s) 地址");
-		}
-		upstreams = { apiBaseURL, controlPlaneBaseURL: new URL(apiBaseURL).origin };
+	// 空输入只是回到当前配置，不把默认值写死进文件。
+	if (!trimmed) {
+		localOrigin?.setUpstreams(resolveUpstreams(readDesktopConfig(configDir)));
+		return;
 	}
+	// 渲染层只交一个地址；控制面基地址由它去掉 /v1 得到，保留部署路径。
+	const apiBaseURL = toAPIBaseURL(trimmed);
+	if (!isHttpURL(apiBaseURL)) {
+		throw new Error("服务地址必须是 http(s) 地址");
+	}
+	const upstreams = {
+		apiBaseURL,
+		controlPlaneBaseURL: toControlPlaneBaseURL(apiBaseURL),
+	};
 	writeDesktopConfig(configDir, upstreams);
 	localOrigin?.setUpstreams(upstreams);
 });
@@ -370,8 +376,8 @@ ipcMain.handle(desktopTestServerConnectionChannel, async (_event, raw: unknown) 
 	if (!isHttpURL(baseURL)) {
 		throw new Error("服务地址必须是 http(s) 地址");
 	}
-	// /api/me 与控制面同源；用户输入的 /v1 只属于旧后端路径，不能带进探测。
-	const probe = `${new URL(baseURL).origin}/api/me`;
+	// /api/me 与控制面同前缀；用户输入的 /v1 只属于旧后端路径，不能带进探测。
+	const probe = `${toControlPlaneBaseURL(toAPIBaseURL(baseURL))}/api/me`;
 
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), CONNECTION_TEST_TIMEOUT_MS);

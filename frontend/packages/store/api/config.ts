@@ -153,8 +153,9 @@ export async function testServerConnection(value: string): Promise<string> {
 	const timeoutId = window.setTimeout(() => controller.abort(), CONNECTION_TEST_TIMEOUT_MS);
 
 	try {
-		// 同源部署时 normalized 是 /v1 这样的相对地址，直接探测同源 /api/me。
-		const probe = normalized.startsWith("/") ? "/api/me" : `${new URL(normalized).origin}/api/me`;
+		// /api/me 与 /v1 同前缀：去掉末尾 /v1 再拼，路径部署也不会丢前缀。
+		const controlBase = normalized.replace(/\/v1$/, "").replace(/\/+$/, "");
+		const probe = `${controlBase}/api/me`;
 		const response = await fetch(probe, {
 			method: "GET",
 			headers: { Accept: "application/json" },
