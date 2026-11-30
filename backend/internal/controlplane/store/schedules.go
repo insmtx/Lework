@@ -116,18 +116,19 @@ func (s *Store) CreateSchedule(ctx context.Context, sch Schedule) (Schedule, err
 	return sch, nil
 }
 
-// UpdateScheduleFor 用整行覆盖某账号名下的计划，返回是否命中。
+// UpdateScheduleFor 覆盖某账号名下计划的可编辑字段，返回是否命中。
 //
-// 不更新 id / created_at：主键与创建时间不属于可编辑字段，调用方传进来的
-// 零值也不该把它们抹掉。user_id 作为条件而不是可写列，账号无法改到别人的计划。
+// user_id 只作为条件，账号无法改到别人的计划；调度器自有的列（last_run_at、
+// 租约、复用的节点/会话）也不从这里写：它们由领取、推进与选会话的路径维护，
+// 一次 PATCH 不该把它们重置成调用方结构体里的零值。next_run_at 仍可写，
+// 因为改频率后 API 会重算它。
 func (s *Store) UpdateScheduleFor(ctx context.Context, userID string, sch Schedule) (bool, error) {
 	sch.NextRunAt = utcTimePtr(sch.NextRunAt)
-	sch.LastRunAt = utcTimePtr(sch.LastRunAt)
 	res := s.db.WithContext(ctx).
 		Model(&Schedule{}).
 		Where("id = ? AND user_id = ?", sch.ID, userID).
 		Select("*").
-		Omit("id", "created_at").
+		Omit("id", "created_at", "user_id", "last_run_at", "lease_owner", "lease_until", "node_id", "session_id").
 		Updates(&sch)
 	if res.Error != nil {
 		return false, fmt.Errorf("update schedule %q: %w", sch.ID, res.Error)
@@ -137,19 +138,24 @@ func (s *Store) UpdateScheduleFor(ctx context.Context, userID string, sch Schedu
 
 // DeleteScheduleFor 删除计划及其全部触发记录，返回是否删到计划。
 //
+// 先删有归属校验的计划，命中后才删它的 run：反过来的话，传入别人的计划 id
+// 会清掉对方的触发历史，而计划本身因为 user_id 不匹配留了下来。
 // 只删 schedule_runs，不删已经创建的 OpenCode 会话：那是用户的对话，删除
 // 计划不应该连聊天记录一起消失。事务保证不会留下指向已删计划的 run。
 func (s *Store) DeleteScheduleFor(ctx context.Context, userID, id string) (bool, error) {
 	var deleted bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("schedule_id = ?", id).Delete(&ScheduleRun{}).Error; err != nil {
-			return fmt.Errorf("delete schedule runs: %w", err)
-		}
 		res := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&Schedule{})
 		if res.Error != nil {
 			return fmt.Errorf("delete schedule: %w", res.Error)
 		}
-		deleted = res.RowsAffected > 0
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Where("schedule_id = ?", id).Delete(&ScheduleRun{}).Error; err != nil {
+			return fmt.Errorf("delete schedule runs: %w", err)
+		}
+		deleted = true
 		return nil
 	})
 	if err != nil {
@@ -232,12 +238,16 @@ func (s *Store) ReleaseScheduleLease(ctx context.Context, id, owner string) erro
 
 // AdvanceSchedule 推进下一次触发时间并记录本次触发，同时清空租约。
 //
+// 条件里带上 lease_owner：租约过期后被别的实例接手时，晚到的旧 owner 不能
+// 覆盖新 owner 的租约与 next_run_at，否则同一次触发会被再跑一遍。owner 已
+// 不匹配时返回 (false, nil)，这是正常的并发结果，不是错误。
+//
 // 清空租约与推进时间必须在同一条 UPDATE 里：分成两步时进程若在中间退出，
 // 计划会带着旧时间又到期一次，或带着已推进的时间却卡在旧租约上。
-func (s *Store) AdvanceSchedule(ctx context.Context, id string, next time.Time, lastRun time.Time) error {
+func (s *Store) AdvanceSchedule(ctx context.Context, id, owner string, next time.Time, lastRun time.Time) (bool, error) {
 	res := s.db.WithContext(ctx).
 		Model(&Schedule{}).
-		Where("id = ?", id).
+		Where("id = ? AND lease_owner = ?", id, owner).
 		Updates(map[string]any{
 			"next_run_at": next.UTC(),
 			"last_run_at": lastRun.UTC(),
@@ -245,12 +255,9 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id string, next time.Time, 
 			"lease_until": nil,
 		})
 	if res.Error != nil {
-		return fmt.Errorf("advance schedule %q: %w", id, res.Error)
+		return false, fmt.Errorf("advance schedule %q: %w", id, res.Error)
 	}
-	if res.RowsAffected == 0 {
-		return fmt.Errorf("advance schedule %q: schedule not found", id)
-	}
-	return nil
+	return res.RowsAffected > 0, nil
 }
 
 // SetScheduleSession 记录计划最近复用的节点与会话，供下次到点直接续用。
