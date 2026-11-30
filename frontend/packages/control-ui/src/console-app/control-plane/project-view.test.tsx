@@ -210,6 +210,26 @@ describe("ProjectView", () => {
 		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "");
 	});
 
+	it("项目页归档按钮并入行尾，点它不打开会话", async () => {
+		const onOpenSession = vi.fn();
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={onOpenSession}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		const title = await screen.findByText("修复登录");
+		const archive = screen.getByLabelText("归档会话");
+		expect(
+			title.closest("button")?.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		fireEvent.click(archive);
+		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1");
+		expect(onOpenSession).not.toHaveBeenCalled();
+	});
+
 	it("删除会话后清空归档偏好", async () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		render(
