@@ -287,11 +287,7 @@ export function ProjectView({
 						}}
 						aria-label="刷新会话"
 					>
-						{loading ? (
-							<Loader2 className="size-3.5 animate-spin" />
-						) : (
-							<RefreshCw className="size-3.5" />
-						)}
+						<RefreshCw className="size-3.5" />
 					</Button>
 					{engines.length > 1 ? (
 						<div className="ml-auto flex items-center gap-1">
@@ -339,15 +335,15 @@ export function ProjectView({
 
 			<section className="space-y-2">
 				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">会话</h2>
-				{sessionsError ? (
+				{sessionsLoading ? (
+					<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
+				) : sessionsError ? (
 					<p
 						role="alert"
 						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
 					>
 						{sessionsError}
 					</p>
-				) : projectSessions.length === 0 && sessionsLoading ? (
-					<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
 				) : projectSessions.length === 0 ? (
 					<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
 				) : (
