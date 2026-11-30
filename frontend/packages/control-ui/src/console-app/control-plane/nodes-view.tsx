@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { NodeColorPicker } from "../../components/node-color-picker";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import type { ClaimCode, ClaimPreview, NodeHealth, NodeView } from "../../types";
 
@@ -230,326 +231,345 @@ export function NodesView() {
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--lework-app-bg)]">
-			<header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--lework-control-border)] bg-white px-6 py-5">
-				<div>
-					<div className="flex items-center gap-2">
-						<Server className="size-5 text-[var(--lework-primary)]" />
-						<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">节点</h1>
-					</div>
-					<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-						节点主动出站连接控制面，不需要开放端口；在这里认领新机器或启停 OpenCode。
+		<div className="lework-page">
+			<PageHeader
+				icon={<Server className="size-4" />}
+				title="节点"
+				description="节点主动出站连接控制面，不需要开放端口；在这里认领新机器或启停 OpenCode。"
+				meta={
+					<span>
+						{nodes.filter((node) => node.connected).length}/{nodes.length} 个节点在线
+					</span>
+				}
+				actions={
+					<>
+						<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+							<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
+						</Button>
+						<Button size="sm" onClick={() => void createClaim()} disabled={claiming}>
+							{claiming ? (
+								<Loader2 className="size-3.5 animate-spin" />
+							) : (
+								<Plus className="size-4" />
+							)}
+							生成认领码
+						</Button>
+					</>
+				}
+			/>
+
+			<div className="lework-page-body">
+				{error ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+					>
+						{error}
 					</p>
-				</div>
-				<div className="flex shrink-0 gap-2">
-					<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-						<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
-					</Button>
-					<Button size="sm" onClick={() => void createClaim()} disabled={claiming}>
-						{claiming ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-4" />}
-						生成认领码
-					</Button>
-				</div>
-			</header>
-
-			{error ? (
-				<p className="border-b border-red-200 bg-red-50 px-6 py-2 text-sm text-red-700">{error}</p>
-			) : null}
-
-			<div className="min-h-0 flex-1 space-y-6 p-6">
-				<section className="rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
-					<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">连接新机器</h2>
-					<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
-						在目标机器上启动 lework agent 会显示 5 位配对码，在这里输入即可认领。
-					</p>
-					{needsAccount ? (
-						<div className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
-							需要控制面账号：请先登录控制面后再认领
-							<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-								重新加载
-							</Button>
-						</div>
-					) : (
-						<div className="mt-3 flex items-center gap-2">
-							<Input
-								aria-label="配对码"
-								inputMode="numeric"
-								maxLength={5}
-								value={claimCode}
-								onChange={(event) => {
-									setClaimCode(event.target.value);
-									// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
-									setPreview(null);
-								}}
-								placeholder="5 位配对码"
-								className="h-9 w-40 font-mono tracking-[0.3em]"
-							/>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={previewing || claimCode.trim().length === 0}
-								onClick={() => void previewClaim()}
-							>
-								{previewing ? <Loader2 className="size-3.5 animate-spin" /> : null}
-								预览
-							</Button>
-						</div>
-					)}
-					{preview ? (
-						<div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
-							<div className="min-w-0 flex-1">
-								<p className="text-sm font-medium text-[var(--lework-text-strong)]">
-									{preview.node_name}
-								</p>
-								<p className="mt-0.5 text-xs text-[var(--lework-text-muted)]">
-									{preview.os}/{preview.arch} · v{preview.agent_version} · 配对码在{" "}
-									{shortTime(preview.expires_at)} 前有效
-								</p>
-							</div>
-							<Button size="sm" onClick={() => void confirmClaim()} disabled={confirming}>
-								{confirming ? (
-									<Loader2 className="size-3.5 animate-spin" />
-								) : (
-									<Check className="size-3.5" />
-								)}
-								认领
-							</Button>
-						</div>
-					) : null}
-				</section>
-
-				{claim ? (
-					<section className="rounded-2xl border border-[var(--lework-primary-soft)] bg-white p-5 shadow-sm">
-						<div className="flex items-start justify-between gap-4">
-							<div>
-								<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">
-									在这台机器上执行
-								</h2>
-								<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
-									代码 {claim.expires_at ? `在 ${shortTime(claim.expires_at)} 前有效` : "短期有效"}
-									； 节点连上后会自动出现在列表里。
-								</p>
-							</div>
-							<Button variant="ghost" size="sm" onClick={() => setClaim(null)}>
-								关闭
-							</Button>
-						</div>
-						<div className="mt-3 flex items-center gap-2 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
-							<code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm text-[var(--lework-text)]">
-								lework agent --code {claim.code}
-							</code>
-							<Button size="sm" variant="outline" onClick={() => void copyClaim()}>
-								{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-								{copied ? "已复制" : "复制"}
-							</Button>
-						</div>
-					</section>
 				) : null}
 
-				{loading && nodes.length === 0 ? (
-					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
-						<Loader2 className="size-4 animate-spin" /> 正在加载节点…
-					</div>
-				) : nodes.length === 0 ? (
-					<div className="mx-auto max-w-lg rounded-2xl border border-dashed border-[var(--lework-control-border)] bg-white p-8 text-center">
-						<Server className="mx-auto size-8 text-[var(--lework-text-subtle)]" />
-						<h2 className="mt-3 text-sm font-medium text-[var(--lework-text-strong)]">
-							还没有节点
-						</h2>
-						<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-							点击「生成认领码」在目标机器上执行命令，或在上方输入机器显示的配对码直接认领。
+				<div className="space-y-6">
+					<section className="lework-card p-5">
+						<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">连接新机器</h2>
+						<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+							在目标机器上启动 lework agent 会显示 5 位配对码，在这里输入即可认领。
 						</p>
-					</div>
-				) : (
-					<div className="grid gap-4 xl:grid-cols-2">
-						{nodes.map((node) => {
-							const state = health[node.id];
-							const lifecycleBusy = busy?.startsWith(`${node.id}:`);
-							return (
-								<article
-									key={node.id}
-									className="rounded-2xl border border-[var(--lework-control-border)] bg-white p-4 shadow-sm"
+						{needsAccount ? (
+							<div className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+								需要控制面账号：请先登录控制面后再认领
+								<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+									重新加载
+								</Button>
+							</div>
+						) : (
+							<div className="mt-3 flex items-center gap-2">
+								<Input
+									aria-label="配对码"
+									inputMode="numeric"
+									maxLength={5}
+									value={claimCode}
+									onChange={(event) => {
+										setClaimCode(event.target.value);
+										// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
+										setPreview(null);
+									}}
+									placeholder="5 位配对码"
+									className="h-9 w-40 font-mono tracking-[0.3em]"
+								/>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={previewing || claimCode.trim().length === 0}
+									onClick={() => void previewClaim()}
 								>
-									<div className="flex items-start justify-between gap-3">
-										<div className="min-w-0">
-											{renamingNodeID === node.id ? (
-												<form
-													onSubmit={(event) => {
-														event.preventDefault();
-														void submitNodeRename(node);
-													}}
-													className="flex items-center gap-1"
-												>
-													<Input
-														autoFocus
-														aria-label="节点显示名"
-														value={nameDraft}
-														onChange={(event) => setNameDraft(event.target.value)}
-														onKeyDown={(event) => {
-															if (event.key === "Escape") setRenamingNodeID(null);
+									{previewing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+									预览
+								</Button>
+							</div>
+						)}
+						{preview ? (
+							<div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
+								<div className="min-w-0 flex-1">
+									<p className="text-sm font-medium text-[var(--lework-text-strong)]">
+										{preview.node_name}
+									</p>
+									<p className="mt-0.5 text-xs text-[var(--lework-text-muted)]">
+										{preview.os}/{preview.arch} · v{preview.agent_version} · 配对码在{" "}
+										{shortTime(preview.expires_at)} 前有效
+									</p>
+								</div>
+								<Button size="sm" onClick={() => void confirmClaim()} disabled={confirming}>
+									{confirming ? (
+										<Loader2 className="size-3.5 animate-spin" />
+									) : (
+										<Check className="size-3.5" />
+									)}
+									认领
+								</Button>
+							</div>
+						) : null}
+					</section>
+
+					{claim ? (
+						<section className="lework-card p-5">
+							<div className="flex items-start justify-between gap-4">
+								<div>
+									<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">
+										在这台机器上执行
+									</h2>
+									<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+										代码{" "}
+										{claim.expires_at ? `在 ${shortTime(claim.expires_at)} 前有效` : "短期有效"}；
+										节点连上后会自动出现在列表里。
+									</p>
+								</div>
+								<Button variant="ghost" size="sm" onClick={() => setClaim(null)}>
+									关闭
+								</Button>
+							</div>
+							<div className="mt-3 flex items-center gap-2 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
+								<code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm text-[var(--lework-text)]">
+									lework agent --code {claim.code}
+								</code>
+								<Button size="sm" variant="outline" onClick={() => void copyClaim()}>
+									{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+									{copied ? "已复制" : "复制"}
+								</Button>
+							</div>
+						</section>
+					) : null}
+
+					{loading && nodes.length === 0 ? (
+						<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
+							<Loader2 className="size-4 animate-spin" /> 正在加载节点…
+						</div>
+					) : nodes.length === 0 ? (
+						<div className="lework-empty">
+							<span className="lework-empty-icon">
+								<Server className="size-7" />
+							</span>
+							<h2 className="lework-empty-title">还没有节点</h2>
+							<p className="lework-empty-description">
+								点击「生成认领码」在目标机器上执行命令，或在上方输入机器显示的配对码直接认领。
+							</p>
+						</div>
+					) : (
+						<div className="grid gap-4 xl:grid-cols-2">
+							{nodes.map((node) => {
+								const state = health[node.id];
+								const lifecycleBusy = busy?.startsWith(`${node.id}:`);
+								return (
+									<article key={node.id} className="lework-card p-4">
+										<div className="flex items-start justify-between gap-3">
+											<div className="min-w-0">
+												{renamingNodeID === node.id ? (
+													<form
+														onSubmit={(event) => {
+															event.preventDefault();
+															void submitNodeRename(node);
 														}}
-														placeholder="显示名（留空恢复主机名）"
-														className="h-8 w-44"
-													/>
-													<Button
-														type="submit"
-														size="icon-xs"
-														disabled={renaming}
-														aria-label="保存节点名"
+														className="flex items-center gap-1"
 													>
-														{renaming ? (
-															<Loader2 className="size-3.5 animate-spin" />
-														) : (
-															<Check className="size-3.5" />
-														)}
-													</Button>
+														<Input
+															autoFocus
+															aria-label="节点显示名"
+															value={nameDraft}
+															onChange={(event) => setNameDraft(event.target.value)}
+															onKeyDown={(event) => {
+																if (event.key === "Escape") setRenamingNodeID(null);
+															}}
+															placeholder="显示名（留空恢复主机名）"
+															className="h-8 w-44"
+														/>
+														<Button
+															type="submit"
+															size="icon-xs"
+															disabled={renaming}
+															aria-label="保存节点名"
+														>
+															{renaming ? (
+																<Loader2 className="size-3.5 animate-spin" />
+															) : (
+																<Check className="size-3.5" />
+															)}
+														</Button>
+														<Button
+															type="button"
+															size="icon-xs"
+															variant="ghost"
+															onClick={() => setRenamingNodeID(null)}
+															aria-label="取消重命名"
+														>
+															<X className="size-3.5" />
+														</Button>
+													</form>
+												) : (
+													<div className="flex items-center gap-2">
+														<span
+															className={cn(
+																"size-2 rounded-full",
+																node.connected ? "bg-emerald-500" : "bg-slate-400",
+															)}
+														/>
+														<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
+															{node.name}
+														</h2>
+														<span
+															className={cn(
+																"lework-chip",
+																node.connected ? "lework-chip-online" : "lework-chip-neutral",
+															)}
+														>
+															{node.connected ? "在线" : "离线"}
+														</span>
+													</div>
+												)}
+												<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+													{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
+													{shortTime(node.last_seen)}
+												</p>
+											</div>
+											<div className="flex shrink-0 items-center gap-2">
+												{renamingNodeID === node.id ? null : (
 													<Button
-														type="button"
 														size="icon-xs"
 														variant="ghost"
-														onClick={() => setRenamingNodeID(null)}
-														aria-label="取消重命名"
+														aria-label={`重命名 ${node.name}`}
+														onClick={() => startRenameNode(node)}
 													>
-														<X className="size-3.5" />
+														<Pencil className="size-3.5" />
 													</Button>
-												</form>
-											) : (
-												<div className="flex items-center gap-2">
-													<span
-														className={cn(
-															"size-2 rounded-full",
-															node.connected ? "bg-emerald-500" : "bg-slate-400",
-														)}
-													/>
-													<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
-														{node.name}
-													</h2>
-													<Badge variant={node.connected ? "secondary" : "outline"}>
-														{node.connected ? "在线" : "离线"}
-													</Badge>
-												</div>
-											)}
-											<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
-												{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
-												{shortTime(node.last_seen)}
-											</p>
+												)}
+												<NodeColorPicker
+													nodeName={node.name}
+													value={node.color}
+													onSelect={(color) => applyNodeColor(node, color)}
+												/>
+												<Badge variant={state?.running ? "secondary" : "outline"}>
+													{state
+														? state.running
+															? "OpenCode 运行中"
+															: "OpenCode 已停止"
+														: "状态未知"}
+												</Badge>
+											</div>
 										</div>
-										<div className="flex shrink-0 items-center gap-2">
-											{renamingNodeID === node.id ? null : (
-												<Button
-													size="icon-xs"
-													variant="ghost"
-													aria-label={`重命名 ${node.name}`}
-													onClick={() => startRenameNode(node)}
-												>
-													<Pencil className="size-3.5" />
-												</Button>
-											)}
-											<NodeColorPicker
-												nodeName={node.name}
-												value={node.color}
-												onSelect={(color) => applyNodeColor(node, color)}
-											/>
-											<Badge variant={state?.running ? "secondary" : "outline"}>
-												{state
-													? state.running
-														? "OpenCode 运行中"
-														: "OpenCode 已停止"
-													: "状态未知"}
-											</Badge>
-										</div>
-									</div>
 
-									{node.workspace_roots?.length ? (
-										<div className="mt-3 flex flex-wrap gap-1.5">
-											{node.workspace_roots.map((root) => (
-												<code
-													key={root}
-													className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 text-[11px] text-[var(--lework-text-muted)]"
-												>
-													{root}
-												</code>
-											))}
-										</div>
-									) : null}
+										{node.workspace_roots?.length ? (
+											<div className="mt-3 flex flex-wrap gap-1.5">
+												{node.workspace_roots.map((root) => (
+													<code
+														key={root}
+														className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 text-[11px] text-[var(--lework-text-muted)]"
+													>
+														{root}
+													</code>
+												))}
+											</div>
+										) : null}
 
-									<div className="mt-4 flex flex-wrap items-center gap-2">
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={!node.connected || lifecycleBusy || state?.running === true}
-											onClick={() => void runLifecycle(node, "start")}
-										>
-											{busy === `${node.id}:start` ? (
-												<Loader2 className="size-3.5 animate-spin" />
-											) : (
-												<Play className="size-3.5" />
-											)}
-											启动
-										</Button>
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={!node.connected || lifecycleBusy}
-											onClick={() => void runLifecycle(node, "restart")}
-										>
-											{busy === `${node.id}:restart` ? (
-												<Loader2 className="size-3.5 animate-spin" />
-											) : (
-												<RotateCcw className="size-3.5" />
-											)}
-											重启
-										</Button>
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={!node.connected || lifecycleBusy || state?.running === false}
-											onClick={() => void runLifecycle(node, "stop")}
-										>
-											{busy === `${node.id}:stop` ? (
-												<Loader2 className="size-3.5 animate-spin" />
-											) : (
-												<Square className="size-3.5" />
-											)}
-											停止
-										</Button>
-										<div className="ml-auto">
-											{confirmDelete === node.id ? (
-												<div className="flex items-center gap-1">
+										<div className="mt-4 flex flex-wrap items-center gap-2">
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={!node.connected || lifecycleBusy || state?.running === true}
+												onClick={() => void runLifecycle(node, "start")}
+											>
+												{busy === `${node.id}:start` ? (
+													<Loader2 className="size-3.5 animate-spin" />
+												) : (
+													<Play className="size-3.5" />
+												)}
+												启动
+											</Button>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={!node.connected || lifecycleBusy}
+												onClick={() => void runLifecycle(node, "restart")}
+											>
+												{busy === `${node.id}:restart` ? (
+													<Loader2 className="size-3.5 animate-spin" />
+												) : (
+													<RotateCcw className="size-3.5" />
+												)}
+												重启
+											</Button>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={!node.connected || lifecycleBusy || state?.running === false}
+												onClick={() => void runLifecycle(node, "stop")}
+											>
+												{busy === `${node.id}:stop` ? (
+													<Loader2 className="size-3.5 animate-spin" />
+												) : (
+													<Square className="size-3.5" />
+												)}
+												停止
+											</Button>
+											<div className="ml-auto">
+												{confirmDelete === node.id ? (
+													<div className="flex items-center gap-1">
+														<Button
+															size="sm"
+															variant="destructive"
+															disabled={busy === `${node.id}:delete`}
+															onClick={() => void removeNode(node)}
+														>
+															{busy === `${node.id}:delete` ? (
+																<Loader2 className="size-3.5 animate-spin" />
+															) : (
+																<Check className="size-3.5" />
+															)}
+															确认移除
+														</Button>
+														<Button
+															size="sm"
+															variant="ghost"
+															onClick={() => setConfirmDelete(null)}
+														>
+															取消
+														</Button>
+													</div>
+												) : (
 													<Button
 														size="sm"
-														variant="destructive"
-														disabled={busy === `${node.id}:delete`}
-														onClick={() => void removeNode(node)}
+														variant="ghost"
+														className="text-red-600"
+														onClick={() => setConfirmDelete(node.id)}
 													>
-														{busy === `${node.id}:delete` ? (
-															<Loader2 className="size-3.5 animate-spin" />
-														) : (
-															<Check className="size-3.5" />
-														)}
-														确认移除
+														<Trash2 className="size-3.5" /> 移除
 													</Button>
-													<Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>
-														取消
-													</Button>
-												</div>
-											) : (
-												<Button
-													size="sm"
-													variant="ghost"
-													className="text-red-600"
-													onClick={() => setConfirmDelete(node.id)}
-												>
-													<Trash2 className="size-3.5" /> 移除
-												</Button>
-											)}
+												)}
+											</div>
 										</div>
-									</div>
-								</article>
-							);
-						})}
-					</div>
-				)}
+									</article>
+								);
+							})}
+						</div>
+					)}
+				</div>
 			</div>
 		</div>
 	);

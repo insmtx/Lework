@@ -1,8 +1,5 @@
 "use client";
 
-import { type OverviewNode, type PendingForm } from "../../types";
-import { useControlApi } from "../../context";
-import { FormCard } from "../../components/form-card";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import {
@@ -15,6 +12,10 @@ import {
 import { cn } from "@lework/ui/lib/utils";
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormCard } from "../../components/form-card";
+import { PageHeader } from "../../components/page-header";
+import { useControlApi } from "../../context";
+import type { OverviewNode, PendingForm } from "../../types";
 
 interface GlobalItem {
 	node: OverviewNode;
@@ -94,7 +95,8 @@ export function PendingView({
 		[nodes],
 	);
 
-	const total = pending.reduce((sum, item) => sum + sessionTotal(item.session), 0);
+	const total =
+		pending.reduce((sum, item) => sum + sessionTotal(item.session), 0) + globalItems.length;
 
 	const handleGlobal = async (run: (item: GlobalItem) => Promise<unknown>) => {
 		if (!active) return;
@@ -112,48 +114,47 @@ export function PendingView({
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--lework-app-bg)]">
-			<header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--lework-control-border)] bg-white px-6 py-5">
-				<div>
-					<div className="flex items-center gap-2">
-						<ShieldAlert className="size-5 text-[var(--lework-primary)]" />
-						<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">待处理</h1>
-					</div>
-					<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-						跨节点、跨会话的待审批与待回答表单；点击进入对应会话处理。
+		<div className="lework-page">
+			<PageHeader
+				icon={<ShieldAlert className="size-4" />}
+				title="待处理"
+				description="跨节点、跨会话的待审批与待回答表单；点击进入对应会话处理。"
+				meta={<span>{total} 条待处理</span>}
+				actions={
+					<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+						<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
+					</Button>
+				}
+			/>
+
+			<div className="lework-page-body">
+				{error ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+					>
+						{error}
 					</p>
-					<p className="mt-1 text-xs text-[var(--lework-text-subtle)]">{total} 条待处理</p>
-				</div>
-				<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-					<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
-				</Button>
-			</header>
+				) : null}
 
-			{error ? (
-				<p className="border-b border-red-200 bg-red-50 px-6 py-2 text-sm text-red-700">{error}</p>
-			) : null}
-
-			<div className="min-h-0 flex-1 space-y-3 p-6">
 				{loading && pending.length === 0 && globalItems.length === 0 ? (
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 						<Loader2 className="size-4 animate-spin" /> 正在加载待处理…
 					</div>
 				) : pending.length === 0 && globalItems.length === 0 ? (
-					<div className="mx-auto max-w-lg rounded-2xl border border-dashed border-[var(--lework-control-border)] bg-white p-8 text-center">
-						<CheckCircle2 className="mx-auto size-8 text-emerald-500" />
-						<h2 className="mt-3 text-sm font-medium text-[var(--lework-text-strong)]">
-							没有待处理
-						</h2>
-						<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-							需要你确认或回答的内容会出现在这里。
-						</p>
+					<div className="lework-empty">
+						<span className="lework-empty-icon">
+							<CheckCircle2 className="size-7 text-emerald-500" />
+						</span>
+						<h2 className="lework-empty-title">没有待处理</h2>
+						<p className="lework-empty-description">需要你确认或回答的内容会出现在这里。</p>
 					</div>
 				) : (
 					<>
 						{pending.map(({ node, session }) => (
 							<article
 								key={`${node.node_id}:${session.session_id}`}
-								className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--lework-control-border)] bg-white px-4 py-3 shadow-sm"
+								className="lework-card flex flex-wrap items-center gap-3 px-4 py-3"
 							>
 								<div className="min-w-0 flex-1">
 									<div className="flex min-w-0 items-center gap-2">
@@ -168,15 +169,10 @@ export function PendingView({
 										{session.session_id}
 									</code>
 								</div>
-								<Badge className="shrink-0 bg-amber-100 text-amber-900">
+								<span className="lework-chip lework-chip-warn shrink-0">
 									{sessionTotal(session)} 条待处理
-								</Badge>
-								<Button
-									size="sm"
-									onClick={() =>
-										onOpenSession(node.node_id, session.session_id)
-									}
-								>
+								</span>
+								<Button size="sm" onClick={() => onOpenSession(node.node_id, session.session_id)}>
 									处理
 								</Button>
 							</article>
@@ -184,11 +180,11 @@ export function PendingView({
 
 						{globalItems.length > 0 ? (
 							<section className="space-y-3">
-								<h2 className="text-sm font-medium text-[var(--lework-text-strong)]">全局表单</h2>
+								<h2 className="lework-section-title">全局表单</h2>
 								{globalItems.map(({ node, form }) => (
 									<article
 										key={`${node.node_id}:${form.id}`}
-										className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--lework-control-border)] bg-white px-4 py-3 shadow-sm"
+										className="lework-card flex flex-wrap items-center gap-3 px-4 py-3"
 									>
 										<div className="min-w-0 flex-1">
 											<div className="flex min-w-0 items-center gap-2">
@@ -203,7 +199,7 @@ export function PendingView({
 												</code>
 											) : null}
 										</div>
-										<Badge className="shrink-0 bg-amber-100 text-amber-900">待回答</Badge>
+										<span className="lework-chip lework-chip-warn shrink-0">待回答</span>
 										<Button
 											size="sm"
 											onClick={() => {
