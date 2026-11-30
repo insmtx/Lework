@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseAPIBaseURL } from "./config";
+import { chooseAPIBaseURL, testServerConnection } from "./config";
 
 const STORAGE_KEY = "lework-server-base-url";
 
@@ -10,6 +10,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	delete (window as { leworkDesktop?: unknown }).leworkDesktop;
 });
 
@@ -59,5 +60,17 @@ describe("desktop bridge", () => {
 		expect(saved).toBe("https://private.example.com/v1");
 		expect(window.localStorage.getItem(STORAGE_KEY)).toBe("https://private.example.com/v1");
 		expect(setApiBaseURL).toHaveBeenCalledWith("https://private.example.com/v1");
+	});
+});
+
+describe("testServerConnection", () => {
+	it("treats 401 on /api/me as a reachable control plane", async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(testServerConnection("https://lework.example.com")).resolves.toBe(
+			"https://lework.example.com/v1",
+		);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("https://lework.example.com/api/me");
 	});
 });

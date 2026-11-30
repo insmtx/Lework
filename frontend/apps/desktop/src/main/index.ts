@@ -18,7 +18,12 @@ import {
 	prepareWindowForHide,
 } from "./app-lifecycle";
 import { getDesktopUpdateState, registerDesktopAutoUpdate } from "./auto-update";
-import { readDesktopConfig, writeDesktopConfig } from "./desktop-config";
+import {
+	migrateControlPlaneBaseURL,
+	readDesktopConfig,
+	toAPIBaseURL,
+	writeDesktopConfig,
+} from "./desktop-config";
 import { isProductionDevToolsShortcut } from "./devtools-shortcut";
 import { shouldOpenExternalUrl } from "./external-navigation";
 import { LOCAL_ORIGIN_PORT, startLocalOrigin, type LocalOrigin } from "./local-origin";
@@ -311,9 +316,10 @@ async function migrateFromFileOrigin(): Promise<void> {
 	const entries = await readOldLocalStorage();
 	const storedServerURL = entries["lework-server-base-url"];
 	if (storedServerURL && isHttpURL(storedServerURL)) {
-		const apiBaseURL = normalizeServerURL(storedServerURL);
-		writeDesktopConfig(configDir, { apiBaseURL });
-		localOrigin?.setUpstreams({ apiBaseURL });
+		const apiBaseURL = toAPIBaseURL(storedServerURL);
+		const controlPlaneBaseURL = new URL(apiBaseURL).origin;
+		writeDesktopConfig(configDir, { apiBaseURL, controlPlaneBaseURL });
+		localOrigin?.setUpstreams({ apiBaseURL, controlPlaneBaseURL });
 	}
 	if (Object.keys(entries).length > 0) pendingRestore = entries;
 	writeDesktopConfig(configDir, { migratedFromFileOrigin: true });
@@ -343,14 +349,17 @@ ipcMain.handle(desktopOpenExternalChannel, async (_event, url: unknown) => {
 ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 	if (typeof raw !== "string") return;
 	const trimmed = raw.trim();
-	const apiBaseURL = trimmed
-		? normalizeServerURL(trimmed)
-		: resolveUpstreams(readDesktopConfig(configDir)).apiBaseURL;
-	if (trimmed && !isHttpURL(apiBaseURL)) {
-		throw new Error("服务地址必须是 http(s) 地址");
+	// 渲染层只交一个地址；控制面 origin 由同一个地址派生，不再单独配置。
+	let upstreams = resolveUpstreams(readDesktopConfig(configDir));
+	if (trimmed) {
+		const apiBaseURL = toAPIBaseURL(trimmed);
+		if (!isHttpURL(apiBaseURL)) {
+			throw new Error("服务地址必须是 http(s) 地址");
+		}
+		upstreams = { apiBaseURL, controlPlaneBaseURL: new URL(apiBaseURL).origin };
 	}
-	writeDesktopConfig(configDir, { apiBaseURL });
-	localOrigin?.setUpstreams({ apiBaseURL });
+	writeDesktopConfig(configDir, upstreams);
+	localOrigin?.setUpstreams(upstreams);
 });
 
 ipcMain.handle(desktopTestServerConnectionChannel, async (_event, raw: unknown) => {
@@ -361,28 +370,19 @@ ipcMain.handle(desktopTestServerConnectionChannel, async (_event, raw: unknown) 
 	if (!isHttpURL(baseURL)) {
 		throw new Error("服务地址必须是 http(s) 地址");
 	}
+	// /api/me 与控制面同源；用户输入的 /v1 只属于旧后端路径，不能带进探测。
+	const probe = `${new URL(baseURL).origin}/api/me`;
 
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), CONNECTION_TEST_TIMEOUT_MS);
 	try {
-		const response = await fetch(`${baseURL}/GlobalConfig`, {
+		const response = await fetch(probe, {
 			headers: { Accept: "application/json" },
 			signal: controller.signal,
 		});
-		if (!response.ok) {
+		// 401/403 只说明浏览器没有会话，控制面本身可达。
+		if (!response.ok && response.status !== 401 && response.status !== 403) {
 			throw new Error(`服务返回异常状态（HTTP ${response.status}）`);
-		}
-		const payload: unknown = await response.json();
-		const data =
-			typeof payload === "object" && payload !== null && "data" in payload
-				? (payload as { data?: unknown }).data
-				: undefined;
-		const edition =
-			typeof data === "object" && data !== null && "edition" in data
-				? (data as { edition?: unknown }).edition
-				: undefined;
-		if (edition !== "oss" && edition !== "enterprise") {
-			throw new Error("服务响应格式不正确，请确认连接的是 Lework 后端");
 		}
 		return baseURL;
 	} catch (error) {
@@ -403,6 +403,11 @@ app.whenReady().then(async () => {
 	});
 
 	configDir = app.getPath("userData");
+
+	// 旧安装只存了 /v1 地址：先补齐控制面 origin，再启动本地源，否则 /api
+	// 会继续反代到默认的 127.0.0.1:8787。
+	const migration = migrateControlPlaneBaseURL(readDesktopConfig(configDir));
+	if (migration) writeDesktopConfig(configDir, migration);
 
 	if (!is.dev) {
 		try {

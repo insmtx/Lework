@@ -57,12 +57,9 @@ vi.mock("@lework/control-ui", async (importOriginal) => {
 			initialNodeID?: string | null;
 			initialSessionID?: string | null;
 		}) => <div>{`console:${initialNodeID ?? "none"}:${initialSessionID ?? "none"}`}</div>,
+		ControlSettingsView: marker("settings"),
 	};
 });
-
-vi.mock("../components/DesktopSettingsPage", () => ({
-	DesktopSettingsPage: () => <div>settings</div>,
-}));
 
 import { AppRoutes } from "../routes";
 

@@ -2,7 +2,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readDesktopConfig, writeDesktopConfig } from "../desktop-config";
+import {
+	migrateControlPlaneBaseURL,
+	readDesktopConfig,
+	toAPIBaseURL,
+	writeDesktopConfig,
+} from "../desktop-config";
 
 describe("desktop config", () => {
 	it("writes, merges and reads config from the userData directory", () => {
@@ -23,5 +28,26 @@ describe("desktop config", () => {
 		writeFileSync(join(dir, "desktop-config.json"), "{broken");
 
 		expect(readDesktopConfig(dir)).toEqual({});
+	});
+});
+
+describe("single control-plane address", () => {
+	it("derives the control-plane origin from the legacy api address", () => {
+		expect(migrateControlPlaneBaseURL({ apiBaseURL: "https://host.example.com:38081/v1" })).toEqual(
+			{
+				controlPlaneBaseURL: "https://host.example.com:38081",
+			},
+		);
+		expect(
+			migrateControlPlaneBaseURL({
+				apiBaseURL: "https://host/v1",
+				controlPlaneBaseURL: "https://control",
+			}),
+		).toBeNull();
+	});
+
+	it("normalizes a user-entered service root to /v1", () => {
+		expect(toAPIBaseURL("https://host.example.com")).toBe("https://host.example.com/v1");
+		expect(toAPIBaseURL("https://host.example.com/v1/")).toBe("https://host.example.com/v1");
 	});
 });

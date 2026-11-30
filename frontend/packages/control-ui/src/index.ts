@@ -9,6 +9,7 @@
 export { ControlAuthGate } from "./components/control-auth-gate";
 export { ControlServerAddressDialog } from "./components/control-server-address-dialog";
 export { ConsoleShell } from "./console-app/console-shell";
+export { ControlSettingsView } from "./console-app/control-plane/control-settings-view";
 export { NodesView } from "./console-app/control-plane/nodes-view";
 export { PendingView } from "./console-app/control-plane/pending-view";
 export { ProjectFilesView } from "./console-app/control-plane/project-files-view";

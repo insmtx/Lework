@@ -3,6 +3,7 @@ import {
 	AutomationDetailRoute,
 	AutomationRoute,
 	ControlConsole,
+	ControlSettingsView,
 	EmptyRoute,
 	NewTaskRoute,
 	NodesView,
@@ -35,7 +36,7 @@ import {
 	useSearchParams,
 } from "react-router-dom";
 
-import { DesktopSettingsPage } from "./components/DesktopSettingsPage";
+import { reloadDesktopRenderer } from "./utils/reload";
 
 export function AppRoutes() {
 	const navigation = useDesktopNavigation();
@@ -116,7 +117,10 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.nodes} element={<NodesView />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
 
-			<Route path={consoleRoutes.settings} element={<DesktopSettingsPage />} />
+			<Route
+				path={consoleRoutes.settings}
+				element={<ControlSettingsView editableAddress onReload={reloadDesktopRenderer} />}
+			/>
 
 			<Route path="*" element={<Navigate to={consoleRoutes.chat} replace />} />
 		</Routes>
