@@ -230,12 +230,19 @@ func TestEngineRoutes(t *testing.T) {
 			if frame.Method != tc.method {
 				t.Fatalf("method = %q, want %q", frame.Method, tc.method)
 			}
-			var params engineParams
+			// 用显式 tag 的本地结构解码，钉死跨进程线上的 "engine" 键：
+			// 复用生产类型会让 tag 回归时测试仍然通过。
+			var params struct {
+				Engine string `json:"engine"`
+			}
 			if err := json.Unmarshal(frame.Params, &params); err != nil {
 				t.Fatalf("decode params %q: %v", string(frame.Params), err)
 			}
 			if params.Engine != tc.engine {
 				t.Fatalf("params.engine = %q, want %q", params.Engine, tc.engine)
+			}
+			if got, want := string(frame.Params), `{"engine":"`+tc.engine+`"}`; got != want {
+				t.Fatalf("raw params = %q, want %q", got, want)
 			}
 		})
 	}
@@ -253,6 +260,13 @@ func TestEngineRoutes(t *testing.T) {
 			}
 			requireNoFrame(t, agent)
 		}
+	})
+
+	t.Run("validation before node lookup", func(t *testing.T) {
+		// 不存在的节点 + 非法 engine：本机管理员在 nodeRoute 中可见任意节点 ID，
+		// 因此只有「先校验、后查节点」才会返回 400 而不是 404。
+		httpRec := env.do(http.MethodPost, "/api/nodes/nonexistent-node/engines/other/start", "")
+		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
 	})
 
 	t.Run("capability gating", func(t *testing.T) {
