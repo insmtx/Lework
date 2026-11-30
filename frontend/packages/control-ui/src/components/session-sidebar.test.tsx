@@ -153,6 +153,8 @@ describe("SessionSidebar", () => {
 		);
 		const title = screen.getByText("修复登录");
 		expect(title.className).toContain("line-through");
+		const other = screen.getByText("另一台同名会话");
+		expect(title.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		fireEvent.click(screen.getByLabelText("取消归档"));
 		expect(onToggleArchived).toHaveBeenCalledWith("n1", "s1");
 	});
