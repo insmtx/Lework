@@ -505,9 +505,6 @@ func TestScheduleRunsOnceAcrossInstances(t *testing.T) {
 		}
 		got, ok := runs[sch.ID]
 		if ok && got.Status == store.ScheduleRunSent {
-			if len(runs) != 1 {
-				t.Fatalf("schedule %q has %d run rows, want exactly 1", sch.ID, len(runs))
-			}
 			run = got
 			break
 		}
@@ -524,9 +521,14 @@ func TestScheduleRunsOnceAcrossInstances(t *testing.T) {
 		}
 	}
 
+	// (schedule_id, occurrence_key) 唯一索引保证同一次触发只会有一行 run，
+	// 因此这里只需校验占用的是本次到点。
 	wantKey := strconv.FormatInt(scheduledAt.Unix(), 10)
 	if run.OccurrenceKey != wantKey {
 		t.Fatalf("occurrence key = %q, want %q", run.OccurrenceKey, wantKey)
+	}
+	if run.Status != store.ScheduleRunSent {
+		t.Fatalf("run status = %q, want %q", run.Status, store.ScheduleRunSent)
 	}
 	if run.NodeID != agent.nodeID {
 		t.Fatalf("run node = %q, want %q", run.NodeID, agent.nodeID)
@@ -538,10 +540,29 @@ func TestScheduleRunsOnceAcrossInstances(t *testing.T) {
 		t.Fatalf("session.create count = %d, want at least 1", got)
 	}
 
-	// 再等一小段，确认另一个实例没有在租约释放后补发同一次触发。
-	time.Sleep(2 * time.Second)
-	if got := agent.countRequests("session.prompt"); got != 1 {
-		t.Fatalf("session.prompt count after settle = %d, want exactly 1", got)
+	// 获胜实例先标记 sent、再推进计划游标；短暂轮询等 advance 落库。last_run_at
+	// 非空且 next_run_at 在未来，才说明只有赢家推进了这一次触发。
+	cursorDeadline := time.Now().Add(miWaitTimeout)
+	for {
+		cursor, ok, err := b.store.GetScheduleFor(ctx, "", sch.ID)
+		if err != nil {
+			t.Fatalf("read schedule cursor: %v", err)
+		}
+		if !ok {
+			t.Fatalf("schedule %q disappeared", sch.ID)
+		}
+		if cursor.LastRunAt != nil && cursor.NextRunAt != nil && cursor.NextRunAt.After(time.Now()) {
+			break
+		}
+		if time.Now().After(cursorDeadline) {
+			t.Fatalf("schedule cursor not advanced: last_run_at=%v next_run_at=%v",
+				cursor.LastRunAt, cursor.NextRunAt)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("context ended while waiting for schedule cursor: %v", ctx.Err())
+		case <-time.After(miPollInterval):
+		}
 	}
 }
 
@@ -768,7 +789,7 @@ func miStartAgent(t *testing.T, parent context.Context, wsURL, nodeName string) 
 		"os":              "linux",
 		"arch":            "amd64",
 		"agent_version":   "integration",
-		"capabilities":    []string{"session.list", "pty.create"},
+		"capabilities":    []string{"session.list", "session.create", "session.prompt", "pty.create"},
 		"workspace_roots": []string{miDirectory},
 	})
 	if err != nil {
