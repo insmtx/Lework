@@ -34,6 +34,24 @@ export function cadenceLabel(s: Schedule): string {
 	return `每周${names || "（未选择）"} ${time}`;
 }
 
+/** runErrorLabel 把后端「错误码: 文案」压成给人看的一句。 */
+export function runErrorLabel(error: string): string {
+	const trimmed = error.trim();
+	if (!trimmed) {
+		return "";
+	}
+	const colon = trimmed.indexOf(":");
+	const code = colon >= 0 ? trimmed.slice(0, colon).trim() : trimmed;
+	switch (code) {
+		case "no_target":
+			return "无在线节点";
+		case "overdue":
+			return "已过期";
+		default:
+			return trimmed;
+	}
+}
+
 /** lastRunLabel 只描述最近一次执行结果，时间由界面另行展示。 */
 export function lastRunLabel(run?: ScheduleRun): string {
 	if (!run) {
@@ -45,7 +63,7 @@ export function lastRunLabel(run?: ScheduleRun): string {
 		case "failed":
 			return run.error ? `失败：${run.error}` : "失败";
 		case "skipped":
-			return run.error ? `已跳过：${run.error}` : "已跳过";
+			return run.error ? `已跳过：${runErrorLabel(run.error)}` : "已跳过";
 		case "pending":
 			return "排队中";
 	}

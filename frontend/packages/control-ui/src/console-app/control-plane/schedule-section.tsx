@@ -13,9 +13,11 @@ import { Input } from "@lework/ui/components/ui/input";
 import { Textarea } from "@lework/ui/components/ui/textarea";
 import { useCallback, useEffect, useState } from "react";
 import { useControlApi } from "../../context";
+import { formatRelativeTime } from "../../sidebar/model";
 import {
 	cadenceLabel,
 	lastRunLabel,
+	runErrorLabel,
 	type ScheduleDraft,
 	toScheduleInput,
 	validateScheduleDraft,
@@ -187,7 +189,7 @@ export function ScheduleSection({
 			} else if (result.status === "pending") {
 				setActionError("已排队");
 			} else if (result.status === "skipped") {
-				setActionError(result.error || "已跳过");
+				setActionError(result.error ? `已跳过：${runErrorLabel(result.error)}` : "已跳过");
 			} else {
 				setActionError(result.error || "执行失败");
 			}
@@ -255,6 +257,9 @@ export function ScheduleSection({
 							</span>
 							<span className="shrink-0 text-xs text-[var(--lework-text-subtle)]">
 								{lastRunLabel(schedule.last_run ?? undefined)}
+								{schedule.last_run?.at ? (
+									<span className="ml-1">{formatRelativeTime(schedule.last_run.at)}</span>
+								) : null}
 							</span>
 							<label className="flex shrink-0 items-center gap-1 text-xs">
 								<input
@@ -322,6 +327,9 @@ export function ScheduleSection({
 								disabled={saving}
 								onChange={(event) => setDraft({ ...draft, instruction: event.target.value })}
 							/>
+							<span className="block text-xs text-[var(--lework-text-subtle)]">
+								到点会在项目里新开/复用一条会话执行这段内容。
+							</span>
 						</label>
 						<label className="block space-y-1">
 							<span className="text-xs text-[var(--lework-text-muted)]">频率</span>
@@ -435,6 +443,9 @@ export function ScheduleSection({
 									disabled={saving}
 									onChange={(event) => setDraft({ ...draft, notifyKeyword: event.target.value })}
 								/>
+								<span className="block text-xs text-[var(--lework-text-subtle)]">
+									agent 的回复包含这个词才推送；不包含就静默。
+								</span>
 							</label>
 						) : null}
 						{dialogError ? (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -231,4 +232,55 @@ func TestRunScheduleWithoutRunner(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	resp := env.do("POST", "/api/schedules/sch_missing/run", "")
 	requireErrorCode(t, resp, http.StatusServiceUnavailable, "unavailable")
+}
+
+// ctxAwareRunner 把已经取消的上下文当作失败：用来证明接口层脱离了请求取消。
+type ctxAwareRunner struct{}
+
+func (ctxAwareRunner) RunNow(ctx context.Context, _, _ string) (store.ScheduleRun, error) {
+	if err := ctx.Err(); err != nil {
+		return store.ScheduleRun{}, err
+	}
+	return store.ScheduleRun{Status: store.ScheduleRunSent, NodeID: "n1", SessionID: "s1"}, nil
+}
+
+// TestRunScheduleIgnoresCanceledRequest 固化「立即运行」的取消语义：浏览器
+// 断开不应把执行变成 500，RunNow 拿到的是脱离请求取消的上下文。
+func TestRunScheduleIgnoresCanceledRequest(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	env.api.schedules = ctxAwareRunner{}
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("POST", "/api/schedules/sch_1/run", strings.NewReader(""))
+	req = req.WithContext(canceled)
+	rec := httptest.NewRecorder()
+	env.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("run = %d: %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPatchScheduleRecomputesNextRunAt 固化「改时间就重算下一次」：停在旧值
+// 会让计划按旧时间触发，或永远等不到。
+func TestPatchScheduleRecomputesNextRunAt(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	stale := time.Now().Add(365 * 24 * time.Hour)
+	if _, err := env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_1", Name: "x", Instruction: "x", Cadence: store.ScheduleCadenceDaily,
+		Timezone: "Asia/Shanghai", Hour: 9, Enabled: true, NextRunAt: &stale,
+	}); err != nil {
+		t.Fatalf("seed schedule: %v", err)
+	}
+
+	resp := env.do("PATCH", "/api/schedules/sch_1", `{"hour":23}`)
+	requireStatus(t, resp, http.StatusOK)
+	view := decodeBody[scheduleView](t, resp)
+	if view.NextRunAt == nil || !view.NextRunAt.After(time.Now()) {
+		t.Fatalf("next_run_at = %v, want a future time", view.NextRunAt)
+	}
+	if view.NextRunAt.Equal(stale) {
+		t.Fatalf("next_run_at = %v, want recomputed after hour change", view.NextRunAt)
+	}
 }

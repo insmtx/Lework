@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Schedule } from "@lework/api";
-import { cadenceLabel, lastRunLabel, toScheduleInput, validateScheduleDraft } from "./schedule-model";
+import {
+	cadenceLabel,
+	lastRunLabel,
+	runErrorLabel,
+	toScheduleInput,
+	validateScheduleDraft,
+} from "./schedule-model";
 import type { ScheduleDraft } from "./schedule-model";
 
 const draft: ScheduleDraft = {
@@ -59,8 +65,25 @@ describe("lastRunLabel", () => {
 	it("skipped 展开原因", () => {
 		expect(lastRunLabel({ status: "skipped", at: "", error: "no online node" })).toContain("已跳过");
 	});
+	it("skipped 把后端错误码翻成中文", () => {
+		expect(lastRunLabel({ status: "skipped", at: "", error: "no_target" })).toContain("无在线节点");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "no_target" })).not.toContain("no_target");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "overdue" })).toContain("已过期");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "overdue" })).not.toContain("overdue");
+	});
+	it("skipped 未知码原样保留", () => {
+		expect(lastRunLabel({ status: "skipped", at: "", error: "boom" })).toContain("boom");
+	});
 	it("无记录显示尚未运行", () => {
 		expect(lastRunLabel()).toBe("尚未运行");
+	});
+});
+
+describe("runErrorLabel", () => {
+	it("已知错误码翻成中文，未知码原样返回", () => {
+		expect(runErrorLabel("no_target: 没有在线节点")).toBe("无在线节点");
+		expect(runErrorLabel(" overdue ")).toBe("已过期");
+		expect(runErrorLabel("boom")).toBe("boom");
 	});
 });
 

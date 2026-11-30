@@ -22,6 +22,10 @@ const defaultScheduleTimezone = "Asia/Shanghai"
 // maxScheduleNameRunes 是名称上限，防止一条计划名字撑满列表。
 const maxScheduleNameRunes = 100
 
+// scheduleRunTimeout 是「立即运行」的独立上限：浏览器断开不应取消已经发出的
+// prompt，而执行本身可能比普通请求慢。
+const scheduleRunTimeout = 2 * time.Minute
+
 // ScheduleRunner 是手动触发入口；生产由调度器 Executor 满足。
 //
 // 只暴露一个方法，是因为 API 不该依赖执行器的内部结构：节点选择、会话复用
@@ -449,7 +453,10 @@ func (a *API) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "scheduler unavailable")
 		return
 	}
-	run, err := a.schedules.RunNow(r.Context(), a.principal(r).UserID, r.PathValue("id"))
+	// 立即运行一旦发出就不该被浏览器取消：断页不该让已经在跑的会话半途丢弃。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), scheduleRunTimeout)
+	defer cancel()
+	run, err := a.schedules.RunNow(ctx, a.principal(r).UserID, r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, schedule.ErrScheduleNotFound) {
 			writeAPIError(w, http.StatusNotFound, "not_found", "schedule not found")

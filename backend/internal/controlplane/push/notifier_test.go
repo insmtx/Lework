@@ -671,6 +671,22 @@ func TestScheduleCompletionKeywordMismatchSkips(t *testing.T) {
 	}
 }
 
+// TestScheduleCompletionKeywordEmptyReplyStillPushes 固化取不到回复时不吞通知：
+// 关键词模式在没有正文时无从判断命中，宁可推送通用文案。
+func TestScheduleCompletionKeywordEmptyReplyStillPushes(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: "未提交"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 || sender.firstBatch()[0].Body != "点开查看结果" {
+		t.Fatalf("messages = %d, body = %q", sender.count(), sender.firstBatch()[0].Body)
+	}
+}
+
 func TestScheduleCompletionFallsBackWhenReplyMissing(t *testing.T) {
 	sender := &fakeSender{}
 	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
