@@ -11,6 +11,7 @@ import (
 type createSessionRequest struct {
 	NodeID    string `json:"node_id"`
 	Directory string `json:"directory"`
+	Engine    string `json:"engine,omitempty"`
 }
 
 // sessionRenameRequest 是 PATCH /api/sessions/{nodeID}/{sessionID} 的请求体。
@@ -43,6 +44,7 @@ type sessionChildrenParams struct {
 
 type sessionCreateParams struct {
 	Directory string `json:"directory"`
+	Engine    string `json:"engine,omitempty"`
 }
 
 type sessionRenameParams struct {
@@ -165,6 +167,13 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}
+	req.Engine = strings.TrimSpace(req.Engine)
+	switch req.Engine {
+	case "", "opencode", "codex":
+	default:
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode or codex")
+		return
+	}
 	if !a.allowNode(w, r, req.NodeID) {
 		return
 	}
@@ -186,7 +195,7 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := a.callAgent(r.Context(), req.NodeID, "session.create",
-		sessionCreateParams{Directory: req.Directory})
+		sessionCreateParams{Directory: req.Directory, Engine: req.Engine})
 	if err != nil {
 		a.writeAgentError(w, err)
 		return
