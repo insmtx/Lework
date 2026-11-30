@@ -13,6 +13,7 @@ import {
 } from "@lework/api";
 import { type CacheKeys, cacheKeys } from "./keys";
 import type { KvStore } from "./kv";
+import { type PrefetchPort, runPrefetch } from "./prefetch";
 
 /** CacheStatus 是离线横幅与门禁读取的缓存状态。 */
 export type CacheStatus = { offline: boolean; lastSyncedAt: number | null };
@@ -27,6 +28,8 @@ export interface CacheSource {
 	markOffline(): void;
 	/** 启动清理：lastSyncedAt 超过 maxAgeMs 就整库清空。 */
 	pruneStale(maxAgeMs?: number): Promise<void>;
+	/** 后台预取所有会话的首页消息。 */
+	prefetch(): Promise<void>;
 }
 
 /** CachedApiClient 在 ApiClient 之上附带缓存状态。 */
@@ -36,9 +39,15 @@ type Meta = {
 	lastSyncedAt: number | null;
 	authenticatedAt: number | null;
 	accountID: string | null;
+	prefetchedAt: number | null;
 };
 
-const EMPTY_META: Meta = { lastSyncedAt: null, authenticatedAt: null, accountID: null };
+const EMPTY_META: Meta = {
+	lastSyncedAt: null,
+	authenticatedAt: null,
+	accountID: null,
+	prefetchedAt: null,
+};
 const MESSAGE_CACHE_LIMIT = 500;
 const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -321,6 +330,24 @@ export function createCachedApiClient(
 			const stored = await ignore(async () => store.get<Meta>((await keys()).meta()));
 			if (stored?.lastSyncedAt != null && Date.now() - stored.lastSyncedAt < maxAgeMs) return;
 			await clear();
+		},
+		prefetch() {
+			const port: PrefetchPort = {
+				me: () => client.me(),
+				listNodes: () => client.listNodes(),
+				getNodeProjects: (node) => client.getNodeProjects(node),
+				listSessions: (node, directory) => client.listSessions(node, directory),
+				listMessages: (node, session) => client.listMessages(node, session, undefined, 20),
+				async hasMessages(node, session) {
+					const key = (await keys()).messages(node, session);
+					return (await ignore(() => store.get(key))) != null;
+				},
+				async getPrefetchedAt() {
+					return (await loadMeta()).prefetchedAt;
+				},
+				setPrefetchedAt: (at) => saveMeta({ prefetchedAt: at }),
+			};
+			return runPrefetch(port);
 		},
 	};
 
