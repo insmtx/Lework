@@ -54,6 +54,7 @@ Expected: `git status` 无已暂存的被忽略文件；`pnpm typecheck` 若已�
 - Delete: `frontend/apps/web/components/ControlPlaneProvider.tsx`
 - Delete: `frontend/apps/desktop/src/renderer/src/components/ControlPlaneProvider.tsx`
 - Modify: `frontend/apps/web/app/(shell)/{nodes,pending}/page.tsx`、`workspaces/page.tsx`、`workspaces/[key]/page.tsx`、`workspaces/[key]/files/page.tsx`、`workspaces/console/page.tsx`
+- Modify: `frontend/apps/web/components/LeworkShell.tsx`（吸收原 ControlPlaneProvider 的 ptyUrl 推导）
 - Modify: `frontend/apps/desktop/src/renderer/src/routes.tsx`
 
 **Interfaces:**
@@ -87,7 +88,7 @@ Expected: `git status` 无已暂存的被忽略文件；`pnpm typecheck` 若已�
 
 - [ ] **Step 1: 写失败测试**
 
-创建 `console-shell.test.tsx`（jsdom）。mock `@lework/api` 的 `createApiClient`，捕获 `RequestContext`；mock `@lework/app-ui` 的 `Shell` 与 `./components/control-account-menu`：
+创建 `console-shell.test.tsx`（jsdom）。mock `@lework/api` 的 `createApiClient`，捕获 `RequestContext`；mock `@lework/app-ui` 的 `Shell`：
 
 ```tsx
 // @vitest-environment jsdom
@@ -152,6 +153,21 @@ describe("ConsoleShell", () => {
     expect(me).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("content");
   });
+
+  it("offers the address dialog when the control plane is unreachable", async () => {
+    me.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+
+    await act(async () => {
+      root.render(
+        <ConsoleShell navigation={undefined} canEditServerAddress onReload={() => {}}>
+          content
+        </ConsoleShell>,
+      );
+    });
+
+    expect(container.textContent).toContain("连接不上控制面");
+    expect(container.textContent).toContain("修改服务地址");
+  });
 });
 ```
 
@@ -188,11 +204,15 @@ return (
 
 `control-auth-gate.tsx`：`unreachable` 分支在 `canEditServerAddress === true` 时渲染「修改服务地址」按钮，打开 `ControlServerAddressDialog`；保存后调用 `onReload?.()`，未提供时由 dialog 自身 `window.location.reload()`。`anonymous` 分支保持现有登录表单。
 
+`console-shell.tsx` 同时删除 `PrivateDeploymentGate`：它已被 gate 的不可达/改地址分支取代，保留会让桌面启动时再弹一次旧设置框。
+
 `ControlServerAddressDialog`：输入地址 → `testServerConnection` → `saveServerBaseURL` → 关闭 dialog → `onSaved?.() ?? window.location.reload()`。错误文案直接显示 store 抛出的中文错误。
 
 - [ ] **Step 4: 去掉 Web/桌面的重复 gate**
 
 Web 六个页面与桌面 `routes.tsx` 删除 `ControlPlaneProvider` 包裹（直接渲染子组件），然后删除两个 `ControlPlaneProvider.tsx`。桌面 `routes.tsx` 中 `ControlPlaneProvider` 的 import 一并删除。
+
+`LeworkShell.tsx` 把原 `ControlPlaneProvider` 里的 `NEXT_PUBLIC_LEWORK_CONTROL_PLANE_WS_URL` → `ptyUrl` 推导搬过来，传给 `ConsoleShell`，否则删除 provider 会丢掉 PTY 地址。
 
 - [ ] **Step 5: 运行测试与类型检查**
 
@@ -285,6 +305,8 @@ vi.mock("../../context", () => ({
 }));
 vi.mock("@lework/store", () => ({
   readServerBaseURL: () => "https://cp.example.com/v1",
+  saveServerBaseURL: vi.fn(),
+  testServerConnection: vi.fn(),
 }));
 
 it("shows the account, address and desktop edit action", async () => {
@@ -392,10 +414,11 @@ git commit -m "feat(desktop): 单地址派生控制面并迁移旧配置"
 **Files:**
 - Modify: `frontend/packages/control-ui/src/console-app/routes.ts`
 - Modify: `frontend/packages/control-ui/src/console-app/navigation.ts`
-- Modify: `frontend/packages/control-ui/src/console-app/console-shell.tsx`（接账号菜单）
 - Create: `frontend/packages/control-ui/src/components/control-account-menu.tsx`
 - Modify: `frontend/packages/control-ui/src/console.tsx`
 - Modify: `frontend/packages/control-ui/src/components/node-sidebar.tsx`
+- Modify: `frontend/packages/app-ui/components/input/ChatInput.tsx`（删掉已无路由的 goToTaskDetail 跳转）
+- Delete: `frontend/packages/app-ui/components/layout/GlobalTaskSearchDialog.tsx`（只被旧 LeftRail 使用）
 - Delete: `frontend/packages/control-ui/src/console-app/pages.tsx`
 - Delete: `frontend/packages/control-ui/src/console-app/pages.test.tsx`
 - Modify: `frontend/packages/control-ui/src/index.ts`
@@ -407,8 +430,7 @@ git commit -m "feat(desktop): 单地址派生控制面并迁移旧配置"
 - Modify: `frontend/packages/app-ui/components/layout/index.ts`
 - Modify: `frontend/apps/desktop/src/renderer/src/routes.tsx`
 - Test: `frontend/apps/desktop/src/renderer/src/__tests__/routes.test.tsx`
-- Modify: `frontend/apps/web/components/LeworkShell.tsx`
-- Modify: `frontend/apps/web/app/(shell)/{chat,settings}/page.tsx`
+- Modify: `frontend/apps/web/app/(shell)/chat/page.tsx`
 - Delete: `frontend/apps/web/components/route-pages.tsx`
 - Delete: `frontend/apps/web/app/(shell)/{workbench,projects,tasks,skills,automation,knowledge,org}/**`
 - Modify: `frontend/apps/web/next.config.ts`
@@ -497,6 +519,8 @@ Expected: FAIL，旧路由 key 与 `goToProject` 仍在。
 - `routes.ts` 按上方 Interfaces 精简；删除 `ProjectTab`、`projectPath`、`taskPath`、`skillPath`、`automationPath`。
 - `navigation.ts` 的 `viewPaths` 只映射 5 个一级入口；删除 project/task/automation 方法。
 - `LeftRail.tsx` 定义并导出 `AppRoute`、精简 `AppNavigation`；`layout/index.ts` 增加 `export type { AppRoute }`。
+- 删除 `GlobalTaskSearchDialog.tsx`（只被旧 LeftRail 引用）。
+- `input/ChatInput.tsx` 删除发送成功后 `navigation?.goToTaskDetail(...)` 的跳转块：该分支只服务旧项目页，新 IA 没有任务详情路由。
 
 - [ ] **Step 4: 重写 LeftRail 与 Shell**
 
@@ -551,7 +575,6 @@ Expected: FAIL，旧路由 key 与 `goToProject` 仍在。
 - `chat/page.tsx` 渲染 `<ControlConsole />`。
 - 删除 `components/route-pages.tsx`。
 - 删除旧页面目录：`workbench/`、`projects/`、`tasks/`、`skills/`、`automation/`、`knowledge/`、`org/`。
-- `LeworkShell.tsx` 吸收原 `ControlPlaneProvider` 的 `NEXT_PUBLIC_LEWORK_CONTROL_PLANE_WS_URL` → `ptyUrl` 逻辑，传给 `ConsoleShell`。
 - `next.config.ts` 增加 `redirects()`：
   ```ts
   { source: "/workbench", destination: "/chat", permanent: false },
@@ -660,7 +683,7 @@ Expected: FAIL，找不到「配对码」。
 - `claimConfirm(code)` 成功后清空输入/预览并 `void load()`。
 - 错误处理：`ApiError.status === 403 && code === "user_required"` 显示「需要控制面账号：请先登录控制面后再认领」+「重新加载」按钮；其他错误显示错误文本。
 - 保留现有「添加节点」→ `createClaim()` 的生成命令入口，按钮文案改为「生成认领码」。
-- 节点卡片加入 `NodeColorPicker`（`../../components/node-color-picker`），`onSelect={(color) => client.setNodeColor(node.id, color)}`，成功后更新本地节点颜色。
+- 节点卡片加入 `NodeColorPicker`（`../../components/node-color-picker`），`<NodeColorPicker nodeName={node.name} value={node.color} onSelect={(color) => client.setNodeColor(node.id, color)} />`，成功后更新本地节点颜色。
 
 - [ ] **Step 4: 运行测试**
 
