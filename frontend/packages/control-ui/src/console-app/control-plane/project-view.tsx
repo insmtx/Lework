@@ -39,6 +39,7 @@ import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
 import { resolveProjectNode } from "./project-node";
+import { ScheduleSection } from "./schedule-section";
 
 export interface ProjectViewProps {
 	projectKey: string;
@@ -345,6 +346,12 @@ export function ProjectView({
 				placeholder="描述你想让它完成的任务…"
 				sendLabel="发送任务"
 				textareaLabel="任务内容"
+			/>
+
+			<ScheduleSection
+				projectKey={project.key}
+				online={resolved?.online ?? false}
+				onOpenSession={onOpenSession}
 			/>
 
 			<section className="space-y-2">
