@@ -104,7 +104,32 @@ func TestMergerAllSourcesFail(t *testing.T) {
 	}
 }
 
-func TestMergerClosesWhenAnySourceCloses(t *testing.T) {
+func TestMergerKeepsMergingWhenNonPrimaryCloses(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	a := &fakeSource{ch: make(chan opencode.Event, 1)}
+	b := &fakeSource{ch: make(chan opencode.Event)}
+
+	out, err := NewMerger(a, b).SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("SubscribeEvents: %v", err)
+	}
+	close(b.ch)
+	a.ch <- opencode.Event{Type: "a"}
+	if ev := receive(t, out); ev.Type != "a" {
+		t.Fatalf("事件 = %q，期望 a", ev.Type)
+	}
+	select {
+	case _, ok := <-out:
+		if !ok {
+			t.Fatal("非主事件源关闭不应关闭合并通道")
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestMergerClosesWhenPrimaryCloses(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

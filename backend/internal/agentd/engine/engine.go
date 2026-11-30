@@ -48,8 +48,10 @@ func NewMerger(sources ...EventSource) *Merger {
 
 // SubscribeEvents 同步订阅所有源，合并成功订阅的事件流。
 //
-// 单个源失败时忽略（引擎可能未启动）；全部失败才返回错误。任一输入关闭或
-// ctx 取消时关闭合并通道并让所有转发 goroutine 退出。
+// 单个源失败时忽略（引擎可能未启动）；全部失败才返回错误。成功订阅的顺序即
+// 优先级：第 0 个是主事件源（OpenCode）。只有主事件源关闭时才关闭合并通道；
+// 其他源关闭只结束它自己的转发 goroutine，因为单个引擎的故障不应触发整节点
+// resync 并清空控制面状态。ctx 取消时所有 goroutine 退出并关闭合并通道。
 func (m *Merger) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, error) {
 	var (
 		chans []<-chan opencode.Event
@@ -80,9 +82,10 @@ func (m *Merger) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, er
 
 	out := make(chan opencode.Event)
 	var wg sync.WaitGroup
-	for _, ch := range chans {
+	for i, ch := range chans {
+		primary := i == 0
 		wg.Add(1)
-		go func(ch <-chan opencode.Event) {
+		go func(ch <-chan opencode.Event, primary bool) {
 			defer wg.Done()
 			for {
 				select {
@@ -92,7 +95,11 @@ func (m *Merger) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, er
 					return
 				case ev, ok := <-ch:
 					if !ok {
-						stop()
+						// A non-primary outage ends only this forwarder; the
+						// merged stream stays open for the other engines.
+						if primary {
+							stop()
+						}
 						return
 					}
 					select {
@@ -104,7 +111,7 @@ func (m *Merger) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, er
 					}
 				}
 			}
-		}(ch)
+		}(ch, primary)
 	}
 	go func() {
 		wg.Wait()
