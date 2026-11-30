@@ -227,7 +227,7 @@ git commit -m "feat(control-ui): 增加项目与会话归属纯逻辑"
 - Test: `frontend/packages/control-ui/src/sidebar/model.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 的 `SessionRef`、`findProjectForSession`、`selectProjectSessions`、`sortSessionsByActivity`、`isPathPrefix`；`ProjectSummary`、`SessionState`。
+- Consumes: Task 1 的 `SessionRef`、`selectProjectSessions`、`sortSessionsByActivity`；`ProjectSummary`、`SessionState`。
 - Produces:
   - `export const RECENT_SESSION_LIMIT = 3`
   - `export interface SidebarGroup { project: ProjectSummary; recent: SessionRef[]; total: number; lastActivityAt: number }`
@@ -335,7 +335,7 @@ Expected: FAIL，找不到 `./model`。
 - 每个项目先用 `selectProjectSessions` 过滤，再 `sortSessionsByActivity`；`recent` 先把 `stateOf(...) === "waiting_permission"` 的会话提到前面再截断到 3 条（等待审批优先占名额）。
 - 组内 `lastActivityAt` 取全组最大 `updatedAt`，不是 `recent[0]`。
 - 组排序按 `lastActivityAt` 倒序；相同保持项目输入顺序。
-- 对每条在线会话用 `findProjectForSession`；找不到的进入 `ungrouped`，同样按活动时间倒序、最多 3 条。
+- `ungrouped` 必须是分组的补集：把每个项目实际选中的会话 key（`nodeID + session.id`）收进集合，其余在线会话进入 `ungrouped`；这样「项目节点索引不完整」时会话也不会同时从项目和未分组消失。按活动时间倒序、最多 3 条，等待审批同样优先占名额。
 - `formatRelativeTime` 复制移动端 `frontend/apps/mobile/src/sidebar/model.ts` 的同名函数。
 
 - [ ] **Step 4: Run test to verify it passes**
