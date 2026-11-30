@@ -1,0 +1,73 @@
+{
+  "thread": {
+    "id": "th_1",
+    "cwd": "/work/proj",
+    "name": "First thread",
+    "preview": "list files",
+    "parentThreadId": null,
+    "projectId": "proj_1",
+    "updatedAt": 1733000010,
+    "status": { "type": "active", "activeFlags": ["waitingOnApproval"] },
+    "turns": [
+      {
+        "id": "tu_1",
+        "status": "completed",
+        "startedAt": 1733000000,
+        "completedAt": 1733000005,
+        "items": [
+          {
+            "id": "it_1",
+            "type": "userMessage",
+            "content": [
+              { "type": "text", "text": "list files" },
+              { "type": "image", "url": "https://example.test/a.png" }
+            ]
+          },
+          {
+            "id": "it_2",
+            "type": "agentMessage",
+            "text": "Running ls"
+          },
+          {
+            "id": "it_3",
+            "type": "commandExecution",
+            "command": "ls -la",
+            "cwd": "/work/proj",
+            "status": "completed",
+            "aggregatedOutput": "a.txt\nb.txt\n",
+            "exitCode": 0,
+            "durationMs": 42
+          },
+          {
+            "id": "it_4",
+            "type": "reasoning",
+            "summary": ["thinking about it"],
+            "content": ["raw chain of thought"]
+          },
+          {
+            "id": "it_5",
+            "type": "fileChange",
+            "status": "completed",
+            "changes": [
+              {
+                "path": "main.go",
+                "kind": { "type": "update", "move_path": null },
+                "diff": "@@ -1 +1 @@\n-old\n+new\n"
+              },
+              {
+                "path": "old.txt",
+                "kind": "delete",
+                "diff": "@@ -1 +0 @@\n-gone\n"
+              }
+            ]
+          },
+          {
+            "id": "it_6",
+            "type": "webSearch",
+            "query": "lework"
+          }
+        ]
+      }
+    ]
+  }
+}

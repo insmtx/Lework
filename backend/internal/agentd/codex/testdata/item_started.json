@@ -1,0 +1,6 @@
+{
+  "threadId": "th_1",
+  "turnId": "tu_1",
+  "item": { "id": "it_2", "type": "agentMessage", "text": "" },
+  "startedAtMs": 1733000000123
+}
