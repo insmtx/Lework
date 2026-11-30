@@ -35,19 +35,22 @@ const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 type Editing = { kind: "create" } | { kind: "edit"; schedule: Schedule };
 
 /**
- * SchedulePanel 是项目页的定时计划入口：列表、立即运行与完整增删改。
+ * SchedulePanel 是定时计划入口：列表、立即运行与完整增删改。
  *
- * 与控制面共用同一套接口；手机端就是一级入口，不是只读展示。
+ * 传 projectKey 时用于项目页并显示「新建」；不传时用于「计划任务」汇总页，
+ * 只能编辑/运行已有计划，新建仍回到具体项目。
  */
 export function SchedulePanel({
 	projectKey,
 	schedules,
-	online,
+	onlineOf,
+	projectNames,
 	onOpenSession,
 }: {
-	projectKey: string;
+	projectKey?: string;
 	schedules: ProjectSchedulesState;
-	online: boolean;
+	onlineOf: (schedule: Schedule) => boolean;
+	projectNames?: Record<string, string>;
 	onOpenSession: (nodeID: string, sessionID: string) => void;
 }) {
 	const theme = useTheme();
@@ -88,6 +91,7 @@ export function SchedulePanel({
 		setFormError(null);
 		try {
 			if (editing.kind === "create") {
+				if (!projectKey) return;
 				await schedules.create(toScheduleInput(draft, projectKey));
 			} else {
 				await schedules.update(editing.schedule.id, toScheduleUpdate(draft));
@@ -159,21 +163,28 @@ export function SchedulePanel({
 		<View style={styles.section}>
 			<View style={styles.headingRow}>
 				<Text style={styles.heading}>定时计划</Text>
-				<Pressable accessibilityRole="button" hitSlop={6} onPress={openCreate}>
-					<Text style={styles.add}>新建</Text>
-				</Pressable>
+				{projectKey ? (
+					<Pressable accessibilityRole="button" hitSlop={6} onPress={openCreate}>
+						<Text style={styles.add}>新建</Text>
+					</Pressable>
+				) : null}
 			</View>
 
 			{schedules.error ? <Text style={styles.error}>{schedules.error}</Text> : null}
 
 			{schedules.schedules.length === 0 ? (
 				<Text style={styles.hint}>
-					{schedules.loading ? "正在加载计划…" : "还没有定时计划，点右上角新建。"}
+					{schedules.loading
+						? "正在加载计划…"
+						: projectKey
+							? "还没有定时计划，点右上角新建。"
+							: "还没有定时计划，去项目页新建。"}
 				</Text>
 			) : (
 				<View style={styles.card}>
 					{schedules.schedules.map((schedule, index) => {
 						const meta = [
+							projectNames?.[schedule.project_key] ?? "",
 							scheduleCadenceLabel(schedule),
 							scheduleRunLabel(schedule.last_run ?? undefined),
 							schedule.last_run?.at ? formatRelativeTime(schedule.last_run.at) : "",
@@ -181,7 +192,7 @@ export function SchedulePanel({
 							.filter(Boolean)
 							.join(" · ");
 						const running = runningID === schedule.id;
-						const disabled = !online || running;
+						const disabled = !onlineOf(schedule) || running;
 						return (
 							<View key={schedule.id} style={[styles.row, index > 0 && styles.rowDivider]}>
 								<Pressable

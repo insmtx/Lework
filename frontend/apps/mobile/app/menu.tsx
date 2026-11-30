@@ -30,6 +30,11 @@ export default function MenuScreen() {
 						onPress={() => router.push("/pending")}
 					/>
 					<SettingsMenuRow
+						label="计划任务"
+						value="所有项目的定时计划"
+						onPress={() => router.push("/schedules")}
+					/>
+					<SettingsMenuRow
 						label="我的电脑"
 						value="节点与配对"
 						onPress={() => router.push("/nodes")}
