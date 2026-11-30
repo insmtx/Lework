@@ -170,6 +170,22 @@ describe("ProjectView", () => {
 
 	it("项目页归档行降序显示，点勾选写入偏好", async () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/box/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "旧会话",
+				projectID: "p1",
+				directory: "/box/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
 		render(
 			<ProjectView
 				projectKey="p1"
@@ -179,7 +195,11 @@ describe("ProjectView", () => {
 			/>,
 		);
 		const title = await screen.findByText("修复登录");
+		await screen.findByLabelText("取消归档");
 		expect(title.className).toContain("line-through");
+		expect(
+			screen.getAllByLabelText(/归档会话|取消归档/).map((el) => el.getAttribute("aria-label")),
+		).toEqual(["归档会话", "取消归档"]);
 		fireEvent.click(screen.getByLabelText("取消归档"));
 		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "");
 	});
