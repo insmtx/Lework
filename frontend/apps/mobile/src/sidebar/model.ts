@@ -36,7 +36,7 @@ export interface SidebarGroup {
  *
  * 名额分配是「先选后截断」：等待审批的会话无条件进前 RECENT_SESSION_LIMIT，
  * 剩余名额按活动时间补。否则排第 4 的待审批会话永远看不见，而它恰恰是
- * 唯一需要人立刻动手的。
+ * 唯一需要人立刻动手的。归档会话不参与插队，只用未归档挑剩下的名额。
  */
 export function buildSidebarGroups(
 	projects: ProjectSummary[],
@@ -44,8 +44,10 @@ export function buildSidebarGroups(
 	onlineNodeIDs: string[],
 	inboxKey?: string | null,
 	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
+	isArchived?: (nodeID: string, sessionID: string) => boolean,
 ): SidebarGroup[] {
 	const online = new Set(onlineNodeIDs);
+	const archivedOf = (ref: ProjectSessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
 
 	const groups = orderProjects(projects, inboxKey).map((project) => {
 		const projectNodeIDs = new Set(project.nodes.map((node) => node.node_id));
@@ -54,13 +56,14 @@ export function buildSidebarGroups(
 		);
 		const sorted = sortSessionsByActivity(
 			selectProjectSessions(candidates, project.key, project.canonical),
+			archivedOf,
 		);
 
 		return {
 			project,
-			recent: selectRecent(sorted, stateOf),
+			recent: selectRecent(sorted, stateOf, isArchived),
 			total: sorted.length,
-			lastActivityAt: latestActivity(sorted),
+			lastActivityAt: latestActivity(sorted, isArchived),
 		};
 	});
 
@@ -70,9 +73,16 @@ export function buildSidebarGroups(
 // latestActivity 取一组会话里最新的 updatedAt。
 //
 // 用全组而不是 recent[0]：recent 会被「等待审批优先」重排，头部未必是最新的。
-function latestActivity(sorted: ProjectSessionRef[]): number {
+// 优先取最新的未归档活动；只有全组都已归档时才退回归档活动，让该组仍有一个
+// 可用的排序键。
+function latestActivity(
+	sorted: ProjectSessionRef[],
+	isArchived?: (nodeID: string, sessionID: string) => boolean,
+): number {
+	const active = sorted.filter((ref) => !isArchived?.(ref.nodeID, ref.session.id));
+	const candidates = active.length > 0 ? active : sorted;
 	let latest = 0;
-	for (const ref of sorted) {
+	for (const ref of candidates) {
 		const at = Date.parse(ref.session.updatedAt ?? "");
 		if (!Number.isNaN(at) && at > latest) latest = at;
 	}
@@ -94,19 +104,25 @@ function sortGroupsByActivity(groups: SidebarGroup[], inboxKey?: string | null):
 	});
 }
 
-// selectRecent 在活动序基础上把等待审批的会话提前，并按名额截断。
+// selectRecent 在活动序基础上把等待审批的未归档会话提前，并按名额截断；
+// 归档会话只用剩余名额，即使正在等待审批也不插队。
 function selectRecent(
 	sorted: ProjectSessionRef[],
 	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
+	isArchived?: (nodeID: string, sessionID: string) => boolean,
 ): ProjectSessionRef[] {
-	if (!stateOf) return sorted.slice(0, RECENT_SESSION_LIMIT);
+	const archived = (ref: ProjectSessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
+	const active = sorted.filter((ref) => !archived(ref));
+	const archivedRefs = sorted.filter(archived);
 
-	const waiting = sorted.filter(
-		(ref) => stateOf(ref.nodeID, ref.session.id) === "waiting_permission",
+	const waiting = stateOf
+		? active.filter((ref) => stateOf(ref.nodeID, ref.session.id) === "waiting_permission")
+		: [];
+	const rest = active.filter(
+		(ref) => stateOf?.(ref.nodeID, ref.session.id) !== "waiting_permission",
 	);
-	const rest = sorted.filter((ref) => stateOf(ref.nodeID, ref.session.id) !== "waiting_permission");
-	const head = waiting.slice(0, RECENT_SESSION_LIMIT);
-	return [...head, ...rest.slice(0, RECENT_SESSION_LIMIT - head.length)];
+	const picked = [...waiting, ...rest].slice(0, RECENT_SESSION_LIMIT);
+	return [...picked, ...archivedRefs.slice(0, RECENT_SESSION_LIMIT - picked.length)];
 }
 
 /**

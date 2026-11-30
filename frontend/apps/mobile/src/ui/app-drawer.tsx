@@ -29,15 +29,19 @@ function ProjectGroup({
 	group,
 	nodeColors,
 	stateOf,
+	archivedOf,
 	onOpenProject,
 	onOpenSession,
+	onToggleArchived,
 	onBrowseFiles,
 }: {
 	group: SidebarGroup;
 	nodeColors: Record<string, string>;
 	stateOf: (nodeID: string, sessionID: string) => SessionState | undefined;
+	archivedOf: (nodeID: string, sessionID: string) => boolean;
 	onOpenProject: () => void;
 	onOpenSession: (nodeID: string, sessionID: string) => void;
+	onToggleArchived: (nodeID: string, sessionID: string) => void;
 	onBrowseFiles: () => void;
 }) {
 	const styles = useThemedStyles(createStyles);
@@ -59,23 +63,41 @@ function ProjectGroup({
 			{group.recent.map((row) => {
 				const state = stateOf(row.nodeID, row.session.id);
 				const unread = isUnread(row.session.updatedAt, row.nodeID, row.session.id);
+				const archived = archivedOf(row.nodeID, row.session.id);
 
 				return (
-					<Pressable
+					<View
 						key={`${row.nodeID}:${row.session.id}`}
 						style={[
 							styles.sessionRow,
 							{ borderLeftColor: nodeColorSwatch(nodeColors[row.nodeID]) ?? "transparent" },
 						]}
-						onPress={() => onOpenSession(row.nodeID, row.session.id)}
 					>
 						<RowSweep state={state} color={nodeColorSwatch(nodeColors[row.nodeID])} />
-						<Text style={styles.sessionTitle} numberOfLines={1}>
-							{row.session.title || row.session.id}
-						</Text>
-						<Text style={styles.sessionTime}>{formatRelativeTime(row.session.updatedAt)}</Text>
-						{unread ? <UnreadDot /> : null}
-					</Pressable>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={archived ? "取消归档" : "归档会话"}
+							accessibilityState={{ selected: archived }}
+							hitSlop={8}
+							style={styles.sessionToggleButton}
+							onPress={() => onToggleArchived(row.nodeID, row.session.id)}
+						>
+							<Text style={styles.sessionToggle}>{archived ? "✓" : "○"}</Text>
+						</Pressable>
+						<Pressable
+							style={styles.sessionOpen}
+							onPress={() => onOpenSession(row.nodeID, row.session.id)}
+						>
+							<Text
+								style={[styles.sessionTitle, archived && styles.sessionTitleArchived]}
+								numberOfLines={1}
+							>
+								{row.session.title || row.session.id}
+							</Text>
+							<Text style={styles.sessionTime}>{formatRelativeTime(row.session.updatedAt)}</Text>
+							{unread ? <UnreadDot /> : null}
+						</Pressable>
+					</View>
 				);
 			})}
 
@@ -230,12 +252,20 @@ export function AppDrawer() {
 									group={group}
 									nodeColors={nodeColors}
 									stateOf={sessionState}
+									archivedOf={projects.isArchived}
 									onOpenProject={() => openProject(group.project.key)}
 									onBrowseFiles={() => {
 										closeDrawer();
 										router.push(filesRoute(group.project.key));
 									}}
 									onOpenSession={openSession}
+									onToggleArchived={(nodeID, sessionID) =>
+										void projects.setArchived(
+											nodeID,
+											sessionID,
+											!projects.isArchived(nodeID, sessionID),
+										)
+									}
 								/>
 							))
 						)}
@@ -345,7 +375,16 @@ function createStyles(theme: Theme) {
 			// 扫光只铺在行内，不溢到相邻会话。
 			overflow: "hidden",
 		},
+		sessionOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+		sessionToggleButton: {
+			minWidth: 36,
+			minHeight: 36,
+			alignItems: "center",
+			justifyContent: "center",
+		},
+		sessionToggle: { textAlign: "center", fontSize: 13, color: colors.textMuted },
 		sessionTitle: { flex: 1, fontSize: 14, color: colors.textStrong },
+		sessionTitleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		sessionTime: { fontSize: 11, color: colors.textMuted },
 		moreRow: { paddingLeft: 16, paddingVertical: 6 },
 		moreText: { fontSize: 13, color: colors.accent },

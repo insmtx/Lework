@@ -79,6 +79,16 @@ describe("projects/model", () => {
 		]);
 	});
 
+	it("归档会话稳定排到未归档之后", () => {
+		const rows = [
+			{ session: { id: "old", updatedAt: "2026-11-01T00:00:00Z" } as Session },
+			{ session: { id: "new-archived", updatedAt: "2026-11-30T00:00:00Z" } as Session },
+			{ session: { id: "new-active", updatedAt: "2026-11-29T00:00:00Z" } as Session },
+		];
+		const sorted = sortSessionsByActivity(rows, (row) => row.session.id === "new-archived");
+		expect(sorted.map((row) => row.session.id)).toEqual(["new-active", "old", "new-archived"]);
+	});
+
 	it("解析目录所在的最深项目；没有则返回 null", () => {
 		const outer = project({ key: "outer", id: "outer", canonical: "/work" });
 		const inner = project({ key: "inner", id: "inner", canonical: "/work/repo" });

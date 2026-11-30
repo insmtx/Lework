@@ -84,11 +84,19 @@ export function selectProjectSessions(
 /**
  * sortSessionsByActivity 按会话活动时间倒序，缺失或非法时间排末尾。
  *
- * 时间相同保持原有顺序，避免列表在两次刷新之间跳动。
+ * 时间相同保持原有顺序，避免列表在两次刷新之间跳动。归档会话整体排到
+ * 未归档之后：sort 稳定，所以两个分区内部仍按活动时间排，不会让归档项
+ * 因为时间新而插队。
  */
-export function sortSessionsByActivity<T extends { session: Session }>(refs: T[]): T[] {
+export function sortSessionsByActivity<T extends { session: Session }>(
+	refs: T[],
+	isArchived?: (ref: T) => boolean,
+): T[] {
 	const timeOf = (ref: T) => Date.parse(ref.session.updatedAt ?? "");
 	return [...refs].sort((left, right) => {
+		const leftArchived = isArchived?.(left) ?? false;
+		const rightArchived = isArchived?.(right) ?? false;
+		if (leftArchived !== rightArchived) return leftArchived ? 1 : -1;
 		const leftTime = timeOf(left);
 		const rightTime = timeOf(right);
 		const leftValid = !Number.isNaN(leftTime);

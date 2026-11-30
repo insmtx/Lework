@@ -10,6 +10,7 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
 import { useControlApi } from "../../context";
@@ -28,6 +29,7 @@ import {
 } from "../../projects/model";
 import { sessionStateClass } from "../../session-state";
 import { createSessionAndSend } from "../../sessions/create-and-send";
+import { useSessionArchive } from "../../sessions/use-session-archive";
 import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
@@ -59,6 +61,7 @@ function loadErrorMessage(reason: unknown, fallback: string): string {
  */
 export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactElement {
 	const { client } = useControlApi();
+	const { isArchived, setArchived } = useSessionArchive(client);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [projects, setProjects] = useState<ProjectSummary[]>([]);
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
@@ -199,7 +202,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const stateOf = (nodeID: string, sessionID: string) => states[nodeID]?.[sessionID];
 	const pendingOf = (nodeID: string, sessionID: string) => pending[nodeID]?.[sessionID] ?? 0;
 
-	const recent = sortSessionsByActivity(sessions).slice(0, 8);
+	const recent = sortSessionsByActivity(sessions, (ref) =>
+		isArchived(ref.nodeID, ref.session.id),
+	).slice(0, 8);
 	const nameError = projectNameError(draftName);
 
 	const changeNode = (nodeID: string) => {
@@ -389,32 +394,58 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 							const rowNode = nodes.find((node) => node.id === ref.nodeID);
 							const dot = nodeColorStyle(rowNode?.color)?.dot;
 							const pendingCount = pendingOf(ref.nodeID, ref.session.id);
+							const archived = isArchived(ref.nodeID, ref.session.id);
 							return (
-								<button
+								<div
 									key={sessionKey(ref.nodeID, ref.session.id)}
-									type="button"
-									onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
 									className={cn(
-										"flex w-full items-center gap-2 border-b px-3 py-2 text-left text-xs last:border-b-0 hover:bg-muted",
+										"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
 										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 									)}
 								>
-									<span className="min-w-0 flex-1 truncate font-medium">
-										{project ? projectDisplayName(project) : "未分组"}
-									</span>
-									<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
-										<span className={cn("size-2 rounded-full bg-muted", dot)} />
-										<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
-									</span>
-									<span className="shrink-0 text-[var(--lework-text-subtle)]">
-										{formatRelativeTime(ref.session.updatedAt)}
-									</span>
-									{pendingCount > 0 ? (
-										<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-											{pendingCount} 待处理
+									<Button
+										size="icon-xs"
+										variant="ghost"
+										aria-label={archived ? "取消归档" : "归档会话"}
+										aria-pressed={archived}
+										onClick={() => {
+											void setArchived(ref.nodeID, ref.session.id, !archived);
+										}}
+									>
+										{archived ? (
+											<ArchiveRestore className="size-3.5" />
+										) : (
+											<Archive className="size-3.5" />
+										)}
+									</Button>
+									<button
+										type="button"
+										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
+										className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+									>
+										<span
+											className={cn(
+												"min-w-0 flex-1 truncate font-medium",
+												archived && "text-muted-foreground line-through",
+											)}
+										>
+											{ref.session.title?.trim() ||
+												(project ? projectDisplayName(project) : "未分组")}
 										</span>
-									) : null}
-								</button>
+										<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
+											<span className={cn("size-2 rounded-full bg-muted", dot)} />
+											<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
+										</span>
+										<span className="shrink-0 text-[var(--lework-text-subtle)]">
+											{formatRelativeTime(ref.session.updatedAt)}
+										</span>
+										{pendingCount > 0 ? (
+											<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+												{pendingCount} 待处理
+											</span>
+										) : null}
+									</button>
+								</div>
 							);
 						})}
 					</div>

@@ -152,15 +152,26 @@ export function AppShell({ children }: { children: ReactNode }) {
 				onlineNodeIDs,
 				projects.inbox.project?.key,
 				sessionState,
+				projects.isArchived,
 			),
-		[projects.projects, projects.inbox.project?.key, sidebar.sessions, onlineNodeIDs, sessionState],
+		[
+			projects.projects,
+			projects.inbox.project?.key,
+			projects.isArchived,
+			sidebar.sessions,
+			onlineNodeIDs,
+			sessionState,
+		],
 	);
 
 	// 全部会话按活动时间排好，由首页按需分批露出：截断放在这里会让
-	// 「上滑加载更多」没有数据可续。
+	// 「上滑加载更多」没有数据可续。归档会话整体排在未归档之后。
 	const recentSessions = useMemo(
-		() => sortSessionsByActivity(sidebar.sessions),
-		[sidebar.sessions],
+		() =>
+			sortSessionsByActivity(sidebar.sessions, (ref) =>
+				projects.isArchived(ref.nodeID, ref.session.id),
+			),
+		[sidebar.sessions, projects.isArchived],
 	);
 
 	const pendingCount = useMemo(

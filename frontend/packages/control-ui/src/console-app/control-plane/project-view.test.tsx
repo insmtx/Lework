@@ -16,6 +16,8 @@ const { mockClient } = vi.hoisted(() => ({
 		setProjectPrimaryNode: vi.fn(),
 		renameSession: vi.fn(),
 		deleteSession: vi.fn(),
+		getPreferences: vi.fn(),
+		setPreference: vi.fn(),
 	},
 }));
 
@@ -48,6 +50,9 @@ beforeEach(() => {
 	mockClient.getOverview.mockResolvedValue([]);
 	mockClient.createSession.mockResolvedValue({ id: "s2", directory: "/box/demo" });
 	mockClient.sendPrompt.mockResolvedValue("ok");
+	mockClient.deleteSession.mockResolvedValue(undefined);
+	mockClient.getPreferences.mockResolvedValue({});
+	mockClient.setPreference.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -161,5 +166,59 @@ describe("ProjectView", () => {
 		await screen.findByRole("heading", { name: "演示" });
 		expect(screen.getByLabelText("发送任务")).toBeDisabled();
 		expect(screen.getByText(/节点离线/)).toBeTruthy();
+	});
+
+	it("项目页归档行降序显示，点勾选写入偏好", async () => {
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/box/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "旧会话",
+				projectID: "p1",
+				directory: "/box/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		const title = await screen.findByText("修复登录");
+		await screen.findByLabelText("取消归档");
+		expect(title.className).toContain("line-through");
+		expect(
+			screen.getAllByLabelText(/归档会话|取消归档/).map((el) => el.getAttribute("aria-label")),
+		).toEqual(["归档会话", "取消归档"]);
+		fireEvent.click(screen.getByLabelText("取消归档"));
+		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "");
+	});
+
+	it("删除会话后清空归档偏好", async () => {
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		fireEvent.click(await screen.findByLabelText("删除会话"));
+		fireEvent.click(screen.getByText("删除"));
+		await waitFor(() => expect(mockClient.deleteSession).toHaveBeenCalledWith("n1", "s1"));
+		await waitFor(() =>
+			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", ""),
+		);
 	});
 });

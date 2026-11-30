@@ -49,20 +49,29 @@ export function selectSiblingSessions(
 	sessions: Session[],
 	projectKey: string,
 	canonical: string,
+	isArchived?: (session: Session) => boolean,
 ): Session[] {
 	const refs = sessions.map((session) => ({ nodeID: "", session }));
-	return sortSessionsByActivity(selectProjectSessions(refs, projectKey, canonical)).map(
-		(ref) => ref.session,
-	);
+	return sortSessionsByActivity(
+		selectProjectSessions(refs, projectKey, canonical),
+		isArchived ? (ref) => isArchived(ref.session) : undefined,
+	).map((ref) => ref.session);
 }
 
 /**
  * sortSessionsByActivity 按最近更新时间倒序；缺失时间的会话保持在末尾，
- * 不参与比较，避免把服务端顺序打乱。
+ * 不参与比较，避免把服务端顺序打乱。归档会话整体排到未归档之后：sort 稳定，
+ * 两个分区内部仍按活动时间排，归档项不会因为时间新而插队。
  */
-export function sortSessionsByActivity(refs: ProjectSessionRef[]): ProjectSessionRef[] {
+export function sortSessionsByActivity(
+	refs: ProjectSessionRef[],
+	isArchived?: (ref: ProjectSessionRef) => boolean,
+): ProjectSessionRef[] {
 	const stamp = (ref: ProjectSessionRef) => Date.parse(ref.session.updatedAt ?? "");
 	return [...refs].sort((left, right) => {
+		const leftArchived = isArchived?.(left) ?? false;
+		const rightArchived = isArchived?.(right) ?? false;
+		if (leftArchived !== rightArchived) return leftArchived ? 1 : -1;
 		const leftAt = stamp(left);
 		const rightAt = stamp(right);
 		const leftValid = !Number.isNaN(leftAt);

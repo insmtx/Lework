@@ -1,13 +1,9 @@
 import type { ProjectSummary, Session } from "@lework/api";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createClient } from "../api/client";
 import type { Settings } from "../settings/settings";
-import {
-	type ProjectSessionRef,
-	selectProjectSessions,
-	sortSessionsByActivity,
-} from "./select";
+import { type ProjectSessionRef, selectProjectSessions, sortSessionsByActivity } from "./select";
 
 export interface ProjectSessionsState {
 	rows: ProjectSessionRef[];
@@ -26,8 +22,9 @@ export function useProjectSessions(
 	settings: Settings | null,
 	project: ProjectSummary | null,
 	nodeIDs: string[],
+	isArchived?: (nodeID: string, sessionID: string) => boolean,
 ): ProjectSessionsState {
-	const [rows, setRows] = useState<ProjectSessionRef[]>([]);
+	const [fetchedRows, setFetchedRows] = useState<ProjectSessionRef[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -37,12 +34,12 @@ export function useProjectSessions(
 
 	const refresh = useCallback(() => {
 		if (!settings || !project) {
-			setRows([]);
+			setFetchedRows([]);
 			return;
 		}
 		const targets = nodeKey ? nodeKey.split(",") : [];
 		if (targets.length === 0) {
-			setRows([]);
+			setFetchedRows([]);
 			return;
 		}
 
@@ -64,10 +61,20 @@ export function useProjectSessions(
 			.then((groups) => {
 				if (okCount === 0) setError("无法读取节点会话");
 				const all = groups.flat();
-				setRows(sortSessionsByActivity(selectProjectSessions(all, projectKey, canonical)));
+				setFetchedRows(selectProjectSessions(all, projectKey, canonical));
 			})
 			.finally(() => setLoading(false));
 	}, [settings, project, nodeKey, projectKey, canonical]);
+
+	// 归档只改变排序，不需要重新拉取会话：把排序放在派生层，切换归档不触发请求。
+	const rows = useMemo(
+		() =>
+			sortSessionsByActivity(
+				fetchedRows,
+				isArchived ? (ref) => isArchived(ref.nodeID, ref.session.id) : undefined,
+			),
+		[fetchedRows, isArchived],
+	);
 
 	useEffect(() => {
 		refresh();

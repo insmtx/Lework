@@ -117,6 +117,19 @@ describe("SessionSidebar", () => {
 		expect(onOpenProject).toHaveBeenCalledWith("p1");
 	});
 
+	it("归档行标题加删除线，勾选按钮触发切换", () => {
+		const onToggleArchived = vi.fn();
+		render(
+			sidebar({
+				archivedOf: (nodeID, sessionID) => nodeID === "n1" && sessionID === "s1",
+				onToggleArchived,
+			}),
+		);
+		expect(screen.getByText("修复登录").className).toContain("line-through");
+		fireEvent.click(screen.getByLabelText("取消归档"));
+		expect(onToggleArchived).toHaveBeenCalledWith("n1", "s1");
+	});
+
 	it("没有会话时显示空状态", () => {
 		render(sidebar({ sessions: [] }));
 		expect(screen.getByText(/还没有会话/)).toBeTruthy();

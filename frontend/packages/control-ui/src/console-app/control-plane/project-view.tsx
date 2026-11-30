@@ -11,7 +11,15 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import { ChevronLeft, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import {
+	Archive,
+	ArchiveRestore,
+	ChevronLeft,
+	Loader2,
+	Pencil,
+	RefreshCw,
+	Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
 import { useControlApi } from "../../context";
@@ -26,6 +34,7 @@ import {
 } from "../../projects/model";
 import { sessionStateClass } from "../../session-state";
 import { createSessionAndSend } from "../../sessions/create-and-send";
+import { useSessionArchive } from "../../sessions/use-session-archive";
 import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
@@ -127,6 +136,7 @@ export function ProjectView({
 		error: sessionsError,
 		refresh,
 	} = useWorkspaceSessions(client, onlineNodeIDs);
+	const { isArchived, setArchived } = useSessionArchive(client);
 
 	const primaryValue = project
 		? project.nodes.some((node) => node.node_id === project.primary_node_id)
@@ -135,7 +145,10 @@ export function ProjectView({
 		: "";
 
 	const projectSessions = project
-		? sortSessionsByActivity(selectProjectSessions(sessions, project.key, project.canonical))
+		? sortSessionsByActivity(
+				selectProjectSessions(sessions, project.key, project.canonical),
+				(ref) => isArchived(ref.nodeID, ref.session.id),
+			)
 		: [];
 
 	const states: Record<string, Record<string, SessionState>> = {};
@@ -205,6 +218,7 @@ export function ProjectView({
 		setActionError(null);
 		try {
 			await client.deleteSession(dialog.ref.nodeID, dialog.ref.session.id);
+			void setArchived(dialog.ref.nodeID, dialog.ref.session.id, false);
 			setDialog(null);
 			refresh();
 		} catch (caught) {
@@ -352,6 +366,7 @@ export function ProjectView({
 							const rowNode = nodes.find((node) => node.id === ref.nodeID);
 							const dot = nodeColorStyle(rowNode?.color)?.dot;
 							const pendingCount = pendingOf(ref.nodeID, ref.session.id);
+							const archived = isArchived(ref.nodeID, ref.session.id);
 							return (
 								<div
 									key={sessionKey(ref.nodeID, ref.session.id)}
@@ -360,12 +375,32 @@ export function ProjectView({
 										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 									)}
 								>
+									<Button
+										size="icon-xs"
+										variant="ghost"
+										aria-label={archived ? "取消归档" : "归档会话"}
+										aria-pressed={archived}
+										onClick={() => {
+											void setArchived(ref.nodeID, ref.session.id, !archived);
+										}}
+									>
+										{archived ? (
+											<ArchiveRestore className="size-3.5" />
+										) : (
+											<Archive className="size-3.5" />
+										)}
+									</Button>
 									<button
 										type="button"
 										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
 										className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
 									>
-										<span className="min-w-0 flex-1 truncate font-medium">
+										<span
+											className={cn(
+												"min-w-0 flex-1 truncate font-medium",
+												archived && "text-muted-foreground line-through",
+											)}
+										>
 											{ref.session.title?.trim() || "未命名会话"}
 										</span>
 										<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">

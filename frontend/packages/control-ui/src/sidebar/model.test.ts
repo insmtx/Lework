@@ -44,6 +44,35 @@ describe("buildSidebarGroups", () => {
 		expect(result.groups[0]!.recent[0]!.session.id).toBe("s1");
 	});
 
+	it("归档会话先让位给未归档，即使它更新", () => {
+		const rows = [
+			ref("node-1", "done", "2026-11-30T04:00:00Z"),
+			ref("node-1", "active", "2026-11-30T01:00:00Z"),
+		];
+		const result = buildSidebarGroups(
+			[project("proj-a", "/work/a")],
+			rows,
+			["node-1"],
+			() => "idle",
+			(_node, id) => id === "done",
+		);
+		expect(result.groups[0]!.recent.map((row) => row.session.id)).toEqual(["active", "done"]);
+	});
+
+	it("归档会话等待审批也不插队", () => {
+		const rows = ["s1", "s2", "s3", "s4"].map((id) =>
+			ref("node-1", id, `2026-11-30T0${id[1]}:00:00Z`),
+		);
+		const result = buildSidebarGroups(
+			[project("proj-a", "/work/a")],
+			rows,
+			["node-1"],
+			(_n, id) => (id === "s1" ? "waiting_permission" : "idle"),
+			(_n, id) => id === "s1",
+		);
+		expect(result.groups[0]!.recent.map((row) => row.session.id)).not.toContain("s1");
+	});
+
 	it("离线节点的会话不出现", () => {
 		const rows = [
 			ref("node-1", "on", "2026-11-30T01:00:00Z"),
@@ -112,6 +141,21 @@ describe("buildSidebarGroups", () => {
 		expect(
 			buildSidebarGroups([a, b], rows, ["node-1"]).groups.map((group) => group.project.key),
 		).toEqual(["b", "a"]);
+	});
+
+	it("全组已归档时按最新归档活动排序", () => {
+		const rows = [
+			ref("node-1", "older", "2026-11-01T00:00:00Z"),
+			ref("node-1", "newer", "2026-11-30T00:00:00Z"),
+		];
+		const result = buildSidebarGroups(
+			[project("proj-a", "/work/a")],
+			rows,
+			["node-1"],
+			() => "idle",
+			() => true,
+		);
+		expect(result.groups[0]!.lastActivityAt).toBe(Date.parse("2026-11-30T00:00:00Z"));
 	});
 
 	it("相对时间覆盖刚刚/分钟/小时/天", () => {

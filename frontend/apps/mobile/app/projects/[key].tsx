@@ -36,7 +36,8 @@ export default function ProjectScreen() {
 	const projectKey = Array.isArray(params.key) ? (params.key[0] ?? "") : (params.key ?? "");
 
 	const { settings, settingsLoading, projects: projectsState, sessionState } = useAppShell();
-	const { projects, nodes, loading, error, refresh, setPrimaryNode } = projectsState;
+	const { projects, nodes, loading, error, refresh, setPrimaryNode, isArchived, setArchived } =
+		projectsState;
 	const store = useMemo(() => createSecureDraftStore(), []);
 
 	const project = useMemo(
@@ -62,7 +63,7 @@ export default function ProjectScreen() {
 		() => (project?.nodes ?? []).filter((node) => node.online).map((node) => node.node_id),
 		[project],
 	);
-	const sessions = useProjectSessions(settings, project, onlineProjectNodes);
+	const sessions = useProjectSessions(settings, project, onlineProjectNodes, isArchived);
 
 	const target = project ? resolveTarget(project, onlineNodeIDs) : null;
 	const nodeID = target?.nodeID ?? null;
@@ -240,15 +241,20 @@ export default function ProjectScreen() {
 						{sessions.error ? <Text style={styles.error}>{sessions.error}</Text> : null}
 					</View>
 				}
-				renderItem={({ item }) => (
-					<SessionRow
-						nodeID={item.nodeID}
-						session={item.session}
-						nodeName={nodeNameByID[item.nodeID]}
-						nodeColor={nodeColorByID[item.nodeID]}
-						state={sessionState(item.nodeID, item.session.id)}
-					/>
-				)}
+				renderItem={({ item }) => {
+					const archived = isArchived(item.nodeID, item.session.id);
+					return (
+						<SessionRow
+							nodeID={item.nodeID}
+							session={item.session}
+							nodeName={nodeNameByID[item.nodeID]}
+							nodeColor={nodeColorByID[item.nodeID]}
+							state={sessionState(item.nodeID, item.session.id)}
+							archived={archived}
+							onToggleArchived={() => void setArchived(item.nodeID, item.session.id, !archived)}
+						/>
+					);
+				}}
 				ListEmptyComponent={
 					<View style={styles.empty}>
 						<Text style={styles.hint}>
