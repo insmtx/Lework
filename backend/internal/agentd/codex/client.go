@@ -120,6 +120,7 @@ type Client struct {
 	nextID          int64
 	serverIDs       map[string]json.RawMessage
 	onServerRequest func(ServerRequest)
+	onReconnect     func()
 	subs            map[uint64]chan Notification
 	nextSub         uint64
 	// changed is closed and replaced on every connection state change so
@@ -236,6 +237,16 @@ func (c *Client) OnServerRequest(callback func(ServerRequest)) {
 	c.mu.Unlock()
 }
 
+// OnReconnect registers the single callback run after every automatic
+// reconnect completes its initialize handshake. It is not called for the first
+// connection. The callback runs on the supervisor goroutine, so it must not
+// block on the connection; it is meant to replay state, not to make calls.
+func (c *Client) OnReconnect(callback func()) {
+	c.mu.Lock()
+	c.onReconnect = callback
+	c.mu.Unlock()
+}
+
 // Reply answers a server request by its normalized id. The original raw id is
 // reused so numbers are not coerced to strings.
 func (c *Client) Reply(id string, result any) error {
@@ -317,6 +328,10 @@ func (c *Client) supervise(state *connState) {
 			if err != nil {
 				// Unblock the read loop so the outer loop can reconnect.
 				_ = conn.Close()
+			} else {
+				// The connection is live again; let the owner replay state
+				// that the restart dropped.
+				c.notifyReconnect()
 			}
 		}
 		first = false
@@ -738,4 +753,15 @@ func (c *Client) isClosed() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.closed
+}
+
+// notifyReconnect invokes the registered reconnect callback outside Client.mu
+// so the callback may subscribe or publish without deadlocking.
+func (c *Client) notifyReconnect() {
+	c.mu.Lock()
+	callback := c.onReconnect
+	c.mu.Unlock()
+	if callback != nil {
+		callback()
+	}
 }

@@ -6,24 +6,33 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 // fakeBackendServer is a minimal app-server: it answers initialize and delegates
 // every other request to one handler, recording the outbound method and params.
+// It also drives server-initiated requests/notifications so approval and event
+// paths can be exercised without a real app-server.
 type fakeBackendServer struct {
 	t      *testing.T
 	srv    *httptest.Server
 	handle func(method string, params json.RawMessage) (any, error)
 
-	mu    sync.Mutex
-	conn  *websocket.Conn
-	calls []fakeBackendCall
+	connectedCh chan struct{}
+	replies     chan fakeBackendReply
+
+	mu     sync.Mutex
+	conn   *websocket.Conn
+	calls  []fakeBackendCall
+	writeM sync.Mutex
 }
 
 type fakeBackendCall struct {
@@ -31,8 +40,15 @@ type fakeBackendCall struct {
 	params json.RawMessage
 }
 
+type fakeBackendReply struct {
+	id     json.RawMessage
+	result json.RawMessage
+}
+
 type fakeBackendFrame struct {
 	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params any             `json:"params,omitempty"`
 	Result any             `json:"result,omitempty"`
 	Error  *fakeBackendErr `json:"error,omitempty"`
 }
@@ -44,7 +60,12 @@ type fakeBackendErr struct {
 
 func newFakeBackendServer(t *testing.T, handle func(string, json.RawMessage) (any, error)) *fakeBackendServer {
 	t.Helper()
-	fs := &fakeBackendServer{t: t, handle: handle}
+	fs := &fakeBackendServer{
+		t:           t,
+		handle:      handle,
+		connectedCh: make(chan struct{}, 8),
+		replies:     make(chan fakeBackendReply, 8),
+	}
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	fs.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
@@ -54,6 +75,10 @@ func newFakeBackendServer(t *testing.T, handle func(string, json.RawMessage) (an
 		fs.mu.Lock()
 		fs.conn = conn
 		fs.mu.Unlock()
+		select {
+		case fs.connectedCh <- struct{}{}:
+		default:
+		}
 		go fs.serve(conn)
 	}))
 	t.Cleanup(func() {
@@ -82,29 +107,79 @@ func (fs *fakeBackendServer) serve(conn *websocket.Conn) {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
+			Result json.RawMessage `json:"result"`
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			continue
 		}
-		if msg.Method == "initialize" {
-			_ = conn.WriteJSON(fakeBackendFrame{ID: msg.ID, Result: struct{}{}})
-			continue
-		}
+		switch {
+		case msg.Method == "initialize":
+			fs.writeOn(conn, fakeBackendFrame{ID: msg.ID, Result: struct{}{}})
+		case msg.Method == "":
+			// A client reply to a server-initiated request.
+			select {
+			case fs.replies <- fakeBackendReply{id: msg.ID, result: msg.Result}:
+			default:
+			}
+		default:
+			fs.mu.Lock()
+			fs.calls = append(fs.calls, fakeBackendCall{method: msg.Method, params: msg.Params})
+			handler := fs.handle
+			fs.mu.Unlock()
 
-		fs.mu.Lock()
-		fs.calls = append(fs.calls, fakeBackendCall{method: msg.Method, params: msg.Params})
-		handler := fs.handle
-		fs.mu.Unlock()
-
-		result, err := handler(msg.Method, msg.Params)
-		if err != nil {
-			_ = conn.WriteJSON(fakeBackendFrame{
-				ID:    msg.ID,
-				Error: &fakeBackendErr{Code: -32000, Message: err.Error()},
-			})
-			continue
+			result, err := handler(msg.Method, msg.Params)
+			if err != nil {
+				fs.writeOn(conn, fakeBackendFrame{
+					ID:    msg.ID,
+					Error: &fakeBackendErr{Code: -32000, Message: err.Error()},
+				})
+				continue
+			}
+			fs.writeOn(conn, fakeBackendFrame{ID: msg.ID, Result: result})
 		}
-		_ = conn.WriteJSON(fakeBackendFrame{ID: msg.ID, Result: result})
+	}
+}
+
+func (fs *fakeBackendServer) writeOn(conn *websocket.Conn, frame fakeBackendFrame) {
+	fs.writeM.Lock()
+	defer fs.writeM.Unlock()
+	_ = conn.WriteJSON(frame)
+}
+
+// write sends a frame on the active connection after a client request has
+// established it.
+func (fs *fakeBackendServer) write(frame fakeBackendFrame) {
+	fs.mu.Lock()
+	conn := fs.conn
+	fs.mu.Unlock()
+	if conn != nil {
+		fs.writeOn(conn, frame)
+	}
+}
+
+func (fs *fakeBackendServer) sendServerRequest(id int, method string, params any) {
+	fs.write(fakeBackendFrame{ID: json.RawMessage(strconv.Itoa(id)), Method: method, Params: params})
+}
+
+func (fs *fakeBackendServer) sendNotification(method string, params any) {
+	fs.write(fakeBackendFrame{Method: method, Params: params})
+}
+
+func (fs *fakeBackendServer) dropActive() {
+	fs.mu.Lock()
+	conn := fs.conn
+	fs.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+func (fs *fakeBackendServer) awaitConnected(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	select {
+	case <-fs.connectedCh:
+	case <-time.After(timeout):
+		t.Fatal("timed out waiting for a connection")
 	}
 }
 
@@ -124,6 +199,16 @@ func newBackendForTest(
 	t *testing.T, handle func(string, json.RawMessage) (any, error),
 ) (*Backend, context.Context, *fakeBackendServer) {
 	t.Helper()
+	backend, _, ctx, fs := newBackendConnForTest(t, handle)
+	return backend, ctx, fs
+}
+
+// newBackendConnForTest also returns the client so reconnect tests can shorten
+// the backoff.
+func newBackendConnForTest(
+	t *testing.T, handle func(string, json.RawMessage) (any, error),
+) (*Backend, *Client, context.Context, *fakeBackendServer) {
+	t.Helper()
 	fs := newFakeBackendServer(t, handle)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
@@ -136,7 +221,19 @@ func newBackendForTest(
 	if err := c.Initialize(ctx); err != nil {
 		t.Fatalf("initialize: %v", err)
 	}
-	return NewBackend(c), ctx, fs
+	return NewBackend(c), c, ctx, fs
+}
+
+// nextEvent reads one control-plane event or fails the test.
+func nextEvent(t *testing.T, events <-chan opencode.Event) opencode.Event {
+	t.Helper()
+	select {
+	case ev := <-events:
+		return ev
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for an event")
+		return opencode.Event{}
+	}
 }
 
 func TestBackendListSessionsPaginates(t *testing.T) {
@@ -418,5 +515,438 @@ func TestBackendPromptErrorSkipsActiveTurn(t *testing.T) {
 	}
 	if got, ok := backend.activeTurns["th_1"]; ok {
 		t.Fatalf("activeTurns[th_1] = %q, want no entry after failure", got)
+	}
+}
+
+func TestBackendMessagesOrderAndPagination(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method != "thread/read" {
+			return struct{}{}, nil
+		}
+		return ThreadReadResponse{Thread: Thread{
+			ID: "th_1",
+			Turns: []Turn{
+				{
+					ID:        "turn_late",
+					StartedAt: 200,
+					Items:     []ThreadItem{{ID: "i3", Type: "agentMessage", Text: "third"}},
+				},
+				{
+					ID:        "turn_early",
+					StartedAt: 100,
+					Items: []ThreadItem{
+						{ID: "i1", Type: "userMessage", Content: []UserInput{{Type: "text", Text: "hello"}}},
+						{ID: "i2", Type: "agentMessage", Text: "world"},
+					},
+				},
+			},
+		}}, nil
+	})
+
+	page, err := backend.Messages(ctx, "th_1", 0, "")
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	wantIDs := []string{"i1", "i2", "i3"}
+	if len(page.Messages) != len(wantIDs) {
+		t.Fatalf("got %d messages, want %d", len(page.Messages), len(wantIDs))
+	}
+	for i, id := range wantIDs {
+		if page.Messages[i].ID != id {
+			t.Fatalf("message[%d].ID = %q, want %q", i, page.Messages[i].ID, id)
+		}
+	}
+	if page.Next != "" || page.Previous != "" {
+		t.Fatalf("first page next/previous = %q/%q, want empty", page.Next, page.Previous)
+	}
+
+	calls := fs.callsFor("thread/read")
+	if len(calls) != 1 {
+		t.Fatalf("thread/read calls = %d, want 1", len(calls))
+	}
+	var params struct {
+		ThreadID     string `json:"threadId"`
+		IncludeTurns bool   `json:"includeTurns"`
+	}
+	if err := json.Unmarshal(calls[0], &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	if params.ThreadID != "th_1" || !params.IncludeTurns {
+		t.Fatalf("params = %+v, want th_1/includeTurns true", params)
+	}
+
+	newest, err := backend.Messages(ctx, "th_1", 2, "")
+	if err != nil {
+		t.Fatalf("messages newest page: %v", err)
+	}
+	if len(newest.Messages) != 2 || newest.Messages[0].ID != "i2" || newest.Messages[1].ID != "i3" {
+		t.Fatalf("newest page = %+v, want i2,i3", newest.Messages)
+	}
+	if newest.Next != "1" || newest.Previous != "" {
+		t.Fatalf("newest next/previous = %q/%q, want 1/empty", newest.Next, newest.Previous)
+	}
+
+	older, err := backend.Messages(ctx, "th_1", 2, newest.Next)
+	if err != nil {
+		t.Fatalf("messages older page: %v", err)
+	}
+	if len(older.Messages) != 1 || older.Messages[0].ID != "i1" {
+		t.Fatalf("older page = %+v, want i1", older.Messages)
+	}
+	if older.Next != "" || older.Previous != "1" {
+		t.Fatalf("older next/previous = %q/%q, want empty/1", older.Next, older.Previous)
+	}
+}
+
+func TestBackendMessagesEmpty(t *testing.T) {
+	backend, ctx, _ := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return ThreadReadResponse{}, nil
+	})
+
+	page, err := backend.Messages(ctx, "th_1", 0, "")
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if page.Messages == nil {
+		t.Fatal("messages = nil, want non-nil empty slice")
+	}
+	if len(page.Messages) != 0 {
+		t.Fatalf("got %d messages, want 0", len(page.Messages))
+	}
+}
+
+func TestBackendSessionDiffCachesTurnDiff(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+
+	empty, err := backend.SessionDiff(ctx, "th_1", "", "", 0)
+	if err != nil {
+		t.Fatalf("session diff: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("empty diff = %#v, want non-nil empty slice", empty)
+	}
+
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	_ = events
+
+	diff := "diff --git a/a.txt b/a.txt\n" +
+		"index 000..111 100644\n" +
+		"--- a/a.txt\n" +
+		"+++ b/a.txt\n" +
+		"@@ -1 +1 @@\n" +
+		"-old\n" +
+		"+new\n"
+	fs.sendNotification("turn/diff/updated", TurnDiffUpdated{ThreadID: "th_1", Diff: diff})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		diffs, err := backend.SessionDiff(ctx, "th_1", "ignored", "ignored", 99)
+		if err != nil {
+			t.Fatalf("session diff: %v", err)
+		}
+		if len(diffs) == 1 {
+			if diffs[0].File != "a.txt" || diffs[0].Additions != 1 || diffs[0].Deletions != 1 {
+				t.Fatalf("diff = %+v, want a.txt +1 -1", diffs[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cached diff never appeared")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestBackendInterruptIdle(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+
+	result, err := backend.Interrupt(ctx, "th_1", false)
+	if err != nil {
+		t.Fatalf("interrupt: %v", err)
+	}
+	if result.Interrupted {
+		t.Fatal("Interrupted = true, want false without an active turn")
+	}
+	if calls := fs.callsFor("turn/interrupt"); len(calls) != 0 {
+		t.Fatalf("turn/interrupt calls = %d, want 0", len(calls))
+	}
+}
+
+func TestBackendInterruptActive(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "turn/start" {
+			return TurnStartResponse{Turn: Turn{ID: "turn_1", Status: "inProgress"}}, nil
+		}
+		return struct{}{}, nil
+	})
+
+	if _, err := backend.Prompt(ctx, "th_1", "hello"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+
+	result, err := backend.Interrupt(ctx, "th_1", false)
+	if err != nil {
+		t.Fatalf("interrupt: %v", err)
+	}
+	if !result.Interrupted {
+		t.Fatal("Interrupted = false, want true")
+	}
+
+	calls := fs.callsFor("turn/interrupt")
+	if len(calls) != 1 {
+		t.Fatalf("turn/interrupt calls = %d, want 1", len(calls))
+	}
+	var params struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+	}
+	if err := json.Unmarshal(calls[0], &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	if params.ThreadID != "th_1" || params.TurnID != "turn_1" {
+		t.Fatalf("params = %+v, want th_1/turn_1", params)
+	}
+
+	backend.mu.Lock()
+	_, ok := backend.activeTurns["th_1"]
+	backend.mu.Unlock()
+	if ok {
+		t.Fatal("activeTurns[th_1] still set after interrupt")
+	}
+}
+
+// waitPermissions polls ListPermissions until it holds want entries.
+func waitPermissions(t *testing.T, backend *Backend, want int) []opencode.PermissionRequest {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		perms, err := backend.ListPermissions(context.Background())
+		if err != nil {
+			t.Fatalf("list permissions: %v", err)
+		}
+		if len(perms) == want {
+			return perms
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("permissions = %d, want %d", len(perms), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestBackendApprovalRequestPublishesPermissionAsked(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	fs.sendServerRequest(7, "item/commandExecution/requestApproval", CommandApprovalParams{
+		ThreadID: "th_1",
+		Command:  "ls -la",
+		Reason:   "needs review",
+	})
+
+	ev := nextEvent(t, events)
+	if ev.Type != "permission.asked" || ev.SessionID != "th_1" {
+		t.Fatalf("event = %+v, want permission.asked for th_1", ev)
+	}
+	var data struct {
+		ID        string   `json:"id"`
+		Action    string   `json:"action"`
+		Resources []string `json:"resources"`
+		Message   string   `json:"message"`
+	}
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatalf("decode data: %v", err)
+	}
+	if data.ID != "7" || data.Action != "command" || data.Message != "needs review" {
+		t.Fatalf("data = %+v, want id 7/command/needs review", data)
+	}
+	if len(data.Resources) != 1 || data.Resources[0] != "ls -la" {
+		t.Fatalf("resources = %v, want [ls -la]", data.Resources)
+	}
+
+	perms := waitPermissions(t, backend, 1)
+	if perms[0].ID != "7" || perms[0].SessionID != "th_1" {
+		t.Fatalf("permission = %+v, want id 7 on th_1", perms[0])
+	}
+}
+
+func TestBackendReplyPermissionSendsDecision(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+
+	fs.sendServerRequest(7, "item/commandExecution/requestApproval", CommandApprovalParams{
+		ThreadID: "th_1",
+		Command:  "ls",
+	})
+	waitPermissions(t, backend, 1)
+
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	if err := backend.ReplyPermission(ctx, "th_1", "7", "once", ""); err != nil {
+		t.Fatalf("reply permission: %v", err)
+	}
+
+	select {
+	case reply := <-fs.replies:
+		if string(reply.id) != "7" {
+			t.Fatalf("reply id = %s, want 7", reply.id)
+		}
+		var result struct {
+			Decision string `json:"decision"`
+		}
+		if err := json.Unmarshal(reply.result, &result); err != nil {
+			t.Fatalf("decode reply result: %v", err)
+		}
+		if result.Decision != "accept" {
+			t.Fatalf("decision = %q, want accept", result.Decision)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("server never received the approval reply")
+	}
+
+	ev := nextEvent(t, events)
+	if ev.Type != "permission.replied" {
+		t.Fatalf("event type = %q, want permission.replied", ev.Type)
+	}
+	if perms := waitPermissions(t, backend, 0); len(perms) != 0 {
+		t.Fatalf("permissions after reply = %d, want 0", len(perms))
+	}
+
+	// Replying twice is idempotent: the id is gone, so it is a no-op.
+	if err := backend.ReplyPermission(ctx, "th_1", "7", "once", ""); err != nil {
+		t.Fatalf("second reply: %v", err)
+	}
+}
+
+func TestBackendServerRequestResolvedClearsPending(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+
+	fs.sendServerRequest(11, "item/fileChange/requestApproval", FileChangeApprovalParams{
+		ThreadID:  "th_1",
+		GrantRoot: "/work",
+	})
+	waitPermissions(t, backend, 1)
+
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	type resolvedParams struct {
+		RequestID json.RawMessage `json:"requestId"`
+		ThreadID  string          `json:"threadId"`
+	}
+	fs.sendNotification("serverRequest/resolved", resolvedParams{
+		RequestID: json.RawMessage("11"),
+		ThreadID:  "th_1",
+	})
+
+	ev := nextEvent(t, events)
+	if ev.Type != "permission.resolved" || ev.SessionID != "th_1" {
+		t.Fatalf("event = %+v, want permission.resolved for th_1", ev)
+	}
+	var data struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatalf("decode data: %v", err)
+	}
+	if data.ID != "11" {
+		t.Fatalf("resolved id = %q, want 11", data.ID)
+	}
+
+	waitPermissions(t, backend, 0)
+}
+
+func TestBackendSubscribeEventsMapsNotification(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	fs.sendNotification("turn/started", TurnEvent{
+		ThreadID: "th_1",
+		Turn:     Turn{ID: "turn_1", Status: "inProgress"},
+	})
+
+	ev := nextEvent(t, events)
+	if ev.Type != "session.execution.started" || ev.SessionID != "th_1" {
+		t.Fatalf("event = %+v, want session.execution.started for th_1", ev)
+	}
+}
+
+func TestBackendReconnectReplaysPendingApprovalAndThread(t *testing.T) {
+	backend, client, ctx, fs := newBackendConnForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "turn/start" {
+			return TurnStartResponse{Turn: Turn{ID: "turn_1", Status: "inProgress"}}, nil
+		}
+		return struct{}{}, nil
+	})
+	client.reconnectInitial.Store(int64(10 * time.Millisecond))
+	fs.awaitConnected(t, 2*time.Second) // drain the initial connection signal
+
+	if _, err := backend.Prompt(ctx, "th_2", "hi"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	fs.sendServerRequest(9, "item/commandExecution/requestApproval", CommandApprovalParams{
+		ThreadID: "th_1",
+		Command:  "ls",
+	})
+	waitPermissions(t, backend, 1)
+	if ev := nextEvent(t, events); ev.Type != "permission.asked" {
+		t.Fatalf("first event = %q, want permission.asked", ev.Type)
+	}
+
+	fs.dropActive()
+	fs.awaitConnected(t, 2*time.Second)
+	// The client reconnects and re-initializes before the backend replays;
+	// nextEvent waits for the replay events to arrive.
+
+	var replayedAsked, replayedSession bool
+	for !replayedAsked || !replayedSession {
+		ev := nextEvent(t, events)
+		switch ev.Type {
+		case "permission.asked":
+			var data struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(ev.Data, &data); err != nil {
+				t.Fatalf("decode permission data: %v", err)
+			}
+			if data.ID == "9" && ev.SessionID == "th_1" {
+				replayedAsked = true
+			}
+		case "session.updated":
+			if ev.SessionID == "th_2" {
+				replayedSession = true
+			}
+		}
 	}
 }

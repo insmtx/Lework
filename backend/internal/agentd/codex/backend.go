@@ -2,6 +2,9 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
+	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
@@ -10,6 +13,14 @@ import (
 // threadListLimit asks ThreadList for the largest page app-server accepts; the
 // backend follows nextCursor until it is exhausted.
 const threadListLimit = 100
+
+// eventBuffer bounds a control-plane subscriber channel. A slow consumer drops
+// events instead of stalling the notification pump.
+const eventBuffer = 256
+
+// messagePageLimit caps a single Messages page. Codex has no native cursor, so
+// the page is sliced out of the fully-read thread below.
+const messagePageLimit = 200
 
 // threadListParams is the thread/list request body. cwd and cursor are omitted
 // when empty so app-server falls back to its own default directory and to the
@@ -25,25 +36,111 @@ type threadStartParams struct {
 	Cwd string `json:"cwd,omitempty"`
 }
 
-// Backend implements the write half of engine.SessionBackend on app-server.
+// threadReadParams is the thread/read request body. Turns carry the timeline.
+type threadReadParams struct {
+	ThreadID     string `json:"threadId"`
+	IncludeTurns bool   `json:"includeTurns"`
+}
+
+// turnInterruptParams is the turn/interrupt request body. app-server addresses
+// a running turn by both thread and turn id.
+type turnInterruptParams struct {
+	ThreadID string `json:"threadId"`
+	TurnID   string `json:"turnId"`
+}
+
+// permissionEventData is the permission.asked payload the control plane renders
+// as an approval card.
+type permissionEventData struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Resources []string `json:"resources"`
+	Message   string   `json:"message,omitempty"`
+}
+
+// permissionIDData is the payload for permission.replied/resolved; only the id
+// is needed to clear a pending card.
+type permissionIDData struct {
+	ID string `json:"id"`
+}
+
+// serverRequestResolved is the serverRequest/resolved notification. requestId
+// keeps its raw JSON form because app-server may use a number or a string.
+type serverRequestResolved struct {
+	RequestID json.RawMessage `json:"requestId"`
+	ThreadID  string          `json:"threadId"`
+}
+
+// eventSub is one control-plane subscriber. mu guards closed and the channel
+// together so a publisher and the pump closing the channel can never race into
+// a send on a closed channel.
+type eventSub struct {
+	mu     sync.Mutex
+	closed bool
+	ch     chan opencode.Event
+}
+
+func (s *eventSub) send(ev opencode.Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	select {
+	case s.ch <- ev:
+	default:
+		// Slow consumer: drop rather than stall the pump.
+	}
+}
+
+func (s *eventSub) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
+	close(s.ch)
+}
+
+// Backend implements engine.SessionBackend and engine.EventSource on
+// app-server.
 //
-// It holds no session state of its own: threads live in Codex, and the only
-// cached value is the running turn per thread, which Interrupt needs because
-// turn/interrupt addresses turns by id.
+// It caches only what the control plane cannot reread cheaply: the running turn
+// per thread (Interrupt addresses turns by id), pending approvals, the latest
+// turn diff, and the threads seen so far for reconnect replay. Everything else
+// lives in Codex.
 //
 // RPC errors are returned unchanged: Client.Call already prefixes them with
 // "codex <method>", so wrapping again would double the prefix.
 type Backend struct {
 	client *Client
 
-	mu          sync.Mutex
-	activeTurns map[string]string
+	mu           sync.Mutex
+	activeTurns  map[string]string
+	pending      map[string]ServerRequest
+	diffs        map[string]string
+	knownThreads map[string]struct{}
+	subs         map[uint64]*eventSub
+	nextSub      uint64
 }
 
 // NewBackend wraps a connected client. The client must already have completed
-// Initialize; Backend does not own the connection.
+// Initialize; Backend does not own the connection. It registers the approval
+// callback and the reconnect replay hook so a server restart does not lose
+// pending cards.
 func NewBackend(c *Client) *Backend {
-	return &Backend{client: c, activeTurns: make(map[string]string)}
+	b := &Backend{
+		client:       c,
+		activeTurns:  make(map[string]string),
+		pending:      make(map[string]ServerRequest),
+		diffs:        make(map[string]string),
+		knownThreads: make(map[string]struct{}),
+		subs:         make(map[uint64]*eventSub),
+	}
+	c.OnServerRequest(b.handleServerRequest)
+	c.OnReconnect(b.replayAfterReconnect)
+	return b
 }
 
 // ListSessions lists every thread, following nextCursor to exhaustion. An empty
@@ -69,9 +166,12 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 	}
 
 	sessions := make([]opencode.Session, 0, len(threads))
+	b.mu.Lock()
 	for _, thread := range threads {
 		sessions = append(sessions, toSession(thread))
+		b.knownThreads[thread.ID] = struct{}{}
 	}
+	b.mu.Unlock()
 	return sessions, nil
 }
 
@@ -83,6 +183,9 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 	if err := b.client.Call(ctx, method, params, &resp); err != nil {
 		return opencode.Session{}, err
 	}
+	b.mu.Lock()
+	b.knownThreads[resp.Thread.ID] = struct{}{}
+	b.mu.Unlock()
 	return toSession(resp.Thread), nil
 }
 
@@ -116,6 +219,319 @@ func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, e
 
 	b.mu.Lock()
 	b.activeTurns[sessionID] = resp.Turn.ID
+	b.knownThreads[sessionID] = struct{}{}
 	b.mu.Unlock()
 	return resp.Turn.ID, nil
+}
+
+// Messages reads the whole thread and paginates locally in newest-first page
+// order. Turns are ordered by startedAt; item order inside a turn is preserved.
+//
+// shortcut: full thread read per page, switch to items/list cursors in P1
+func (b *Backend) Messages(ctx context.Context, sessionID string, limit int, cursor string) (opencode.MessagePage, error) {
+	const method = "thread/read"
+	var resp ThreadReadResponse
+	params := threadReadParams{ThreadID: sessionID, IncludeTurns: true}
+	if err := b.client.Call(ctx, method, params, &resp); err != nil {
+		return opencode.MessagePage{}, err
+	}
+
+	thread := resp.Thread
+	ordered := make([]Turn, len(thread.Turns))
+	copy(ordered, thread.Turns)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].StartedAt < ordered[j].StartedAt
+	})
+	thread.Turns = ordered
+	all := toMessages(thread)
+
+	if limit <= 0 || limit > messagePageLimit {
+		limit = messagePageLimit
+	}
+
+	end := len(all)
+	if cursor != "" {
+		if parsed, err := strconv.Atoi(cursor); err == nil {
+			end = parsed
+		}
+	}
+	if end < 0 {
+		end = 0
+	}
+	if end > len(all) {
+		end = len(all)
+	}
+	start := end - limit
+	if start < 0 {
+		start = 0
+	}
+
+	page := all[start:end]
+	if page == nil {
+		page = []opencode.Message{}
+	}
+
+	next := ""
+	if start > 0 {
+		next = strconv.Itoa(start)
+	}
+	previous := ""
+	if end < len(all) {
+		previous = strconv.Itoa(end)
+	}
+	return opencode.MessagePage{Messages: page, Next: next, Previous: previous}, nil
+}
+
+// SessionDiff returns the aggregated diff cached from turn/diff/updated. from,
+// to and contextLines are ignored because Codex has no per-turn selector; the
+// control plane always reads the thread's latest diff.
+func (b *Backend) SessionDiff(_ context.Context, sessionID, _, _ string, _ int) ([]opencode.FileDiff, error) {
+	b.mu.Lock()
+	diff := b.diffs[sessionID]
+	b.mu.Unlock()
+
+	diffs := toFileDiff(sessionID, diff)
+	if diffs == nil {
+		diffs = []opencode.FileDiff{}
+	}
+	return diffs, nil
+}
+
+// Interrupt stops the running turn. An idle session returns Interrupted=false
+// rather than an error, matching the engine contract.
+func (b *Backend) Interrupt(ctx context.Context, sessionID string, _ bool) (opencode.InterruptResult, error) {
+	b.mu.Lock()
+	turnID := b.activeTurns[sessionID]
+	b.mu.Unlock()
+	if turnID == "" {
+		return opencode.InterruptResult{Interrupted: false}, nil
+	}
+
+	const method = "turn/interrupt"
+	params := turnInterruptParams{ThreadID: sessionID, TurnID: turnID}
+	if err := b.client.Call(ctx, method, params, nil); err != nil {
+		return opencode.InterruptResult{}, err
+	}
+
+	b.mu.Lock()
+	delete(b.activeTurns, sessionID)
+	b.mu.Unlock()
+	return opencode.InterruptResult{Interrupted: true}, nil
+}
+
+// handleServerRequest registers an approval request and publishes it. Unknown
+// methods are ignored: app-server may add request types this daemon cannot
+// render, and silently auto-replying would be worse than leaving them open.
+func (b *Backend) handleServerRequest(req ServerRequest) {
+	perm, ok := toPermission(req)
+	if !ok {
+		return
+	}
+	b.mu.Lock()
+	b.pending[perm.ID] = req
+	b.mu.Unlock()
+
+	if ev, ok := permissionAskedEvent(perm); ok {
+		b.publish(ev)
+	}
+}
+
+// ReplyPermission answers a pending approval. A missing id is treated as a
+// no-op so a duplicate click after an event gap stays idempotent.
+func (b *Backend) ReplyPermission(_ context.Context, sessionID, permissionID, decision, _ string) error {
+	b.mu.Lock()
+	req, ok := b.pending[permissionID]
+	b.mu.Unlock()
+	if !ok {
+		return nil
+	}
+
+	// Never hold b.mu while writing to the client: Reply may block on the
+	// socket, and a blocked lock would freeze every other approval.
+	if err := req.Reply(approvalResult(decision)); err != nil {
+		return err
+	}
+
+	b.mu.Lock()
+	delete(b.pending, permissionID)
+	b.mu.Unlock()
+
+	if ev, ok := newEvent("permission.replied", sessionID, permissionIDData{ID: permissionID}); ok {
+		b.publish(ev)
+	}
+	return nil
+}
+
+// ListPermissions returns the unconsumed approvals, sorted by id so a snapshot
+// is stable across calls.
+func (b *Backend) ListPermissions(_ context.Context) ([]opencode.PermissionRequest, error) {
+	b.mu.Lock()
+	requests := make([]ServerRequest, 0, len(b.pending))
+	for _, req := range b.pending {
+		requests = append(requests, req)
+	}
+	b.mu.Unlock()
+
+	permissions := make([]opencode.PermissionRequest, 0, len(requests))
+	for _, req := range requests {
+		if perm, ok := toPermission(req); ok {
+			permissions = append(permissions, perm)
+		}
+	}
+	sort.Slice(permissions, func(i, j int) bool {
+		return permissions[i].ID < permissions[j].ID
+	})
+	return permissions, nil
+}
+
+// SubscribeEvents registers a subscriber and pumps app-server notifications
+// into the control-plane event vocabulary. The returned channel is closed when
+// ctx is canceled.
+func (b *Backend) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, error) {
+	sub := &eventSub{ch: make(chan opencode.Event, eventBuffer)}
+
+	b.mu.Lock()
+	b.nextSub++
+	gen := b.nextSub
+	b.subs[gen] = sub
+	b.mu.Unlock()
+
+	notes, err := b.client.Subscribe(ctx)
+	if err != nil {
+		b.removeSub(gen, sub)
+		return nil, err
+	}
+
+	go b.pump(ctx, gen, sub, notes)
+	return sub.ch, nil
+}
+
+func (b *Backend) pump(ctx context.Context, gen uint64, sub *eventSub, notes <-chan Notification) {
+	defer b.removeSub(gen, sub)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case note, ok := <-notes:
+			if !ok {
+				return
+			}
+			b.handleNotification(note)
+		}
+	}
+}
+
+// handleNotification turns one app-server notification into cached state or a
+// control-plane event.
+func (b *Backend) handleNotification(note Notification) {
+	switch note.Method {
+	case "serverRequest/resolved":
+		var p serverRequestResolved
+		if err := json.Unmarshal(note.Params, &p); err != nil {
+			return
+		}
+		id := normalizeRequestID(p.RequestID)
+		if id == "" {
+			return
+		}
+		b.mu.Lock()
+		delete(b.pending, id)
+		b.mu.Unlock()
+		if ev, ok := newEvent("permission.resolved", p.ThreadID, permissionIDData{ID: id}); ok {
+			b.publish(ev)
+		}
+		return
+
+	case "turn/diff/updated":
+		var p TurnDiffUpdated
+		if err := json.Unmarshal(note.Params, &p); err != nil {
+			return
+		}
+		b.mu.Lock()
+		b.diffs[p.ThreadID] = p.Diff
+		b.mu.Unlock()
+		return
+	}
+
+	ev, ok := toEvent(note)
+	if !ok {
+		return
+	}
+	if ev.SessionID != "" {
+		b.mu.Lock()
+		b.knownThreads[ev.SessionID] = struct{}{}
+		b.mu.Unlock()
+	}
+	b.publish(ev)
+}
+
+// replayAfterReconnect republishes pending approvals and known sessions after
+// the client has re-initialized a fresh connection. It runs on the client
+// supervisor goroutine, so it only snapshots and sends non-blocking events.
+func (b *Backend) replayAfterReconnect() {
+	b.mu.Lock()
+	permissions := make([]opencode.PermissionRequest, 0, len(b.pending))
+	for _, req := range b.pending {
+		if perm, ok := toPermission(req); ok {
+			permissions = append(permissions, perm)
+		}
+	}
+	threads := make([]string, 0, len(b.knownThreads))
+	for sessionID := range b.knownThreads {
+		threads = append(threads, sessionID)
+	}
+	b.mu.Unlock()
+
+	for _, perm := range permissions {
+		if ev, ok := permissionAskedEvent(perm); ok {
+			b.publish(ev)
+		}
+	}
+	for _, sessionID := range threads {
+		if ev, ok := newEvent("session.updated", sessionID, sessionEventData{SessionID: sessionID}); ok {
+			b.publish(ev)
+		}
+	}
+}
+
+// publish fans an event out to every subscriber without holding b.mu. Each
+// subscriber guards its own channel, so a concurrent unsubscribe cannot turn a
+// send into a send-on-closed panic.
+func (b *Backend) publish(ev opencode.Event) {
+	b.mu.Lock()
+	subs := make([]*eventSub, 0, len(b.subs))
+	for _, sub := range b.subs {
+		subs = append(subs, sub)
+	}
+	b.mu.Unlock()
+
+	for _, sub := range subs {
+		sub.send(ev)
+	}
+}
+
+func (b *Backend) removeSub(gen uint64, sub *eventSub) {
+	b.mu.Lock()
+	current, ok := b.subs[gen]
+	if ok && current == sub {
+		delete(b.subs, gen)
+	} else {
+		sub = nil
+	}
+	b.mu.Unlock()
+
+	if sub != nil {
+		sub.close()
+	}
+}
+
+// permissionAskedEvent builds the permission.asked frame; SessionID is lifted
+// to the top level so the control plane can route it without decoding Data.
+func permissionAskedEvent(perm opencode.PermissionRequest) (opencode.Event, bool) {
+	return newEvent("permission.asked", perm.SessionID, permissionEventData{
+		ID:        perm.ID,
+		Action:    perm.Action,
+		Resources: perm.Resources,
+		Message:   perm.Message,
+	})
 }
