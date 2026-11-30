@@ -278,10 +278,11 @@ export function ControlConsole({
 		};
 	}, [selectedNodeID, selectedSessionID, formsRefresh]);
 
-	// 切换会话时清空旧消息；分页游标不能跨会话复用。
+	// 切换会话时清空旧消息与旧审批；审批必须跟着它原来的节点/会话走。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset history when the selection changes
 	useEffect(() => {
 		setMessages([]);
+		setPermissions([]);
 		setForms([]);
 		setNextCursor(null);
 		setLoadingOlder(false);

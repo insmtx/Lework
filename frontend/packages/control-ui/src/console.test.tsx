@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlConsole } from "./console";
 
@@ -74,5 +74,44 @@ describe("ControlConsole", () => {
 	it("选中会话会加载对应节点的消息", async () => {
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
+	});
+
+	it("切换会话会清掉上一会话的待审批卡片", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "写文档",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
+		mockClient.listPermissions.mockImplementation(async (_node: string, session: string) =>
+			session === "s1"
+				? [
+						{
+							id: "perm-1",
+							sessionID: "s1",
+							action: "bash",
+							resources: [],
+							message: "需要执行命令",
+						},
+					]
+				: [],
+		);
+
+		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		expect(await screen.findByText("需要执行命令")).toBeTruthy();
+
+		fireEvent.click(screen.getByText("写文档"));
+
+		await waitFor(() => expect(screen.queryByText("需要执行命令")).toBeNull());
 	});
 });
