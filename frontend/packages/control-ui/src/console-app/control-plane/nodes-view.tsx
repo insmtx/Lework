@@ -1,8 +1,5 @@
 "use client";
 
-import type { ClaimCode, ClaimPreview, NodeHealth, NodeView } from "../../types";
-import { NodeColorPicker } from "../../components/node-color-picker";
-import { useControlApi } from "../../context";
 import { ApiError } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
@@ -12,6 +9,7 @@ import {
 	Check,
 	Copy,
 	Loader2,
+	Pencil,
 	Play,
 	Plus,
 	RefreshCw,
@@ -19,8 +17,12 @@ import {
 	Server,
 	Square,
 	Trash2,
+	X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { NodeColorPicker } from "../../components/node-color-picker";
+import { useControlApi } from "../../context";
+import type { ClaimCode, ClaimPreview, NodeHealth, NodeView } from "../../types";
 
 type Action = "start" | "restart" | "stop";
 
@@ -53,6 +55,9 @@ export function NodesView() {
 	const [needsAccount, setNeedsAccount] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+	const [renamingNodeID, setRenamingNodeID] = useState<string | null>(null);
+	const [nameDraft, setNameDraft] = useState("");
+	const [renaming, setRenaming] = useState(false);
 
 	const load = useCallback(async () => {
 		try {
@@ -170,6 +175,33 @@ export function NodesView() {
 			reportClaimError(caught, "无法认领节点");
 		} finally {
 			setConfirming(false);
+		}
+	};
+
+	const startRenameNode = (node: NodeView) => {
+		setRenamingNodeID(node.id);
+		setNameDraft(node.name);
+		setError(null);
+	};
+
+	const submitNodeRename = async (node: NodeView) => {
+		const name = nameDraft.trim();
+		// 名字没变就不打扰服务端，直接收起编辑器。
+		if (name === node.name) {
+			setRenamingNodeID(null);
+			return;
+		}
+		setRenaming(true);
+		setError(null);
+		try {
+			// 空串会把展示名恢复成 agent 上报的主机名，直接交给服务端处理。
+			const updated = await client.renameNode(node.id, name);
+			setNodes((current) => current.map((item) => (item.id === node.id ? updated : item)));
+			setRenamingNodeID(null);
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : "无法重命名节点");
+		} finally {
+			setRenaming(false);
 		}
 	};
 
@@ -338,26 +370,79 @@ export function NodesView() {
 								>
 									<div className="flex items-start justify-between gap-3">
 										<div className="min-w-0">
-											<div className="flex items-center gap-2">
-												<span
-													className={cn(
-														"size-2 rounded-full",
-														node.connected ? "bg-emerald-500" : "bg-slate-400",
-													)}
-												/>
-												<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
-													{node.name}
-												</h2>
-												<Badge variant={node.connected ? "secondary" : "outline"}>
-													{node.connected ? "在线" : "离线"}
-												</Badge>
-											</div>
+											{renamingNodeID === node.id ? (
+												<form
+													onSubmit={(event) => {
+														event.preventDefault();
+														void submitNodeRename(node);
+													}}
+													className="flex items-center gap-1"
+												>
+													<Input
+														autoFocus
+														aria-label="节点显示名"
+														value={nameDraft}
+														onChange={(event) => setNameDraft(event.target.value)}
+														onKeyDown={(event) => {
+															if (event.key === "Escape") setRenamingNodeID(null);
+														}}
+														placeholder="显示名（留空恢复主机名）"
+														className="h-8 w-44"
+													/>
+													<Button
+														type="submit"
+														size="icon-xs"
+														disabled={renaming}
+														aria-label="保存节点名"
+													>
+														{renaming ? (
+															<Loader2 className="size-3.5 animate-spin" />
+														) : (
+															<Check className="size-3.5" />
+														)}
+													</Button>
+													<Button
+														type="button"
+														size="icon-xs"
+														variant="ghost"
+														onClick={() => setRenamingNodeID(null)}
+														aria-label="取消重命名"
+													>
+														<X className="size-3.5" />
+													</Button>
+												</form>
+											) : (
+												<div className="flex items-center gap-2">
+													<span
+														className={cn(
+															"size-2 rounded-full",
+															node.connected ? "bg-emerald-500" : "bg-slate-400",
+														)}
+													/>
+													<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
+														{node.name}
+													</h2>
+													<Badge variant={node.connected ? "secondary" : "outline"}>
+														{node.connected ? "在线" : "离线"}
+													</Badge>
+												</div>
+											)}
 											<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
 												{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
 												{shortTime(node.last_seen)}
 											</p>
 										</div>
 										<div className="flex shrink-0 items-center gap-2">
+											{renamingNodeID === node.id ? null : (
+												<Button
+													size="icon-xs"
+													variant="ghost"
+													aria-label={`重命名 ${node.name}`}
+													onClick={() => startRenameNode(node)}
+												>
+													<Pencil className="size-3.5" />
+												</Button>
+											)}
 											<NodeColorPicker
 												nodeName={node.name}
 												value={node.color}

@@ -16,6 +16,7 @@ const { mockClient } = vi.hoisted(() => ({
 		claimPreview: vi.fn(),
 		claimConfirm: vi.fn(),
 		setNodeColor: vi.fn(),
+		renameNode: vi.fn(),
 	},
 }));
 
@@ -57,9 +58,7 @@ describe("WorkspacesView", () => {
 				last_seen: "2026-11-24T00:00:00Z",
 			},
 		]);
-		mockClient.listNodes.mockResolvedValue([
-			{ id: "node-1", name: "本机", connected: true },
-		]);
+		mockClient.listNodes.mockResolvedValue([{ id: "node-1", name: "本机", connected: true }]);
 		const onOpenWorkspace = vi.fn();
 
 		render(<WorkspacesView onOpenWorkspace={onOpenWorkspace} onOpenNodes={vi.fn()} />);
@@ -186,6 +185,37 @@ describe("NodesView", () => {
 
 		expect(await screen.findByText("需要控制面账号：请先登录控制面后再认领")).toBeTruthy();
 		expect(screen.getByText("重新加载")).toBeTruthy();
+	});
+
+	it("renames a node from the node card", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{
+				id: "node-1",
+				name: "旧名字",
+				connected: true,
+				capabilities: [],
+				os: "linux",
+				arch: "x64",
+				agent_version: "1",
+				last_seen: "",
+			},
+		]);
+		mockClient.renameNode = vi.fn(async (_node: string, name: string) => ({
+			id: "node-1",
+			name,
+			connected: true,
+			capabilities: [],
+			os: "linux",
+			arch: "x64",
+			agent_version: "1",
+			last_seen: "",
+		}));
+		render(<NodesView />);
+		fireEvent.click(await screen.findByLabelText("重命名 旧名字"));
+		fireEvent.change(screen.getByLabelText("节点显示名"), { target: { value: "新名字" } });
+		fireEvent.click(screen.getByLabelText("保存节点名"));
+		await waitFor(() => expect(mockClient.renameNode).toHaveBeenCalledWith("node-1", "新名字"));
+		expect(await screen.findByText("新名字")).toBeTruthy();
 	});
 });
 
