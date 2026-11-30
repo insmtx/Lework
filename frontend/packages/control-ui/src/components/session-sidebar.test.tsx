@@ -133,9 +133,9 @@ describe("SessionSidebar", () => {
 		const archive = screen.getByLabelText("取消归档");
 		const openButton = title.closest("button");
 		expect(openButton).not.toBeNull();
-		expect(
-			openButton?.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		expect(openButton?.compareDocumentPosition(archive) ?? 0).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
 
 		fireEvent.click(archive);
 		expect(onToggleArchived).toHaveBeenCalledWith("n1", "s1");

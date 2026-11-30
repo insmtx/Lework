@@ -222,9 +222,9 @@ describe("ProjectView", () => {
 		);
 		const title = await screen.findByText("修复登录");
 		const archive = screen.getByLabelText("归档会话");
-		expect(
-			title.closest("button")?.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		expect(title.closest("button")?.compareDocumentPosition(archive) ?? 0).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
 		fireEvent.click(archive);
 		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1");
 		expect(onOpenSession).not.toHaveBeenCalled();
