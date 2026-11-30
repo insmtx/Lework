@@ -26,6 +26,7 @@ export function useProjectSessions(
 	settings: Settings | null,
 	project: ProjectSummary | null,
 	nodeIDs: string[],
+	isArchived?: (nodeID: string, sessionID: string) => boolean,
 ): ProjectSessionsState {
 	const [rows, setRows] = useState<ProjectSessionRef[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -64,10 +65,15 @@ export function useProjectSessions(
 			.then((groups) => {
 				if (okCount === 0) setError("无法读取节点会话");
 				const all = groups.flat();
-				setRows(sortSessionsByActivity(selectProjectSessions(all, projectKey, canonical)));
+				setRows(
+					sortSessionsByActivity(
+						selectProjectSessions(all, projectKey, canonical),
+						isArchived ? (ref) => isArchived(ref.nodeID, ref.session.id) : undefined,
+					),
+				);
 			})
 			.finally(() => setLoading(false));
-	}, [settings, project, nodeKey, projectKey, canonical]);
+	}, [settings, project, nodeKey, projectKey, canonical, isArchived]);
 
 	useEffect(() => {
 		refresh();

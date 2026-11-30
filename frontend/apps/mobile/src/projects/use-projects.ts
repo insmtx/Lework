@@ -1,4 +1,13 @@
-import type { NodeView, ProjectCreateResult, ProjectSummary } from "@lework/api";
+import {
+	archivedSessionKeys,
+	isSessionArchived,
+	type NodeView,
+	type ProjectCreateResult,
+	type ProjectSummary,
+	sessionArchiveKey,
+	sessionArchiveValue,
+	withSessionArchived,
+} from "@lework/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createClient } from "../api/client";
@@ -15,6 +24,11 @@ export interface ProjectsState {
 	/** 每个节点的「我的目录」：用户偏好优先，缺省取 workspace root。 */
 	dirByNode: Record<string, string>;
 	inbox: InboxResolution;
+	/** 已归档会话的完整键，随偏好刷新。 */
+	archived: ReadonlySet<string>;
+	isArchived: (nodeID: string, sessionID: string) => boolean;
+	/** setArchived 乐观写偏好；失败按原值回滚，不向页面抛错。 */
+	setArchived: (nodeID: string, sessionID: string, archived: boolean) => Promise<void>;
 	loading: boolean;
 	error: string | null;
 	refresh: () => void;
@@ -97,6 +111,34 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		[projects, dirByNode, onlineNodeIDs],
 	);
 
+	const archived = useMemo(() => archivedSessionKeys(preferences), [preferences]);
+
+	const isArchived = useCallback(
+		(nodeID: string, sessionID: string) => isSessionArchived(archived, nodeID, sessionID),
+		[archived],
+	);
+
+	const setArchived = useCallback(
+		async (nodeID: string, sessionID: string, next: boolean) => {
+			if (!settings) return;
+			const key = sessionArchiveKey(nodeID, sessionID);
+			const previous = preferences[key];
+			// 先本地生效；失败按旧值回滚，不能取反：从未归档过的会话会被误标为已归档。
+			setPreferences((current) => withSessionArchived(current, nodeID, sessionID, next));
+			try {
+				await createClient(settings).setPreference(key, sessionArchiveValue(next));
+			} catch {
+				setPreferences((current) => {
+					const restored = { ...current };
+					if (previous === undefined) delete restored[key];
+					else restored[key] = previous;
+					return restored;
+				});
+			}
+		},
+		[settings, preferences],
+	);
+
 	const createProject = useCallback(
 		async (nodeID: string, name: string): Promise<ProjectCreateResult> => {
 			if (!settings) throw new Error("尚未连接控制面");
@@ -132,6 +174,9 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		nodes,
 		dirByNode,
 		inbox,
+		archived,
+		isArchived,
+		setArchived,
 		loading,
 		error,
 		refresh,
