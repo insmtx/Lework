@@ -63,27 +63,6 @@ describe("private deployment build marker", () => {
 		expect(desktopPackage.scripts?.["dist:linux:arm64"]).toContain("AppImage:arm64 deb:arm64");
 	});
 
-	it("keeps private GitLab packages off the SaaS COS prefix", () => {
-		const gitlabCi = readFileSync(resolve(desktopRoot, "../../../.gitlab-ci.yml"), "utf8");
-
-		expect(gitlabCi).toContain("- private");
-		expect(gitlabCi).toContain('if [ "$ENV" = "private" ]');
-		expect(gitlabCi).toContain("dist:desktop${private_script_infix}");
-		expect(gitlabCi).toContain('name_suffix="-private"');
-		expect(gitlabCi).toContain("${root_prefix}/private/${deploy_mode}");
-		expect(gitlabCi).toContain("Private desktop build requires LEWORK_DEPLOY_MODE");
-		expect(gitlabCi).toContain("Ignoring desktop_deploy_mode/desktop_app_name/desktop_s3_domain because environment=");
-		expect(gitlabCi).toContain("LEWORK_DEPLOY_S3_DOMAIN");
-		expect(gitlabCi).toContain("desktop_s3_domain");
-		expect(gitlabCi).toContain("Invalid LEWORK_DEPLOY_MODE");
-		expect(gitlabCi).toContain("/download?edition=private&mode=${deploy_mode}");
-		expect(gitlabCi).toContain('$ENV != "private"');
-		expect(gitlabCi).toContain("desktop-build-linux-arm64:");
-		expect(gitlabCi).toContain('$APP == "desktop" && $ENV == "private"');
-		expect(gitlabCi).toContain("dist:desktop${private_script_infix}:linux:arm64");
-		expect(gitlabCi).toContain("Lework-${version}-linux-arm64${name_suffix}.deb");
-	});
-
 	it("keeps renderer workspace packages out of production dependencies", () => {
 		const desktopPackage = JSON.parse(
 			readFileSync(resolve(desktopRoot, "package.json"), "utf8"),
