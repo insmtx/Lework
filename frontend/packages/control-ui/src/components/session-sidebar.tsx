@@ -1,0 +1,183 @@
+"use client";
+
+import { Button } from "@lework/ui/components/ui/button";
+import { cn } from "@lework/ui/lib/utils";
+import { Loader2, RefreshCw } from "lucide-react";
+import type { ReactElement } from "react";
+import { engineLabel, sessionEngine } from "../engines";
+import { nodeColorStyle } from "../node-colors";
+import { projectDisplayName, type SessionRef, sessionKey } from "../projects/model";
+import { sessionStateClass } from "../session-state";
+import { buildSidebarGroups, formatRelativeTime } from "../sidebar/model";
+import type { NodeView, ProjectSummary, SessionState } from "../types";
+
+export interface SessionSidebarProps {
+	projects: ProjectSummary[];
+	sessions: SessionRef[];
+	nodes: NodeView[];
+	selectedNodeID: string | null;
+	selectedSessionID: string | null;
+	onSelectSession: (nodeID: string, sessionID: string) => void;
+	onNewTask?: () => void;
+	onOpenProject?: (projectKey: string) => void;
+	loading: boolean;
+	error: string | null;
+	stateOf: (nodeID: string, sessionID: string) => SessionState | undefined;
+	pendingOf: (nodeID: string, sessionID: string) => number;
+	onRefresh: () => void;
+}
+
+/**
+ * SessionSidebar 按项目聚合最近会话，是控制面唯一的会话入口。
+ *
+ * 会话身份是「节点 + 会话 id」：同名会话会同时出现在不同节点上，只按 id
+ * 选中会把用户带到错误的机器。项目只露出最近几条，完整列表交给项目页。
+ */
+export function SessionSidebar({
+	projects,
+	sessions,
+	nodes,
+	selectedNodeID,
+	selectedSessionID,
+	onSelectSession,
+	onNewTask,
+	onOpenProject,
+	loading,
+	error,
+	stateOf,
+	pendingOf,
+	onRefresh,
+}: SessionSidebarProps): ReactElement {
+	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
+	const { groups, ungrouped } = buildSidebarGroups(projects, sessions, onlineNodeIDs, stateOf);
+	const visibleGroups = groups.filter((group) => group.total > 0);
+
+	const selectedKey =
+		selectedNodeID !== null && selectedSessionID !== null
+			? sessionKey(selectedNodeID, selectedSessionID)
+			: null;
+
+	const renderRecent = (recent: SessionRef[]) =>
+		recent.map((ref) => {
+			const node = nodes.find((item) => item.id === ref.nodeID);
+			const rowKey = sessionKey(ref.nodeID, ref.session.id);
+			const nodeStyle = nodeColorStyle(node?.color);
+			const pending = pendingOf(ref.nodeID, ref.session.id);
+			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
+			return (
+				<div
+					key={rowKey}
+					className={cn(
+						"rounded-lg border border-transparent transition-colors",
+						stateClass,
+						rowKey === selectedKey
+							? "bg-background shadow-sm ring-1 ring-border"
+							: "hover:bg-muted",
+					)}
+				>
+					<button
+						type="button"
+						onClick={() => onSelectSession(ref.nodeID, ref.session.id)}
+						className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left"
+					>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-sm font-medium">
+								{ref.session.title || ref.session.id}
+							</span>
+							<span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+								<span
+									className={cn(
+										"size-2 shrink-0 rounded-full",
+										nodeStyle ? nodeStyle.dot : "bg-muted-foreground/40",
+									)}
+								/>
+								<span className="truncate">{node?.name ?? ref.nodeID}</span>
+								<span aria-hidden>·</span>
+								<span className="shrink-0">{engineLabel(sessionEngine(ref.session))}</span>
+								<span aria-hidden>·</span>
+								<span className="shrink-0">{formatRelativeTime(ref.session.updatedAt)}</span>
+							</span>
+						</span>
+						{pending > 0 ? (
+							<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+								<span className="size-1.5 rounded-full bg-amber-500" />
+								{pending}
+							</span>
+						) : null}
+					</button>
+				</div>
+			);
+		});
+
+	return (
+		<aside className="flex h-full w-full flex-col overflow-hidden border-r bg-muted/25">
+			<div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+				<h2 className="text-sm font-semibold tracking-tight">会话</h2>
+				<div className="flex items-center gap-1">
+					{onNewTask ? (
+						<Button variant="ghost" size="xs" onClick={onNewTask}>
+							＋ 新任务
+						</Button>
+					) : null}
+					<Button variant="ghost" size="icon-xs" onClick={onRefresh} aria-label="刷新会话">
+						{loading ? (
+							<Loader2 className="size-3.5 animate-spin" />
+						) : (
+							<RefreshCw className="size-3.5" />
+						)}
+					</Button>
+				</div>
+			</div>
+
+			{error ? <p className="px-3 py-1.5 text-[11px] text-destructive">{error}</p> : null}
+
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+				{visibleGroups.length === 0 && !ungrouped ? (
+					<p className="px-2 py-3 text-xs text-muted-foreground">还没有会话，点「新任务」开始</p>
+				) : null}
+
+				{visibleGroups.map((group) => (
+					<section key={group.project.key}>
+						<div className="flex items-center justify-between gap-2 px-2 pb-1 pt-3">
+							{onOpenProject ? (
+								<button
+									type="button"
+									onClick={() => onOpenProject(group.project.key)}
+									className="min-w-0 truncate text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+								>
+									{projectDisplayName(group.project)}
+								</button>
+							) : (
+								<span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+									{projectDisplayName(group.project)}
+								</span>
+							)}
+							<span className="shrink-0 text-[10px] text-muted-foreground">{group.total}</span>
+						</div>
+						<div className="space-y-1">{renderRecent(group.recent)}</div>
+						{group.total > group.recent.length ? (
+							<Button
+								variant="ghost"
+								size="xs"
+								className="mt-1 w-full justify-start text-xs text-muted-foreground"
+								onClick={() => onOpenProject?.(group.project.key)}
+							>
+								查看全部
+							</Button>
+						) : null}
+					</section>
+				))}
+
+				{ungrouped ? (
+					<section>
+						<div className="flex items-center justify-between gap-2 px-2 pb-1 pt-3">
+							<span className="text-xs font-medium text-muted-foreground">未分组</span>
+							<span className="shrink-0 text-[10px] text-muted-foreground">{ungrouped.total}</span>
+						</div>
+						<div className="space-y-1">{renderRecent(ungrouped.recent)}</div>
+					</section>
+				) : null}
+			</div>
+		</aside>
+	);
+}

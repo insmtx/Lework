@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NodeView, ProjectSummary, Session } from "../types";
+import { SessionSidebar } from "./session-sidebar";
+
+afterEach(cleanup);
+
+const nodes: NodeView[] = [
+	{
+		id: "n1",
+		name: "本机",
+		os: "linux",
+		arch: "x64",
+		agent_version: "1",
+		capabilities: [],
+		connected: true,
+		last_seen: "",
+	},
+	{
+		id: "n2",
+		name: "远端",
+		os: "linux",
+		arch: "x64",
+		agent_version: "1",
+		capabilities: [],
+		connected: true,
+		last_seen: "",
+	},
+];
+const project: ProjectSummary = {
+	key: "p1",
+	id: "p1",
+	canonical: "/work/demo",
+	nodes: [
+		{ node_id: "n1", online: true, last_seen: "" },
+		{ node_id: "n2", online: true, last_seen: "" },
+	],
+	last_seen: "",
+};
+const sessions = [
+	{
+		nodeID: "n1",
+		session: {
+			id: "s1",
+			title: "修复登录",
+			projectID: "p1",
+			directory: "/work/demo",
+			updatedAt: "2026-11-30T12:00:00Z",
+		} as Session,
+	},
+	{
+		nodeID: "n2",
+		session: {
+			id: "s1",
+			title: "另一台同名会话",
+			projectID: "p1",
+			directory: "/work/demo",
+			updatedAt: "2026-11-30T11:00:00Z",
+		} as Session,
+	},
+	{
+		nodeID: "n1",
+		session: {
+			id: "loose",
+			title: "临时会话",
+			directory: "/tmp/x",
+			updatedAt: "2026-11-30T10:00:00Z",
+		} as Session,
+	},
+];
+
+function sidebar(overrides: Partial<React.ComponentProps<typeof SessionSidebar>> = {}) {
+	return (
+		<SessionSidebar
+			projects={[project]}
+			sessions={sessions}
+			nodes={nodes}
+			selectedNodeID="n1"
+			selectedSessionID="s1"
+			onSelectSession={vi.fn()}
+			onNewTask={vi.fn()}
+			onOpenProject={vi.fn()}
+			loading={false}
+			error={null}
+			stateOf={() => "idle"}
+			pendingOf={() => 0}
+			onRefresh={vi.fn()}
+			{...overrides}
+		/>
+	);
+}
+
+describe("SessionSidebar", () => {
+	it("按项目分组并显示未分组会话", () => {
+		render(sidebar());
+		expect(screen.getByText("demo")).toBeTruthy();
+		expect(screen.getByText("未分组")).toBeTruthy();
+		expect(screen.getByText("临时会话")).toBeTruthy();
+	});
+
+	it("点击会话带上节点，避免同名会话串台", () => {
+		const onSelectSession = vi.fn();
+		render(sidebar({ onSelectSession }));
+		fireEvent.click(screen.getByText("另一台同名会话"));
+		expect(onSelectSession).toHaveBeenCalledWith("n2", "s1");
+	});
+
+	it("新任务与项目链接走宿主回调", () => {
+		const onNewTask = vi.fn();
+		const onOpenProject = vi.fn();
+		render(sidebar({ onNewTask, onOpenProject }));
+		fireEvent.click(screen.getByText("＋ 新任务"));
+		fireEvent.click(screen.getByText("demo"));
+		expect(onNewTask).toHaveBeenCalledOnce();
+		expect(onOpenProject).toHaveBeenCalledWith("p1");
+	});
+
+	it("没有会话时显示空状态", () => {
+		render(sidebar({ sessions: [] }));
+		expect(screen.getByText(/还没有会话/)).toBeTruthy();
+	});
+});
