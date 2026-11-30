@@ -79,6 +79,7 @@ function ProjectGroup({
 							accessibilityLabel={archived ? "取消归档" : "归档会话"}
 							accessibilityState={{ selected: archived }}
 							hitSlop={8}
+							style={styles.sessionToggleButton}
 							onPress={() => onToggleArchived(row.nodeID, row.session.id)}
 						>
 							<Text style={styles.sessionToggle}>{archived ? "✓" : "○"}</Text>
@@ -375,7 +376,13 @@ function createStyles(theme: Theme) {
 			overflow: "hidden",
 		},
 		sessionOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-		sessionToggle: { width: 16, textAlign: "center", fontSize: 13, color: colors.textMuted },
+		sessionToggleButton: {
+			minWidth: 36,
+			minHeight: 36,
+			alignItems: "center",
+			justifyContent: "center",
+		},
+		sessionToggle: { textAlign: "center", fontSize: 13, color: colors.textMuted },
 		sessionTitle: { flex: 1, fontSize: 14, color: colors.textStrong },
 		sessionTitleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		sessionTime: { fontSize: 11, color: colors.textMuted },

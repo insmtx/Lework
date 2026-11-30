@@ -56,6 +56,7 @@ export function SessionRow({
 						accessibilityLabel={archived ? "取消归档" : "归档会话"}
 						accessibilityState={{ selected: archived }}
 						hitSlop={8}
+						style={styles.toggleButton}
 						onPress={onToggleArchived}
 					>
 						<Text style={styles.toggle}>{archived ? "✓" : "○"}</Text>
@@ -94,10 +95,11 @@ function createStyles(theme: Theme) {
 			// 扫光只铺在行内，不溢到相邻会话。
 			overflow: "hidden",
 		},
-		titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+		titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
 		body: { flex: 1, gap: 2 },
-		toggle: { width: 18, textAlign: "center", fontSize: 14, color: colors.textMuted },
-		title: { flex: 1, fontSize: 15, color: colors.text },
+		toggleButton: { minWidth: 36, minHeight: 36, alignItems: "center", justifyContent: "center" },
+		toggle: { textAlign: "center", fontSize: 14, color: colors.textMuted },
+		title: { fontSize: 15, color: colors.text },
 		titleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
 		meta: { flex: 1, fontSize: 12, color: colors.textMuted },
