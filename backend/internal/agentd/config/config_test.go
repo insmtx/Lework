@@ -184,18 +184,35 @@ func TestCodexEnabledDefersToPath(t *testing.T) {
 	}
 	absent := filepath.Join(dir, "codex-absent")
 
-	t.Run("binary on path", func(t *testing.T) {
+	t.Run("explicit binary present", func(t *testing.T) {
 		cfg := Config{Codex: CodexConfig{Binary: present}}
 		if !cfg.CodexEnabled() {
 			t.Fatalf("CodexEnabled() = false, want true for %s", present)
 		}
 	})
-	t.Run("binary missing", func(t *testing.T) {
+	t.Run("explicit binary missing", func(t *testing.T) {
 		cfg := Config{Codex: CodexConfig{Binary: absent}}
 		if cfg.CodexEnabled() {
 			t.Fatalf("CodexEnabled() = true, want false for %s", absent)
 		}
 	})
+}
+
+func TestCodexEnabledDefaultsToPathLookup(t *testing.T) {
+	binDir := t.TempDir()
+	codex := filepath.Join(binDir, "codex")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	if !(&Config{}).CodexEnabled() {
+		t.Fatal("CodexEnabled() = false, want true when the default codex is on PATH")
+	}
+
+	t.Setenv("PATH", t.TempDir())
+	if (&Config{}).CodexEnabled() {
+		t.Fatal("CodexEnabled() = true, want false when the default codex is not on PATH")
+	}
 }
 
 func TestValidateRejectsBadCodexPort(t *testing.T) {
