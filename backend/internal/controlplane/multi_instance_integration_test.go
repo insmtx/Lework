@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -440,6 +441,110 @@ func TestOfflineAfterOwnerCrash(t *testing.T) {
 		})
 }
 
+// TestScheduleRunsOnceAcrossInstances 证明两个实例共享数据库时，租约让同一次
+// 到点触发只执行一次：假 agent 只收到一条 session.prompt，schedule_runs 只有
+// 一行且状态为 sent。调度器 tick 是 30s，因此等待上限明显长于其它跨实例用例。
+func TestScheduleRunsOnceAcrossInstances(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	a := miStartInstance(t, ctx, "A")
+	b := miStartInstance(t, ctx, "B")
+	agent := miStartAgent(t, ctx, b.agentWSURL(), miNodeName("schedule"))
+
+	// 节点写入共享库并能经两个实例转发请求后，调度器才会把它选为目标。
+	miWaitAgentReachable(t, ctx, a.baseURL, agent.nodeID)
+	miWaitAgentReachable(t, ctx, b.baseURL, agent.nodeID)
+
+	// 每次运行用唯一 key，避免共享表里别的项目索引/计划干扰本次选目标。
+	key := fmt.Sprintf("mi-schedule-%d", time.Now().UnixNano())
+	if err := a.store.UpsertProjectIndex(ctx, []store.ProjectIndex{{
+		ProjectKey: key,
+		NodeID:     agent.nodeID,
+		ProjectID:  key,
+		Canonical:  miDirectory,
+		LastSeen:   time.Now().UTC(),
+	}}); err != nil {
+		t.Fatalf("seed project index: %v", err)
+	}
+
+	// 到点一分钟：已到期但在 5m grace 窗口内，不会被判过期。
+	scheduledAt := time.Now().UTC().Add(-time.Minute)
+	sch, err := a.store.CreateSchedule(ctx, store.Schedule{
+		UserID:      "", // 本机命名空间，所有节点可见，不需要 node_members。
+		ProjectKey:  key,
+		Name:        "多实例计划",
+		Instruction: "检查",
+		Timezone:    "UTC",
+		Cadence:     store.ScheduleCadenceDaily,
+		Hour:        21,
+		Minute:      0,
+		Enabled:     true,
+		NotifyMode:  store.ScheduleNotifyAlways,
+		NextRunAt:   &scheduledAt,
+	})
+	if err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+	t.Cleanup(func() {
+		// 用独立 ctx：父 ctx 可能已因超时取消，清理仍需执行。
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		if _, err := a.store.DeleteScheduleFor(cleanupCtx, "", sch.ID); err != nil {
+			t.Errorf("delete schedule %q: %v", sch.ID, err)
+		}
+	})
+
+	// 调度器 tick 是 30s，最坏要跨两个周期；用本用例自己的上限，不动 miWaitTimeout。
+	var run store.ScheduleRun
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		runs, err := a.store.ListLastRunsFor(ctx, []string{sch.ID})
+		if err != nil {
+			t.Fatalf("list schedule runs: %v", err)
+		}
+		got, ok := runs[sch.ID]
+		if ok && got.Status == store.ScheduleRunSent {
+			if len(runs) != 1 {
+				t.Fatalf("schedule %q has %d run rows, want exactly 1", sch.ID, len(runs))
+			}
+			run = got
+			break
+		}
+		if ok && (got.Status == store.ScheduleRunFailed || got.Status == store.ScheduleRunSkipped) {
+			t.Fatalf("schedule run ended %q: %s %s", got.Status, got.ErrorCode, got.ErrorMsg)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for schedule %q to run (last status %q)", sch.ID, got.Status)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("context ended while waiting for schedule run: %v", ctx.Err())
+		case <-time.After(miPollInterval):
+		}
+	}
+
+	wantKey := strconv.FormatInt(scheduledAt.Unix(), 10)
+	if run.OccurrenceKey != wantKey {
+		t.Fatalf("occurrence key = %q, want %q", run.OccurrenceKey, wantKey)
+	}
+	if run.NodeID != agent.nodeID {
+		t.Fatalf("run node = %q, want %q", run.NodeID, agent.nodeID)
+	}
+	if got := agent.countRequests("session.prompt"); got != 1 {
+		t.Fatalf("session.prompt count = %d, want exactly 1", got)
+	}
+	if got := agent.countRequests("session.create"); got < 1 {
+		t.Fatalf("session.create count = %d, want at least 1", got)
+	}
+
+	// 再等一小段，确认另一个实例没有在租约释放后补发同一次触发。
+	time.Sleep(2 * time.Second)
+	if got := agent.countRequests("session.prompt"); got != 1 {
+		t.Fatalf("session.prompt count after settle = %d, want exactly 1", got)
+	}
+}
+
 // ---- 实例 ----
 
 // miInstance 是一个进程内启动的真实控制面实例。
@@ -779,6 +884,12 @@ func (a *miAgent) resultFor(method string) json.RawMessage {
 	case "session.list":
 		// handler 直接返回 []opencode.Session，线格式是数组。
 		return json.RawMessage("[]")
+	case "session.create":
+		// 调度器从 id 字段取会话 ID；其它字段不影响这条路径。
+		return json.RawMessage(`{"id":"` + miSessionID + `"}`)
+	case "session.prompt":
+		// 调度器只关心调用是否成功，不解析返回值。
+		return json.RawMessage(`"receipt"`)
 	case "pty.create":
 		a.mu.Lock()
 		a.ptySeq++
@@ -866,6 +977,20 @@ func (a *miAgent) waitForRequest(
 		case <-time.After(miPollInterval):
 		}
 	}
+}
+
+// countRequests 返回某个方法到达假 agent 的次数。
+func (a *miAgent) countRequests(method string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	n := 0
+	for _, rec := range a.requests {
+		if rec.Method == method {
+			n++
+		}
+	}
+	return n
 }
 
 // miEmitUntilCanceled 周期性发布同一个事件，直到 ctx 取消。
