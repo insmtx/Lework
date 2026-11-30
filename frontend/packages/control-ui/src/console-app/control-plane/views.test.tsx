@@ -141,6 +141,35 @@ describe("NodesView", () => {
 
 		fireEvent.click(screen.getByText("认领"));
 		await waitFor(() => expect(mockClient.claimConfirm).toHaveBeenCalledWith("12345"));
+		await waitFor(() => expect(mockClient.listNodes).toHaveBeenCalledTimes(2));
+		expect((screen.getByLabelText("配对码") as HTMLInputElement).value).toBe("");
+		expect(screen.queryByText("office-mac")).toBeNull();
+	});
+
+	it("drops the preview when the input changes", async () => {
+		mockClient.listNodes.mockResolvedValue([]);
+		mockClient.claimPreview.mockResolvedValue({
+			code: "12345",
+			node_name: "office-mac",
+			os: "darwin",
+			arch: "arm64",
+			agent_version: "0.1.0",
+			expires_at: "2026-12-01T00:00:00Z",
+		});
+
+		render(<NodesView />);
+		await screen.findByText("还没有节点");
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "12345" } });
+		fireEvent.click(screen.getByText("预览"));
+		await screen.findByText("office-mac");
+		expect(screen.getByRole("button", { name: "认领" })).toBeTruthy();
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "54321" } });
+
+		expect(screen.queryByText("office-mac")).toBeNull();
+		expect(screen.queryByRole("button", { name: "认领" })).toBeNull();
+		expect(mockClient.claimConfirm).not.toHaveBeenCalled();
 	});
 
 	it("asks for a control-plane account when the claim needs login", async () => {

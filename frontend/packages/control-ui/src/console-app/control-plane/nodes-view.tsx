@@ -135,6 +135,7 @@ export function NodesView() {
 		// 未登录控制面时认领接口回 403 user_required；这不是普通错误，交给专门的引导卡片。
 		if (caught instanceof ApiError && caught.status === 403 && caught.code === "user_required") {
 			setNeedsAccount(true);
+			setPreview(null);
 			setError(null);
 			return;
 		}
@@ -241,7 +242,11 @@ export function NodesView() {
 								inputMode="numeric"
 								maxLength={5}
 								value={claimCode}
-								onChange={(event) => setClaimCode(event.target.value)}
+								onChange={(event) => {
+									setClaimCode(event.target.value);
+									// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
+									setPreview(null);
+								}}
 								placeholder="5 位配对码"
 								className="h-9 w-40 font-mono tracking-[0.3em]"
 							/>
