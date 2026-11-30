@@ -16,6 +16,11 @@ const { mockClient } = vi.hoisted(() => ({
 		setProjectPrimaryNode: vi.fn(),
 		renameSession: vi.fn(),
 		deleteSession: vi.fn(),
+		listSchedules: vi.fn(),
+		createSchedule: vi.fn(),
+		updateSchedule: vi.fn(),
+		deleteSchedule: vi.fn(),
+		runSchedule: vi.fn(),
 		getPreferences: vi.fn(),
 		setPreference: vi.fn(),
 	},
@@ -50,6 +55,7 @@ beforeEach(() => {
 	mockClient.getOverview.mockResolvedValue([]);
 	mockClient.createSession.mockResolvedValue({ id: "s2", directory: "/box/demo" });
 	mockClient.sendPrompt.mockResolvedValue("ok");
+	mockClient.listSchedules.mockResolvedValue([]);
 	mockClient.deleteSession.mockResolvedValue(undefined);
 	mockClient.getPreferences.mockResolvedValue({});
 	mockClient.setPreference.mockResolvedValue(undefined);

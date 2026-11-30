@@ -27,6 +27,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/node"
 	"github.com/insmtx/lework/backend/internal/controlplane/overview"
 	"github.com/insmtx/lework/backend/internal/controlplane/push"
+	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/internal/controlplane/webui"
 	"github.com/insmtx/lework/backend/internal/infra/mq"
@@ -110,6 +111,7 @@ type Server struct {
 	hub       *event.Hub
 	index     *overview.Index
 	notifier  *push.Notifier
+	scheduler *schedule.Executor
 	publisher *event.Publisher
 	bridge    *event.Bridge
 	live      *event.LiveSubscriber
@@ -151,18 +153,50 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		EnrollmentToken:  cfg.EnrollmentToken,
 		HeartbeatTimeout: cfg.HeartbeatTimeout,
 	}, st, registry, publisher, deps.CoreSub)
+	router := node.NewRouter(registry, deps.Request)
 	notifier := push.NewNotifier(st, push.NewExpoSender(nil), func(nodeID string) string {
 		if info, ok := registry.Get(nodeID); ok && info.Name != "" {
 			return info.Name
 		}
 		return nodeID
-	}, push.WithSessionTitle(index.Title), push.WithParentSession(index.ParentID))
+	},
+		push.WithSessionTitle(index.Title),
+		push.WithParentSession(index.ParentID),
+		push.WithScheduleSession(func(ctx context.Context, nodeID, sessionID string) (push.ScheduleInfo, bool) {
+			sch, ok, err := st.ScheduleRunBySession(ctx, nodeID, sessionID)
+			if err != nil || !ok {
+				return push.ScheduleInfo{}, false
+			}
+			return push.ScheduleInfo{Name: sch.Name, NotifyMode: sch.NotifyMode, Keyword: sch.NotifyKeyword}, true
+		}),
+		push.WithSessionReply(func(ctx context.Context, nodeID, sessionID string) string {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			params, err := json.Marshal(struct {
+				SessionID string `json:"session_id"`
+				Limit     int    `json:"limit"`
+			}{SessionID: sessionID, Limit: 10})
+			if err != nil {
+				return ""
+			}
+			raw, err := router.Request(ctx, nodeID, "session.messages", params)
+			if err != nil {
+				return ""
+			}
+			return push.AssistantReply(raw)
+		}),
+	)
+	exec := schedule.NewExecutor(st, router, schedule.Config{
+		HeartbeatTimeout: cfg.HeartbeatTimeout,
+		RequestTimeout:   cfg.RequestTimeout,
+		Failures:         notifier,
+	})
 	browserAPI := api.New(
 		st,
 		registry,
 		hub,
 		index,
-		node.NewRouter(registry, deps.Request),
+		router,
 		deps.CoreSub,
 		deps.Core,
 		resolver,
@@ -170,6 +204,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		api.ClaimConfig{TTL: cfg.ClaimTTL, CodeLength: cfg.ClaimCodeLength},
 		cfg.RequestTimeout,
 		cfg.HeartbeatTimeout,
+		exec,
 	)
 	ui := webui.Handler()
 
@@ -186,6 +221,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		hub:       hub,
 		index:     index,
 		notifier:  notifier,
+		scheduler: exec,
 		publisher: publisher,
 		bridge:    bridge,
 		live:      live,
@@ -240,6 +276,8 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	}()
 	go s.publishSnapshots(runCtx)
+	// 到点的项目计划由调度器选出节点并下发 prompt，随 runCtx 一起停止。
+	go s.scheduler.Run(runCtx)
 	// 移除节点可能发生在另一个实例：本实例只负责关掉自己持有的连接。
 	go s.startNodeCloseSubscriber(runCtx)
 

@@ -639,6 +639,183 @@ func TestNotifierDedupesSameForm(t *testing.T) {
 	}
 }
 
+func TestScheduleCompletionPushesReply(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "always"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "今天还没交日记" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 {
+		t.Fatalf("messages = %d", sender.count())
+	}
+	msg := sender.firstBatch()[0]
+	if msg.Title != "执行完成 · 日记检查" || msg.Body != "今天还没交日记" {
+		t.Fatalf("message = %+v", msg)
+	}
+}
+
+func TestScheduleCompletionKeywordMismatchSkips(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: "未提交"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "今天已提交" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 0 {
+		t.Fatalf("messages = %d, want 0", sender.count())
+	}
+}
+
+// TestScheduleCompletionKeywordEmptyReplyStillPushes 固化取不到回复时不吞通知：
+// 关键词模式在没有正文时无从判断命中，宁可推送通用文案。
+func TestScheduleCompletionKeywordEmptyReplyStillPushes(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: "未提交"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 || sender.firstBatch()[0].Body != "点开查看结果" {
+		t.Fatalf("messages = %d, body = %q", sender.count(), sender.firstBatch()[0].Body)
+	}
+}
+
+func TestScheduleCompletionFallsBackWhenReplyMissing(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "always"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 || sender.firstBatch()[0].Body != "点开查看结果" {
+		t.Fatalf("messages = %d, body = %q", sender.count(), sender.firstBatch()[0].Body)
+	}
+}
+
+func TestNotifyScheduleFailurePushes(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil)
+	n.NotifyScheduleFailure(context.Background(), "n1", "日记检查", "session.create: agent offline")
+	if sender.count() != 1 {
+		t.Fatalf("messages = %d, want 1", sender.count())
+	}
+	msg := sender.firstBatch()[0]
+	if msg.Title != "计划执行失败 · 日记检查" {
+		t.Fatalf("title = %q", msg.Title)
+	}
+	if msg.Priority != "high" || msg.ChannelID != channelCompletions {
+		t.Fatalf("priority = %q, channel = %q", msg.Priority, msg.ChannelID)
+	}
+	if msg.Data["node"] != "n1" || msg.Data["kind"] != "schedule_failed" {
+		t.Fatalf("data = %+v", msg.Data)
+	}
+
+	long := strings.Repeat("错", 121)
+	n.NotifyScheduleFailure(context.Background(), "n1", "日记检查", long)
+	if sender.count() != 2 {
+		t.Fatalf("messages = %d, want 2", sender.count())
+	}
+	if got := sender.batch(1)[0].Body; got != strings.Repeat("错", 120) {
+		t.Fatalf("body runes = %d, want exactly 120 truncated runes", len([]rune(got)))
+	}
+}
+
+// TestScheduleCompletionKeywordTrimsWhitespace 固化关键词首尾空白被裁掉：
+// 库里存 " 未提交 " 时仍应命中 "今天还未提交"，否则整条计划静默不推。
+func TestScheduleCompletionKeywordTrimsWhitespace(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: " 未提交 "}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "今天还未提交" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 {
+		t.Fatalf("messages = %d, want 1 for a padded keyword", sender.count())
+	}
+}
+
+// TestScheduleCompletionKeywordHitPushes 覆盖关键词命中：回复包含关键词时
+// 照常推送，且去重键与普通完成通知一致（重投只推一次）。
+func TestScheduleCompletionKeywordHitPushes(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: "未提交"}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "今天还未提交日记" }),
+	)
+	ev := event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()}
+	n.Handle(context.Background(), ev)
+	n.Handle(context.Background(), ev)
+	if sender.count() != 1 {
+		t.Fatalf("messages = %d, want 1 after redelivery", sender.count())
+	}
+	if got := sender.firstBatch()[0].Body; got != "今天还未提交日记" {
+		t.Fatalf("body = %q", got)
+	}
+}
+
+// TestScheduleCompletionSkipsChild 证明计划分支仍然不推子会话：主会话这一轮
+// 可能还在跑。
+func TestScheduleCompletionSkipsChild(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithParentSession(func(string, string) string { return "ses_parent" }),
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "always"}, true
+		}),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 0 {
+		t.Fatalf("messages = %d, want 0 for child completions", sender.count())
+	}
+}
+
+// TestScheduleCompletionFailureUsesScheduleName 固化失败分支：命中计划时用
+// 计划名而不是会话标题。
+func TestScheduleCompletionFailureUsesScheduleName(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithSessionTitle(func(string, string) string { return "会话标题" }),
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "always"}, true
+		}),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.failed", Time: time.Now()})
+	msg := sender.firstBatch()
+	if len(msg) != 1 || msg[0].Title != "执行失败 · 日记检查" || msg[0].Body != "点开查看错误" {
+		t.Fatalf("messages = %+v", msg)
+	}
+}
+
+// TestNotifyScheduleFailureNoDevicesIsQuiet 证明没有设备或查询失败时不发送、
+// 不 panic；失败推送不依赖会话。
+func TestNotifyScheduleFailureNoDevicesIsQuiet(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{}, sender, nil)
+	n.NotifyScheduleFailure(context.Background(), "n1", "日记检查", "boom")
+	if sender.count() != 0 {
+		t.Fatalf("messages = %d, want 0", sender.count())
+	}
+
+	broken := NewNotifier(fakeDevices{err: errors.New("db down")}, sender, nil)
+	broken.NotifyScheduleFailure(context.Background(), "n1", "日记检查", "boom")
+	if sender.count() != 0 {
+		t.Fatalf("messages = %d, want 0 on lookup failure", sender.count())
+	}
+}
+
 func TestNotifierIgnoresFormReplied(t *testing.T) {
 	sender := &fakeSender{}
 	n := NewNotifier(fakeDevices{devices: []store.Device{{PushToken: "t"}}}, sender, nil)

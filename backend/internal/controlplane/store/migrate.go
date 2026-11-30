@@ -29,7 +29,7 @@ func migrateControlPlane(db *gorm.DB) error {
 	// node_id，排在归属表之后。
 	models := []any{
 		&Node{}, &NodeMember{}, &Device{}, &ProjectIndex{}, &ProjectPreference{}, &Preference{},
-		&User{}, &UserSession{}, &NodeClaim{},
+		&User{}, &UserSession{}, &NodeClaim{}, &Schedule{}, &ScheduleRun{},
 	}
 	if err := db.AutoMigrate(models...); err != nil {
 		return fmt.Errorf("auto migrate control plane tables: %w", err)

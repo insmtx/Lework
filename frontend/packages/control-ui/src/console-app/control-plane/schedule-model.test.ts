@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import type { Schedule } from "@lework/api";
+import {
+	cadenceLabel,
+	lastRunLabel,
+	runErrorLabel,
+	toScheduleInput,
+	validateScheduleDraft,
+} from "./schedule-model";
+import type { ScheduleDraft } from "./schedule-model";
+
+const draft: ScheduleDraft = {
+	name: "日记检查",
+	instruction: "检查今天日记",
+	cadence: "daily",
+	daysOfWeek: [],
+	hour: 21,
+	minute: 0,
+	timezone: "Asia/Shanghai",
+	notifyMode: "always",
+	notifyKeyword: "",
+	enabled: true,
+};
+
+function schedule(overrides: Partial<Schedule> = {}): Schedule {
+	return {
+		id: "s1",
+		project_key: "p1",
+		name: "日记检查",
+		instruction: "检查今天日记",
+		timezone: "Asia/Shanghai",
+		cadence: "daily",
+		days_of_week: [],
+		hour: 0,
+		minute: 0,
+		enabled: true,
+		notify_mode: "always",
+		notify_keyword: "",
+		next_run_at: null,
+		last_run: null,
+		...overrides,
+	};
+}
+
+describe("cadenceLabel", () => {
+	it("daily 显示每天时间", () => {
+		expect(cadenceLabel(schedule({ hour: 21, minute: 0 }))).toBe("每天 21:00");
+	});
+	it("weekly 显示星期", () => {
+		expect(cadenceLabel(schedule({ cadence: "weekly", hour: 9, minute: 5, days_of_week: [1, 3] }))).toBe(
+			"每周一、三 09:05",
+		);
+	});
+	it("weekly 排序且不修改入参，空天不输出裸每周", () => {
+		const days = [3, 1, 3];
+		expect(cadenceLabel(schedule({ cadence: "weekly", hour: 9, minute: 5, days_of_week: days }))).toBe(
+			"每周一、三 09:05",
+		);
+		expect(days).toEqual([3, 1, 3]);
+		expect(cadenceLabel(schedule({ cadence: "weekly", days_of_week: [] }))).toContain("未选择");
+	});
+});
+
+describe("lastRunLabel", () => {
+	it("skipped 展开原因", () => {
+		expect(lastRunLabel({ status: "skipped", at: "", error: "no online node" })).toContain("已跳过");
+	});
+	it("skipped 把后端错误码翻成中文", () => {
+		expect(lastRunLabel({ status: "skipped", at: "", error: "no_target" })).toContain("无在线节点");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "no_target" })).not.toContain("no_target");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "overdue" })).toContain("已过期");
+		expect(lastRunLabel({ status: "skipped", at: "", error: "overdue" })).not.toContain("overdue");
+	});
+	it("skipped 未知码原样保留", () => {
+		expect(lastRunLabel({ status: "skipped", at: "", error: "boom" })).toContain("boom");
+	});
+	it("无记录显示尚未运行", () => {
+		expect(lastRunLabel()).toBe("尚未运行");
+	});
+});
+
+describe("runErrorLabel", () => {
+	it("已知错误码翻成中文，未知码原样返回", () => {
+		expect(runErrorLabel("no_target: 没有在线节点")).toBe("无在线节点");
+		expect(runErrorLabel(" overdue ")).toBe("已过期");
+		expect(runErrorLabel("boom")).toBe("boom");
+	});
+});
+
+describe("validateScheduleDraft", () => {
+	it("合法草稿返回 null", () => {
+		expect(validateScheduleDraft(draft)).toBeNull();
+	});
+	it("关键词模式必须填关键词", () => {
+		expect(validateScheduleDraft({ ...draft, notifyMode: "keyword", notifyKeyword: " " })).not.toBeNull();
+	});
+	it("名称按码点限制 100 字符", () => {
+		expect(validateScheduleDraft({ ...draft, name: "字".repeat(100) })).toBeNull();
+		expect(validateScheduleDraft({ ...draft, name: "字".repeat(101) })).not.toBeNull();
+	});
+	it("小时与分钟边界", () => {
+		expect(validateScheduleDraft({ ...draft, hour: 0, minute: 0 })).toBeNull();
+		expect(validateScheduleDraft({ ...draft, hour: 23, minute: 59 })).toBeNull();
+		expect(validateScheduleDraft({ ...draft, hour: 24 })).not.toBeNull();
+		expect(validateScheduleDraft({ ...draft, minute: 60 })).not.toBeNull();
+	});
+	it("weekly 至少一天", () => {
+		expect(validateScheduleDraft({ ...draft, cadence: "weekly", daysOfWeek: [] })).not.toBeNull();
+	});
+});
+
+describe("toScheduleInput", () => {
+	it("toScheduleInput 去空白", () => {
+		expect(toScheduleInput({ ...draft, name: "  日记  " }, "p1").name).toBe("日记");
+	});
+	it("weekly 去重排序且不修改草稿", () => {
+		const source: ScheduleDraft = { ...draft, cadence: "weekly", daysOfWeek: [3, 1, 3] };
+		const input = toScheduleInput(source, "p1");
+		expect(input.days_of_week).toEqual([1, 3]);
+		expect(input.project_key).toBe("p1");
+		expect(source.daysOfWeek).toEqual([3, 1, 3]);
+	});
+	it("daily 传空天数组，非关键词模式关键词为空", () => {
+		const input = toScheduleInput({ ...draft, notifyMode: "always", notifyKeyword: "  提醒  " }, "p1");
+		expect(input.days_of_week).toEqual([]);
+		expect(input.notify_keyword).toBe("");
+	});
+});

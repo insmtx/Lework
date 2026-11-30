@@ -299,6 +299,54 @@ export interface ClaimCode {
 	expires_at: string;
 }
 
+export type ScheduleCadence = "daily" | "weekly";
+export type ScheduleNotifyMode = "always" | "keyword";
+export type ScheduleRunStatus = "pending" | "sent" | "failed" | "skipped";
+
+/** ScheduleRun 是一次手动或定时触发的执行记录。 */
+export interface ScheduleRun {
+	status: ScheduleRunStatus;
+	at: string;
+	node_id?: string;
+	session_id?: string;
+	error?: string;
+}
+
+/** Schedule 是控制面保存的定时计划；next_run_at 为空表示不再触发。 */
+export interface Schedule {
+	id: string;
+	project_key: string;
+	name: string;
+	instruction: string;
+	timezone: string;
+	cadence: ScheduleCadence;
+	days_of_week: number[];
+	hour: number;
+	minute: number;
+	enabled: boolean;
+	notify_mode: ScheduleNotifyMode;
+	notify_keyword: string;
+	next_run_at: string | null;
+	last_run: ScheduleRun | null;
+}
+
+/** ScheduleInput 是新建计划的完整负载；enabled 缺省由控制面决定。 */
+export interface ScheduleInput {
+	project_key: string;
+	name: string;
+	instruction: string;
+	timezone: string;
+	cadence: ScheduleCadence;
+	days_of_week: number[];
+	hour: number;
+	minute: number;
+	enabled?: boolean;
+	notify_mode: ScheduleNotifyMode;
+	notify_keyword: string;
+}
+
+export type SchedulePatch = Partial<Omit<ScheduleInput, "project_key">>;
+
 /** NodeProject 是单个节点上报的 OpenCode workspace 记录。 */
 export interface NodeProject {
 	id: string;

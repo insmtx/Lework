@@ -83,6 +83,8 @@ type API struct {
 	// eventsRefresh 是 SSE 连接重算可见节点集合的周期。放进字段而不是常量，
 	// 是为了让测试能把它缩短到毫秒级，不必真的等 30 秒。
 	eventsRefresh time.Duration
+	// schedules 是手动触发定时计划的执行器；为 nil 时 RUN 端点回 503。
+	schedules ScheduleRunner
 }
 
 // New 组装浏览器 API；requestTimeout 与 heartbeatTimeout 非正时使用默认值。
@@ -101,6 +103,7 @@ func New(
 	authCfg AuthConfig,
 	claimCfg ClaimConfig,
 	requestTimeout, heartbeatTimeout time.Duration,
+	schedules ScheduleRunner,
 ) *API {
 	if requestTimeout <= 0 {
 		requestTimeout = defaultRequestTimeout
@@ -126,6 +129,7 @@ func New(
 		requestTimeout:   requestTimeout,
 		heartbeatTimeout: heartbeatTimeout,
 		eventsRefresh:    defaultEventsRefresh,
+		schedules:        schedules,
 	}
 }
 
@@ -213,6 +217,12 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/devices", a.handleListDevices)
 	mux.HandleFunc("POST /api/devices", a.handleRegisterDevice)
 	mux.HandleFunc("DELETE /api/devices/{id}", a.handleDeleteDevice)
+
+	mux.HandleFunc("GET /api/schedules", a.handleListSchedules)
+	mux.HandleFunc("POST /api/schedules", a.handleCreateSchedule)
+	mux.HandleFunc("PATCH /api/schedules/{id}", a.handleUpdateSchedule)
+	mux.HandleFunc("DELETE /api/schedules/{id}", a.handleDeleteSchedule)
+	mux.HandleFunc("POST /api/schedules/{id}/run", a.handleRunSchedule)
 }
 
 // callAgent 把一次浏览器请求交给路由器：本地连接优先，否则转发到持有连接

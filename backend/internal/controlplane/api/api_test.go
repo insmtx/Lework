@@ -251,7 +251,7 @@ func newTestEnvWithAuth(t *testing.T, timeout time.Duration, authCfg AuthConfig)
 	// claimCfg 用零值：认领码的默认值与回退逻辑属于 api 包，单测应当覆盖
 	// 生产默认值，而不是把配置层的数值搬进测试装配。
 	api := New(st, registry, hub, index, router, core, corePub, resolver, authCfg,
-		ClaimConfig{}, timeout, testHeartbeatTimeout)
+		ClaimConfig{}, timeout, testHeartbeatTimeout, nil)
 	rawMux := http.NewServeMux()
 	api.Register(rawMux)
 	mux := withDefaultPrincipal(rawMux)

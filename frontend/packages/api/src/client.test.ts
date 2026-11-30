@@ -545,6 +545,67 @@ describe("引擎", () => {
 	});
 });
 
+describe("schedules", () => {
+	it("listSchedules 请求 /api/schedules", async () => {
+		stubFetch(new Response(JSON.stringify([{ id: "sch_1" }]), { status: 200 }));
+		const api = createApiClient();
+		await expect(api.listSchedules()).resolves.toHaveLength(1);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/schedules");
+	});
+
+	it("createSchedule 提交完整输入", async () => {
+		stubFetch(new Response(JSON.stringify({ id: "sch_1" }), { status: 200 }));
+		const api = createApiClient();
+		await api.createSchedule({
+			project_key: "p1",
+			name: "日记检查",
+			instruction: "检查今天日记",
+			timezone: "Asia/Shanghai",
+			cadence: "daily",
+			days_of_week: [],
+			hour: 21,
+			minute: 0,
+			notify_mode: "always",
+			notify_keyword: "",
+		});
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/schedules");
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(init.method).toBe("POST");
+		expect(JSON.parse(String(init.body))).toMatchObject({ project_key: "p1", hour: 21 });
+	});
+
+	it("updateSchedule 编码 id 且只提交补丁字段", async () => {
+		stubFetch(new Response(JSON.stringify({ id: "sch_1", hour: 22 }), { status: 200 }));
+		const api = createApiClient();
+		const updated = await api.updateSchedule("sch/1", { hour: 22, enabled: false });
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/schedules/sch%2F1");
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(init.method).toBe("PATCH");
+		expect(JSON.parse(String(init.body))).toEqual({ hour: 22, enabled: false });
+		expect(updated.hour).toBe(22);
+	});
+
+	it("deleteSchedule 编码 id 并发 DELETE", async () => {
+		stubFetch(new Response(null, { status: 204 }));
+		const api = createApiClient();
+		await expect(api.deleteSchedule("sch/1")).resolves.toBeNull();
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/schedules/sch%2F1");
+		expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("DELETE");
+	});
+
+	it("runSchedule 编码 id 并返回 run", async () => {
+		stubFetch(
+			new Response(JSON.stringify({ status: "sent", at: "2026-11-30T13:00:00Z" }), {
+				status: 200,
+			}),
+		);
+		const api = createApiClient();
+		await expect(api.runSchedule("sch_1")).resolves.toMatchObject({ status: "sent" });
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/schedules/sch_1/run");
+		expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
+	});
+});
+
 describe("uploadFile", () => {
 	it("用 multipart 且不设置 JSON Content-Type", async () => {
 		stubFetch(new Response(JSON.stringify({ path: "a.txt", size: 3 }), { status: 200 }));

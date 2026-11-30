@@ -25,6 +25,10 @@ import type {
 	PersistentTerminal,
 	ProjectCreateResult,
 	ProjectSummary,
+	Schedule,
+	ScheduleInput,
+	SchedulePatch,
+	ScheduleRun,
 	Session,
 	UploadedFile,
 } from "./types";
@@ -140,6 +144,11 @@ export interface ApiClient {
 	listProjects(): Promise<ProjectSummary[]>;
 	createProject(node: string, name: string): Promise<ProjectCreateResult>;
 	setProjectPrimaryNode(projectKey: string, node: string): Promise<unknown>;
+	listSchedules(): Promise<Schedule[]>;
+	createSchedule(input: ScheduleInput): Promise<Schedule>;
+	updateSchedule(id: string, patch: SchedulePatch): Promise<Schedule>;
+	deleteSchedule(id: string): Promise<unknown>;
+	runSchedule(id: string): Promise<ScheduleRun>;
 	getPreferences(): Promise<Record<string, string>>;
 	setPreference(key: string, value: string): Promise<unknown>;
 	listPendingPermissions(node: string, session: string): Promise<PendingPermission[]>;
@@ -416,6 +425,23 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 				method: "PUT",
 				body: JSON.stringify({ node_id: node }),
 			}),
+
+		listSchedules: () => request<Schedule[]>("/api/schedules"),
+
+		createSchedule: (input) =>
+			request<Schedule>("/api/schedules", { method: "POST", body: JSON.stringify(input) }),
+
+		updateSchedule: (id, patch) =>
+			request<Schedule>(`/api/schedules/${encodeURIComponent(id)}`, {
+				method: "PATCH",
+				body: JSON.stringify(patch),
+			}),
+
+		deleteSchedule: (id) =>
+			request<unknown>(`/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+		runSchedule: (id) =>
+			request<ScheduleRun>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
 
 		getPreferences: async () => {
 			const body = await request<{ values?: Record<string, string> }>("/api/preferences");

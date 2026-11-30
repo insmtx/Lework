@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -75,15 +76,9 @@ type preferencesResponse struct {
 	Values map[string]string `json:"values"`
 }
 
-// projectKeyOf 把 OpenCode 的 project id 转成控制面的聚合键。
-//
-// OpenCode 给所有无提交的 git 仓库都报 id "global"，直接聚合会把它们
-// 混成一个项目；此时拼上 canonical 才能区分。
+// projectKeyOf 见 projectkey.Key；保留本函数以免改调用点。
 func projectKeyOf(id, canonical string) string {
-	if id == "global" {
-		return id + ":" + canonical
-	}
-	return id
+	return projectkey.Key(id, canonical)
 }
 
 // handleCreateProject creates an empty project directory on one node.
