@@ -593,8 +593,20 @@ func TestBackendMessagesOrderAndPagination(t *testing.T) {
 	if len(older.Messages) != 1 || older.Messages[0].ID != "i1" {
 		t.Fatalf("older page = %+v, want i1", older.Messages)
 	}
-	if older.Next != "" || older.Previous != "1" {
-		t.Fatalf("older next/previous = %q/%q, want empty/1", older.Next, older.Previous)
+	if older.Next != "" || older.Previous != "3" {
+		t.Fatalf("older next/previous = %q/%q, want empty/3", older.Next, older.Previous)
+	}
+
+	// Following Previous must return to the newer page, not repeat this one.
+	back, err := backend.Messages(ctx, "th_1", 2, older.Previous)
+	if err != nil {
+		t.Fatalf("messages previous page: %v", err)
+	}
+	if len(back.Messages) != 2 || back.Messages[0].ID != "i2" || back.Messages[1].ID != "i3" {
+		t.Fatalf("previous page = %+v, want i2,i3", back.Messages)
+	}
+	if back.Next != "1" || back.Previous != "" {
+		t.Fatalf("previous next/previous = %q/%q, want 1/empty", back.Next, back.Previous)
 	}
 }
 
@@ -798,7 +810,9 @@ func TestBackendReplyPermissionSendsDecision(t *testing.T) {
 		t.Fatalf("subscribe: %v", err)
 	}
 
-	if err := backend.ReplyPermission(ctx, "th_1", "7", "once", ""); err != nil {
+	// Pass a wrong session on purpose: the replied event must be routed by the
+	// stored request's thread so the overview clears the right card.
+	if err := backend.ReplyPermission(ctx, "wrong_sid", "7", "once", ""); err != nil {
 		t.Fatalf("reply permission: %v", err)
 	}
 
@@ -823,6 +837,9 @@ func TestBackendReplyPermissionSendsDecision(t *testing.T) {
 	ev := nextEvent(t, events)
 	if ev.Type != "permission.replied" {
 		t.Fatalf("event type = %q, want permission.replied", ev.Type)
+	}
+	if ev.SessionID != "th_1" {
+		t.Fatalf("replied session = %q, want stored thread th_1", ev.SessionID)
 	}
 	if perms := waitPermissions(t, backend, 0); len(perms) != 0 {
 		t.Fatalf("permissions after reply = %d, want 0", len(perms))
@@ -947,6 +964,119 @@ func TestBackendReconnectReplaysPendingApprovalAndThread(t *testing.T) {
 			if ev.SessionID == "th_2" {
 				replayedSession = true
 			}
+		}
+	}
+}
+
+func TestBackendTurnCompletedClearsActiveTurn(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "turn/start" {
+			return TurnStartResponse{Turn: Turn{ID: "turn_1", Status: "inProgress"}}, nil
+		}
+		return struct{}{}, nil
+	})
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	if _, err := backend.Prompt(ctx, "th_1", "hello"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	fs.sendNotification("turn/completed", TurnEvent{
+		ThreadID: "th_1",
+		Turn:     Turn{ID: "turn_1", Status: "completed"},
+	})
+
+	// Receiving the mapped event means handleNotification already cleared the
+	// turn, because the cache is updated before the event is published.
+	if ev := nextEvent(t, events); ev.Type != "session.execution.succeeded" {
+		t.Fatalf("event type = %q, want session.execution.succeeded", ev.Type)
+	}
+
+	result, err := backend.Interrupt(ctx, "th_1", false)
+	if err != nil {
+		t.Fatalf("interrupt: %v", err)
+	}
+	if result.Interrupted {
+		t.Fatal("Interrupted = true, want false after the turn completed")
+	}
+	if calls := fs.callsFor("turn/interrupt"); len(calls) != 0 {
+		t.Fatalf("turn/interrupt calls = %d, want 0", len(calls))
+	}
+}
+
+func TestBackendTurnStartedTracksActiveTurn(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	// A turn started by the TUI or another client must still be interruptible.
+	fs.sendNotification("turn/started", TurnEvent{
+		ThreadID: "th_1",
+		Turn:     Turn{ID: "turn_9", Status: "inProgress"},
+	})
+	if ev := nextEvent(t, events); ev.Type != "session.execution.started" {
+		t.Fatalf("event type = %q, want session.execution.started", ev.Type)
+	}
+
+	result, err := backend.Interrupt(ctx, "th_1", false)
+	if err != nil {
+		t.Fatalf("interrupt: %v", err)
+	}
+	if !result.Interrupted {
+		t.Fatal("Interrupted = false, want true for the externally started turn")
+	}
+	calls := fs.callsFor("turn/interrupt")
+	if len(calls) != 1 {
+		t.Fatalf("turn/interrupt calls = %d, want 1", len(calls))
+	}
+	var params struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+	}
+	if err := json.Unmarshal(calls[0], &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	if params.ThreadID != "th_1" || params.TurnID != "turn_9" {
+		t.Fatalf("params = %+v, want th_1/turn_9", params)
+	}
+}
+
+func TestBackendTwoSubscribersSeeEachEventOnce(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+	first, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe first: %v", err)
+	}
+	second, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe second: %v", err)
+	}
+
+	fs.sendNotification("turn/started", TurnEvent{
+		ThreadID: "th_1",
+		Turn:     Turn{ID: "turn_1", Status: "inProgress"},
+	})
+
+	subscribers := []struct {
+		name   string
+		events <-chan opencode.Event
+	}{{"first", first}, {"second", second}}
+	for _, sub := range subscribers {
+		if ev := nextEvent(t, sub.events); ev.Type != "session.execution.started" {
+			t.Fatalf("%s event type = %q, want session.execution.started", sub.name, ev.Type)
+		}
+		select {
+		case dup := <-sub.events:
+			t.Fatalf("%s received a duplicate event %+v", sub.name, dup)
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }

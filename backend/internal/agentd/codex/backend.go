@@ -116,6 +116,11 @@ func (s *eventSub) close() {
 type Backend struct {
 	client *Client
 
+	// pumpMu serializes starting the single notification pump; mu guards the
+	// maps and the subscriber registry.
+	pumpMu  sync.Mutex
+	pumping bool
+
 	mu           sync.Mutex
 	activeTurns  map[string]string
 	pending      map[string]ServerRequest
@@ -277,7 +282,11 @@ func (b *Backend) Messages(ctx context.Context, sessionID string, limit int, cur
 	}
 	previous := ""
 	if end < len(all) {
-		previous = strconv.Itoa(end)
+		newer := end + limit
+		if newer > len(all) {
+			newer = len(all)
+		}
+		previous = strconv.Itoa(newer)
 	}
 	return opencode.MessagePage{Messages: page, Next: next, Previous: previous}, nil
 }
@@ -314,7 +323,11 @@ func (b *Backend) Interrupt(ctx context.Context, sessionID string, _ bool) (open
 	}
 
 	b.mu.Lock()
-	delete(b.activeTurns, sessionID)
+	if b.activeTurns[sessionID] == turnID {
+		// Only clear the turn we interrupted; a newer Prompt may have replaced
+		// it while the interrupt RPC was in flight.
+		delete(b.activeTurns, sessionID)
+	}
 	b.mu.Unlock()
 	return opencode.InterruptResult{Interrupted: true}, nil
 }
@@ -338,13 +351,16 @@ func (b *Backend) handleServerRequest(req ServerRequest) {
 
 // ReplyPermission answers a pending approval. A missing id is treated as a
 // no-op so a duplicate click after an event gap stays idempotent.
-func (b *Backend) ReplyPermission(_ context.Context, sessionID, permissionID, decision, _ string) error {
+func (b *Backend) ReplyPermission(_ context.Context, _, permissionID, decision, _ string) error {
 	b.mu.Lock()
 	req, ok := b.pending[permissionID]
 	b.mu.Unlock()
 	if !ok {
 		return nil
 	}
+	// Route the replied event by the stored request's session, not the caller's
+	// argument: the control plane clears the card using this session.
+	perm, _ := toPermission(req)
 
 	// Never hold b.mu while writing to the client: Reply may block on the
 	// socket, and a blocked lock would freeze every other approval.
@@ -356,7 +372,7 @@ func (b *Backend) ReplyPermission(_ context.Context, sessionID, permissionID, de
 	delete(b.pending, permissionID)
 	b.mu.Unlock()
 
-	if ev, ok := newEvent("permission.replied", sessionID, permissionIDData{ID: permissionID}); ok {
+	if ev, ok := newEvent("permission.replied", perm.SessionID, permissionIDData{ID: permissionID}); ok {
 		b.publish(ev)
 	}
 	return nil
@@ -384,9 +400,8 @@ func (b *Backend) ListPermissions(_ context.Context) ([]opencode.PermissionReque
 	return permissions, nil
 }
 
-// SubscribeEvents registers a subscriber and pumps app-server notifications
-// into the control-plane event vocabulary. The returned channel is closed when
-// ctx is canceled.
+// SubscribeEvents registers a subscriber for the shared notification stream.
+// The returned channel is closed when ctx is canceled.
 func (b *Backend) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, error) {
 	sub := &eventSub{ch: make(chan opencode.Event, eventBuffer)}
 
@@ -396,29 +411,55 @@ func (b *Backend) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, e
 	b.subs[gen] = sub
 	b.mu.Unlock()
 
-	notes, err := b.client.Subscribe(ctx)
-	if err != nil {
+	if err := b.ensurePump(); err != nil {
 		b.removeSub(gen, sub)
 		return nil, err
 	}
 
-	go b.pump(ctx, gen, sub, notes)
+	go b.awaitCancel(ctx, gen, sub)
 	return sub.ch, nil
 }
 
-func (b *Backend) pump(ctx context.Context, gen uint64, sub *eventSub, notes <-chan Notification) {
-	defer b.removeSub(gen, sub)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case note, ok := <-notes:
-			if !ok {
-				return
-			}
-			b.handleNotification(note)
-		}
+// ensurePump starts the one always-on notification pump lazily. A failed
+// subscribe leaves pumping false so a later call can retry.
+func (b *Backend) ensurePump() error {
+	b.pumpMu.Lock()
+	defer b.pumpMu.Unlock()
+
+	b.mu.Lock()
+	running := b.pumping
+	b.mu.Unlock()
+	if running {
+		return nil
 	}
+
+	// The pump outlives any single subscriber, so it is not tied to a caller's
+	// context: subscribers unregister individually instead.
+	notes, err := b.client.Subscribe(context.Background())
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.pumping = true
+	b.mu.Unlock()
+	go b.pump(notes)
+	return nil
+}
+
+func (b *Backend) pump(notes <-chan Notification) {
+	for note := range notes {
+		b.handleNotification(note)
+	}
+}
+
+// awaitCancel unregisters one subscriber when its ctx ends or the client shuts
+// down. Other subscribers and the shared pump keep running.
+func (b *Backend) awaitCancel(ctx context.Context, gen uint64, sub *eventSub) {
+	select {
+	case <-ctx.Done():
+	case <-b.client.done:
+	}
+	b.removeSub(gen, sub)
 }
 
 // handleNotification turns one app-server notification into cached state or a
@@ -451,6 +492,27 @@ func (b *Backend) handleNotification(note Notification) {
 		b.diffs[p.ThreadID] = p.Diff
 		b.mu.Unlock()
 		return
+
+	case "turn/started":
+		// Track turns started anywhere (control plane, TUI, another client) so
+		// Interrupt always targets the current turn.
+		var p TurnEvent
+		if err := json.Unmarshal(note.Params, &p); err == nil && p.Turn.ID != "" {
+			b.mu.Lock()
+			b.activeTurns[p.ThreadID] = p.Turn.ID
+			b.mu.Unlock()
+		}
+
+	case "turn/completed":
+		// Clear only the turn that completed; a newer turn may already be live.
+		var p TurnEvent
+		if err := json.Unmarshal(note.Params, &p); err == nil && p.Turn.ID != "" {
+			b.mu.Lock()
+			if b.activeTurns[p.ThreadID] == p.Turn.ID {
+				delete(b.activeTurns, p.ThreadID)
+			}
+			b.mu.Unlock()
+		}
 	}
 
 	ev, ok := toEvent(note)
