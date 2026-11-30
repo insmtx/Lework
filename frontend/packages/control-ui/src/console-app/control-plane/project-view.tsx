@@ -75,8 +75,11 @@ export function ProjectView({
 	const [rowBusy, setRowBusy] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const sendKey = useRef(newIdempotencyKey());
+	// 切换项目时旧请求可能先返回，用序号丢弃过期结果，避免串到新项目的 canonical。
+	const loadSeq = useRef(0);
 
 	const load = useCallback(async () => {
+		const seq = ++loadSeq.current;
 		setLoading(true);
 		// 总览失败只影响状态徽标，不能把整个页面变空。
 		const [projectResult, nodeResult, overviewResult] = await Promise.allSettled([
@@ -84,6 +87,7 @@ export function ProjectView({
 			client.listNodes(),
 			client.getOverview(),
 		]);
+		if (seq !== loadSeq.current) return;
 		const errors: string[] = [];
 		if (projectResult.status === "fulfilled") {
 			setProjectsError(null);
@@ -117,26 +121,18 @@ export function ProjectView({
 	const engineForSend = engines.length > 1 ? engine : undefined;
 	const onlineNodeIDs =
 		project?.nodes.filter((node) => node.online).map((node) => node.node_id) ?? [];
-	const sessionsNodeKey = onlineNodeIDs.join(",");
 	const {
 		sessions,
 		loading: sessionsLoading,
+		error: sessionsError,
 		refresh,
 	} = useWorkspaceSessions(client, onlineNodeIDs);
 
-	// useWorkspaceSessions 换节点集合时会先闪一帧旧的 loading，用一次完整的
-	// loading→idle 切换记录真正取完的节点集合，避免先把空列表渲染出去。
-	const [fetchedNodeKey, setFetchedNodeKey] = useState<string | null>(null);
-	const sessionsWereLoading = useRef(false);
-	useEffect(() => {
-		if (sessionsLoading) {
-			sessionsWereLoading.current = true;
-			return;
-		}
-		if (!sessionsWereLoading.current) return;
-		sessionsWereLoading.current = false;
-		setFetchedNodeKey(sessionsNodeKey);
-	}, [sessionsLoading, sessionsNodeKey]);
+	const primaryValue = project
+		? project.nodes.some((node) => node.node_id === project.primary_node_id)
+			? (project.primary_node_id ?? "")
+			: (resolved?.node.node_id ?? "")
+		: "";
 
 	const projectSessions = project
 		? sortSessionsByActivity(selectProjectSessions(sessions, project.key, project.canonical))
@@ -248,15 +244,6 @@ export function ProjectView({
 		);
 	}
 
-	// 首次会话还在路上时先等它，避免页面先空一下再跳出列表。
-	if (fetchedNodeKey !== sessionsNodeKey) {
-		return (
-			<div className="flex h-full items-center justify-center gap-2 bg-[var(--lework-app-bg)] text-sm text-[var(--lework-text-muted)]">
-				<Loader2 className="size-4 animate-spin" /> 正在打开工作区…
-			</div>
-		);
-	}
-
 	return (
 		<div className="mx-auto w-full max-w-2xl space-y-4 p-6">
 			<header className="space-y-2">
@@ -278,7 +265,7 @@ export function ProjectView({
 						<select
 							aria-label="主节点"
 							className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-							value={project.primary_node_id ?? resolved?.node.node_id ?? ""}
+							value={primaryValue}
 							onChange={(event) => void changePrimaryNode(event.target.value)}
 						>
 							{project.nodes.map((node) => (
@@ -291,8 +278,20 @@ export function ProjectView({
 					<Button variant="outline" size="sm" onClick={onOpenFiles}>
 						文件
 					</Button>
-					<Button variant="ghost" size="icon-sm" onClick={refresh} aria-label="刷新会话">
-						<RefreshCw className="size-3.5" />
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						onClick={() => {
+							void load();
+							refresh();
+						}}
+						aria-label="刷新会话"
+					>
+						{loading ? (
+							<Loader2 className="size-3.5 animate-spin" />
+						) : (
+							<RefreshCw className="size-3.5" />
+						)}
 					</Button>
 					{engines.length > 1 ? (
 						<div className="ml-auto flex items-center gap-1">
@@ -333,13 +332,23 @@ export function ProjectView({
 				onSend={send}
 				nodeConnected={resolved?.online ?? false}
 				disabledReason={resolved?.online ? undefined : "节点离线，无法继续"}
+				placeholder="描述你想让它完成的任务…"
 				sendLabel="发送任务"
 				textareaLabel="任务内容"
 			/>
 
 			<section className="space-y-2">
 				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">会话</h2>
-				{projectSessions.length === 0 ? (
+				{sessionsError ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+					>
+						{sessionsError}
+					</p>
+				) : projectSessions.length === 0 && sessionsLoading ? (
+					<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
+				) : projectSessions.length === 0 ? (
 					<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
 				) : (
 					<div className="overflow-hidden rounded-xl border bg-white">

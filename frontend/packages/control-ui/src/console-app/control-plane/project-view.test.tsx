@@ -66,8 +66,8 @@ describe("ProjectView", () => {
 			/>,
 		);
 		expect(await screen.findByRole("heading", { name: "演示" })).toBeTruthy();
-		expect(screen.getByText("修复登录")).toBeTruthy();
-		expect(screen.queryByText("Nodes")).toBeNull();
+		expect(await screen.findByText("修复登录")).toBeTruthy();
+		expect(screen.queryByLabelText("选择电脑")).toBeNull();
 	});
 
 	it("点击会话带上所在节点", async () => {
@@ -126,6 +126,24 @@ describe("ProjectView", () => {
 		await screen.findByRole("heading", { name: "演示" });
 		fireEvent.change(screen.getByLabelText("主节点"), { target: { value: "n2" } });
 		await waitFor(() => expect(mockClient.setProjectPrimaryNode).toHaveBeenCalledWith("p1", "n2"));
+	});
+
+	it("重命名会话转发节点参数", async () => {
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByRole("heading", { name: "演示" });
+		fireEvent.click(await screen.findByLabelText("重命名会话"));
+		fireEvent.change(screen.getByLabelText("会话标题"), { target: { value: "新标题" } });
+		fireEvent.click(screen.getByText("保存"));
+		await waitFor(() =>
+			expect(mockClient.renameSession).toHaveBeenCalledWith("n1", "s1", "新标题"),
+		);
 	});
 
 	it("没有在线节点时发送禁用", async () => {
