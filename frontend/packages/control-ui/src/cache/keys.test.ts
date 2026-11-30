@@ -27,6 +27,7 @@ describe("cacheKeys", () => {
 		const keys = cacheKeys("abc");
 		expect(keys.nodes()).toBe("abc:nodes");
 		expect(keys.sessions("n1", undefined)).toBe("abc:sessions:n1:");
+		expect(keys.childSessions("n1", "s1", undefined)).toBe("abc:child-sessions:n1:s1:");
 		expect(keys.messages("n1", "s1")).toBe("abc:messages:n1:s1");
 	});
 });

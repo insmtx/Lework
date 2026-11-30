@@ -7,7 +7,7 @@ export interface CacheKeys {
 	nodeProjects(id: string): string;
 	overview(): string;
 	sessions(node: string, directory?: string): string;
-	childSessions(node: string, directory?: string): string;
+	childSessions(node: string, session: string, directory?: string): string;
 	messages(node: string, session: string): string;
 	pending(node: string, session: string): string;
 	nodeForms(node: string): string;
@@ -40,7 +40,8 @@ export function cacheKeys(namespace: string): CacheKeys {
 		nodeProjects: (id) => `${prefix}node-projects:${id}`,
 		overview: () => `${prefix}overview`,
 		sessions: (node, directory) => `${prefix}sessions:${node}:${directory ?? ""}`,
-		childSessions: (node, directory) => `${prefix}child-sessions:${node}:${directory ?? ""}`,
+		childSessions: (node, session, directory) =>
+			`${prefix}child-sessions:${node}:${session}:${directory ?? ""}`,
 		messages: (node, session) => `${prefix}messages:${node}:${session}`,
 		pending: (node, session) => `${prefix}pending:${node}:${session}`,
 		nodeForms: (node) => `${prefix}node-forms:${node}`,
