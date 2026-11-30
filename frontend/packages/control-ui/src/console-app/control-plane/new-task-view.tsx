@@ -69,6 +69,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	// 单次总览请求失败时对应指标未知，显示 — 而不是假 0。
+	const [statsFailed, setStatsFailed] = useState({
+		nodes: false,
+		projects: false,
+		overview: false,
+	});
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
 	// projectKey 为空串表示「我的目录」；"__new__" 表示新建项目弹窗。
 	const [projectKey, setProjectKey] = useState("");
@@ -96,6 +102,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			.then(([nodeResult, projectResult, overviewResult, prefResult]) => {
 				if (cancelled) return;
 				const errors: string[] = [];
+				const failed = { nodes: false, projects: false, overview: false };
 				if (nodeResult.status === "fulfilled") {
 					const nodeList = nodeResult.value;
 					setNodes(nodeList);
@@ -103,16 +110,19 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					const connected = nodeList.find((node) => node.connected);
 					setSelectedNodeID((creatable ?? connected ?? nodeList[0])?.id ?? null);
 				} else {
+					failed.nodes = true;
 					errors.push(loadErrorMessage(nodeResult.reason, "无法加载电脑"));
 				}
 				if (projectResult.status === "fulfilled") {
 					setProjects(projectResult.value);
 				} else {
+					failed.projects = true;
 					errors.push(loadErrorMessage(projectResult.reason, "无法加载项目"));
 				}
 				if (overviewResult.status === "fulfilled") {
 					setOverview(overviewResult.value);
 				} else {
+					failed.overview = true;
 					errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
 				}
 				if (prefResult.status === "fulfilled") {
@@ -120,6 +130,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				} else {
 					errors.push(loadErrorMessage(prefResult.reason, "无法加载默认项目"));
 				}
+				setStatsFailed(failed);
 				setLoadError(errors.length > 0 ? errors.join("；") : null);
 			})
 			.finally(() => {
@@ -161,7 +172,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			: undefined;
 	const projectSelectValue = pendingProject ? "__pending__" : projectKey;
 	const stats = useMemo(() => homeStats(nodes, projects, overview), [nodes, projects, overview]);
-	const statValue = (value: string | number) => (loading ? "—" : value);
+	const statsUnavailable = statsFailed.nodes || statsFailed.projects || statsFailed.overview;
+	const statValue = (value: string | number, unknown: boolean) =>
+		loading || unknown ? "—" : value;
 
 	// 新建项目登记到列表后切回真实项目，避免下拉里出现两个同名选项。
 	useEffect(() => {
@@ -288,7 +301,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					<span>
 						{loading
 							? "正在读取节点与项目…"
-							: `${stats.online}/${stats.totalNodes} 台电脑在线 · ${stats.pending} 条待处理`}
+							: statsUnavailable
+								? "部分数据暂不可用"
+								: `${stats.online}/${stats.totalNodes} 台电脑在线 · ${stats.pending} 条待处理`}
 					</span>
 				}
 			/>
@@ -297,23 +312,29 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					<div className="lework-stat">
 						<span className="lework-stat-label">在线电脑</span>
 						<span className="lework-stat-value">
-							{loading ? "—" : `${stats.online}/${stats.totalNodes}`}
+							{statValue(`${stats.online}/${stats.totalNodes}`, statsFailed.nodes)}
 						</span>
 						<span className="lework-stat-hint">节点主动出站，无需开放端口</span>
 					</div>
 					<div className="lework-stat">
 						<span className="lework-stat-label">项目</span>
-						<span className="lework-stat-value">{statValue(stats.projects)}</span>
+						<span className="lework-stat-value">
+							{statValue(stats.projects, statsFailed.projects)}
+						</span>
 						<span className="lework-stat-hint">OpenCode workspace</span>
 					</div>
 					<div className="lework-stat">
 						<span className="lework-stat-label">待处理</span>
-						<span className="lework-stat-value">{statValue(stats.pending)}</span>
+						<span className="lework-stat-value">
+							{statValue(stats.pending, statsFailed.overview)}
+						</span>
 						<span className="lework-stat-hint">来自进行中的会话</span>
 					</div>
 					<div className="lework-stat">
 						<span className="lework-stat-label">运行中</span>
-						<span className="lework-stat-value">{statValue(stats.running)}</span>
+						<span className="lework-stat-value">
+							{statValue(stats.running, statsFailed.overview)}
+						</span>
 						<span className="lework-stat-hint">正在执行的会话</span>
 					</div>
 				</section>

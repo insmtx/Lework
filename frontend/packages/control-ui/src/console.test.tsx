@@ -77,6 +77,14 @@ describe("ControlConsole", () => {
 		expect(screen.queryByText("Nodes")).toBeNull();
 	});
 
+	it("节点加载时显示中文占位", async () => {
+		mockClient.listNodes.mockReturnValue(new Promise(() => undefined));
+
+		render(<ControlConsole onNewTask={vi.fn()} />);
+
+		expect(await screen.findByText("正在加载控制台…")).toBeTruthy();
+	});
+
 	it("选中会话会加载对应节点的消息", async () => {
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));

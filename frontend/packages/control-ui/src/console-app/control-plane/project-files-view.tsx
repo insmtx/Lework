@@ -277,6 +277,7 @@ export function ProjectFilesView({
 		<div className="lework-page">
 			<PageHeader
 				onBack={onBack}
+				backLabel="返回工作区"
 				title={displayName}
 				description={canonical ?? ""}
 				meta={

@@ -12,6 +12,8 @@ export interface PageHeaderProps {
 	meta?: ReactNode;
 	actions?: ReactNode;
 	onBack?: () => void;
+	/** 返回按钮的可访问名称；由页面说明返回到哪里。 */
+	backLabel?: string;
 	className?: string;
 }
 
@@ -27,6 +29,7 @@ export function PageHeader({
 	meta,
 	actions,
 	onBack,
+	backLabel = "返回",
 	className,
 }: PageHeaderProps) {
 	return (
@@ -38,7 +41,7 @@ export function PageHeader({
 						size="icon-sm"
 						className="-ml-1 shrink-0"
 						onClick={onBack}
-						aria-label="返回"
+						aria-label={backLabel}
 					>
 						<ChevronLeft className="size-4" />
 					</Button>

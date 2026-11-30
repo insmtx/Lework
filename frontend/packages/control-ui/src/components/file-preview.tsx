@@ -22,13 +22,13 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 						href={`data:application/octet-stream;base64,${file.content}`}
 						download={file.path.split("/").pop() || "download"}
 					>
-						<Download className="size-3" /> Download
+						<Download className="size-3" /> 下载
 					</a>
 				) : null}
 			</div>
 			{file.truncated ? (
 				<div className="border-b bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-					Showing the first 512 KiB of this file.
+					仅显示文件前 512 KiB。
 				</div>
 			) : null}
 			{file.encoding === "utf-8" ? (
@@ -38,7 +38,7 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 			) : (
 				<div className="m-auto p-6 text-center text-sm text-muted-foreground">
 					<FileText className="mx-auto mb-2 size-8 opacity-50" />
-					Binary file ({formatBytes(file.size)})
+					二进制文件（{formatBytes(file.size)}）
 				</div>
 			)}
 		</div>

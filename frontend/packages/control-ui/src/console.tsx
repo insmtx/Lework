@@ -638,7 +638,7 @@ export function ControlConsole({
 			<main className="flex min-w-0 flex-1 flex-col">
 				{nodesLoading ? (
 					<div className="flex h-14 items-center border-b px-4 text-sm text-muted-foreground">
-						Loading control plane…
+						正在加载控制台…
 					</div>
 				) : null}
 				{topError ? (

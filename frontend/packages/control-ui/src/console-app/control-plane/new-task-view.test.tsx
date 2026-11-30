@@ -148,6 +148,20 @@ describe("NewTaskView", () => {
 		);
 	});
 
+	it("请求失败时指标显示 —，不显示假 0", async () => {
+		mockClient.listProjects.mockRejectedValue(new Error("projects down"));
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+
+		await screen.findByText("projects down");
+
+		const projectsStat = Array.from(screen.getAllByText("项目")).find((element) =>
+			element.classList.contains("lework-stat-label"),
+		)?.parentElement;
+		expect(projectsStat?.textContent).toContain("—");
+		expect(projectsStat?.textContent).not.toContain("0");
+		expect(screen.getByText("1/1")).toBeTruthy();
+	});
+
 	it("我的目录升级到最深项目", async () => {
 		mockClient.listNodes.mockResolvedValue([
 			{

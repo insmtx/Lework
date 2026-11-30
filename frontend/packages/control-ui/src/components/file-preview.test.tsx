@@ -27,8 +27,8 @@ describe("FilePreview", () => {
 				file={{ path: "a.bin", encoding: "base64", content: "AAEC", size: 3, truncated: false }}
 			/>,
 		);
-		expect(screen.getByText("Binary file (3 B)")).toBeTruthy();
-		expect(screen.getByText("Download")).toBeTruthy();
+		expect(screen.getByText("二进制文件（3 B）")).toBeTruthy();
+		expect(screen.getByText("下载")).toBeTruthy();
 	});
 
 	it("warns instead of downloading truncated content", () => {
@@ -43,7 +43,7 @@ describe("FilePreview", () => {
 				}}
 			/>,
 		);
-		expect(screen.queryByText("Download")).toBeNull();
-		expect(screen.getByText("Showing the first 512 KiB of this file.")).toBeTruthy();
+		expect(screen.queryByText("下载")).toBeNull();
+		expect(screen.getByText("仅显示文件前 512 KiB。")).toBeTruthy();
 	});
 });
