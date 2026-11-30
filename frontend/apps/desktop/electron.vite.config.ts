@@ -6,8 +6,10 @@ import { resolveAppVersion } from "../../scripts/app-version.mjs";
 
 const deploymentMode = process.env.VITE_LEWORK_DEPLOYMENT_MODE ?? "public";
 const legacyAPIBaseURL = process.env.VITE_LEWORK_API_BASE_URL ?? "http://localhost:8080/v1";
-const controlPlaneBaseURL =
-	process.env.LEWORK_CONTROL_PLANE_URL ?? "http://127.0.0.1:8787";
+// 只有构建时显式提供才写死控制面地址：写死默认值会在运行时遮蔽用户在设置页填的地址。
+const controlPlaneBaseURL = process.env.LEWORK_CONTROL_PLANE_URL;
+// 开发态代理仍需要一个目标；默认值只用于 dev server，不进入打包产物。
+const devControlPlaneTarget = controlPlaneBaseURL ?? "http://127.0.0.1:8787";
 // /v1 的请求路径已经带前缀，代理目标只保留 origin，避免拼成 /v1/v1。
 const legacyAPIOrigin = /^https?:\/\//.test(legacyAPIBaseURL)
 	? legacyAPIBaseURL.replace(/\/v1\/?$/, "")
@@ -37,7 +39,11 @@ export default defineConfig({
 		define: {
 			"process.env.LEWORK_DEPLOYMENT_MODE": JSON.stringify(deploymentMode),
 			"process.env.LEWORK_API_UPSTREAM": JSON.stringify(legacyAPIBaseURL),
-			"process.env.LEWORK_CONTROL_PLANE_URL": JSON.stringify(controlPlaneBaseURL),
+			...(controlPlaneBaseURL
+				? {
+						"process.env.LEWORK_CONTROL_PLANE_URL": JSON.stringify(controlPlaneBaseURL),
+					}
+				: {}),
 		},
 	},
 	preload: {
@@ -50,7 +56,7 @@ export default defineConfig({
 			strictPort: true,
 			proxy: {
 				"/api": {
-					target: controlPlaneBaseURL,
+					target: devControlPlaneTarget,
 					changeOrigin: true,
 					ws: true,
 					configure: configureProxy,

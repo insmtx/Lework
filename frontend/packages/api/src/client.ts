@@ -174,7 +174,11 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 				// Keep the status-derived message when the body is not JSON.
 			}
 			const error = new ApiError(response.status, code, message);
-			if (response.status === 401) ctx.onUnauthorized?.(error);
+			// 鉴权探测与登录接口的 401 是「未登录」，不是「会话中途过期」：gate 自己
+			// 处理 me() 401，登录表单处理凭据错误。若也触发钩子，调用方会重挂并再次
+			// 探测 me()，401 -> 重挂 -> 401 无限循环。
+			const isAuthProbe = path === "/api/me" || path.startsWith("/api/auth/");
+			if (response.status === 401 && !isAuthProbe) ctx.onUnauthorized?.(error);
 			throw error;
 		}
 		if (response.status === 204) return null as T;

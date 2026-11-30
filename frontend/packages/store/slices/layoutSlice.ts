@@ -192,19 +192,6 @@ export type WorkbenchComposerPrefill = {
 	tokens: ComposerToken[];
 };
 
-export type NavGroup = {
-	id: string;
-	label: string;
-	items: NavItem[];
-};
-
-export type NavItem = {
-	id: string;
-	label: string;
-	icon: string;
-	badge?: number;
-};
-
 export type ViewMode =
 	| "chat"
 	| "workbench"
@@ -240,8 +227,6 @@ export type LayoutState = {
 	projectsMutationEpoch: number;
 	inputFocused: boolean;
 	activeRightTab: "shortcuts" | "inbox" | "artifacts";
-	navGroups: NavGroup[];
-	collapsedNavGroups: Set<string>;
 	activeTaskDetailProjectId: string | null;
 	activeTaskDetailTaskId: string | null;
 	activeTaskDetailSessionId: string | null;
@@ -555,35 +540,6 @@ const _initialState: LayoutState = {
 	projectsMutationEpoch: 0,
 	inputFocused: false,
 	activeRightTab: "shortcuts",
-	navGroups: [
-		{
-			id: "core",
-			label: "",
-			items: [
-				{ id: "chat", label: "新建任务", icon: "IconTask" },
-				{ id: "workbench", label: "工作台", icon: "IconWorkbench" },
-				// 中文注释：AI 队友入口已迁移至组织管理侧栏，主侧栏不再展示。
-				{ id: "projects-hub", label: "项目", icon: "IconProjectsHub" },
-				{ id: "skills", label: "插件", icon: "IconSkill" },
-				{ id: "automation", label: "自动化", icon: "IconAutomation" },
-			],
-		},
-		{
-			id: "opencode",
-			label: "OpenCode",
-			items: [
-				{ id: "workspaces", label: "工作区", icon: "IconWorkspace" },
-				{ id: "nodes", label: "节点", icon: "IconNode" },
-				{ id: "pending", label: "审批", icon: "IconPending" },
-			],
-		},
-		{
-			id: "projects",
-			label: "项目",
-			items: [],
-		},
-	],
-	collapsedNavGroups: new Set(),
 	activeTaskDetailProjectId: null,
 	activeTaskDetailTaskId: null,
 	activeTaskDetailSessionId: null,
@@ -1360,18 +1316,6 @@ export class LayoutActionImpl {
 
 	setActiveRightTab = (tab: "shortcuts" | "inbox" | "artifacts") => {
 		this.#set({ activeRightTab: tab });
-	};
-
-	toggleNavGroup = (groupId: string) => {
-		this.#set((state) => {
-			const collapsed = new Set(state.collapsedNavGroups);
-			if (collapsed.has(groupId)) {
-				collapsed.delete(groupId);
-			} else {
-				collapsed.add(groupId);
-			}
-			return { collapsedNavGroups: collapsed };
-		});
 	};
 
 	resetAuthScopedData = () => {

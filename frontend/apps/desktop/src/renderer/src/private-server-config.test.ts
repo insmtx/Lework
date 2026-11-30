@@ -67,31 +67,22 @@ describe("private server config", () => {
 		expect(window.localStorage.getItem(LEGACY_PRIVATE_SERVER_CONFIG_STORAGE_KEY)).toBeNull();
 	});
 
-	it("accepts only a Lework GlobalConfig response", async () => {
-		const fetchMock = vi.fn().mockResolvedValue(
-			new Response(JSON.stringify({ data: { edition: "enterprise" } }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			}),
-		);
+	it("probes /api/me and treats 200/401/403 as reachable", async () => {
+		const reachable = ["200", "401", "403"];
+		for (const status of reachable) {
+			const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: Number(status) }));
+			vi.stubGlobal("fetch", fetchMock);
+
+			await expect(testServerConnection("https://lework.example.com")).resolves.toBe(
+				"https://lework.example.com/v1",
+			);
+			expect(fetchMock.mock.calls[0]?.[0]).toBe("https://lework.example.com/api/me");
+		}
+
+		const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 500 }));
 		vi.stubGlobal("fetch", fetchMock);
-
-		await expect(testServerConnection("https://lework.example.com")).resolves.toBe(
-			"https://lework.example.com/v1",
-		);
-		expect(fetchMock).toHaveBeenCalledWith(
-			"https://lework.example.com/v1/GlobalConfig",
-			expect.objectContaining({ method: "GET" }),
-		);
-
-		fetchMock.mockResolvedValueOnce(
-			new Response(JSON.stringify({ data: { name: "other-service" } }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			}),
-		);
-		await expect(testServerConnection("https://other.example.com")).rejects.toThrow(
-			"响应格式不正确",
+		await expect(testServerConnection("https://broken.example.com")).rejects.toThrow(
+			"服务返回异常状态（HTTP 500）",
 		);
 	});
 });

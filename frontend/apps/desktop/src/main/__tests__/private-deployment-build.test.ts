@@ -12,6 +12,14 @@ describe("private deployment build marker", () => {
 		expect(viteConfig).toContain('process.env.VITE_LEWORK_DEPLOYMENT_MODE ?? "public"');
 	});
 
+	it("does not bake a default control-plane address into the main bundle", () => {
+		const viteConfig = readFileSync(resolve(desktopRoot, "electron.vite.config.ts"), "utf8");
+
+		// 写死默认值会在运行时遮蔽用户保存的地址，只有显式提供 env 时才 define。
+		expect(viteConfig).not.toMatch(/LEWORK_CONTROL_PLANE_URL\s*\?\?\s*"http/);
+		expect(viteConfig).toContain("...(controlPlaneBaseURL");
+	});
+
 	it("provides dedicated private packaging commands", () => {
 		const privateBuildScript = readFileSync(
 			resolve(desktopRoot, "scripts/dist-private.mjs"),

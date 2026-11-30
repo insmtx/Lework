@@ -153,18 +153,17 @@ export async function testServerConnection(value: string): Promise<string> {
 	const timeoutId = window.setTimeout(() => controller.abort(), CONNECTION_TEST_TIMEOUT_MS);
 
 	try {
-		const response = await fetch(`${normalized}/GlobalConfig`, {
+		// /api/me 与 /v1 同前缀：去掉末尾 /v1 再拼，路径部署也不会丢前缀。
+		const controlBase = normalized.replace(/\/v1$/, "").replace(/\/+$/, "");
+		const probe = `${controlBase}/api/me`;
+		const response = await fetch(probe, {
 			method: "GET",
 			headers: { Accept: "application/json" },
 			signal: controller.signal,
 		});
-		if (!response.ok) {
+		// 401/403 说明控制面在线、只是当前浏览器没有会话，同样算可达。
+		if (!response.ok && response.status !== 401 && response.status !== 403) {
 			throw new Error(`服务返回异常状态（HTTP ${response.status}）`);
-		}
-
-		const payload: unknown = await response.json();
-		if (!isGlobalConfigResponse(payload)) {
-			throw new Error("服务响应格式不正确，请确认连接的是 Lework 后端");
 		}
 		return normalized;
 	} catch (error) {
@@ -178,14 +177,6 @@ export async function testServerConnection(value: string): Promise<string> {
 	} finally {
 		window.clearTimeout(timeoutId);
 	}
-}
-
-function isGlobalConfigResponse(value: unknown): boolean {
-	if (typeof value !== "object" || value === null || !("data" in value)) return false;
-	const data = (value as { data?: unknown }).data;
-	if (typeof data !== "object" || data === null || !("edition" in data)) return false;
-	const edition = (data as { edition?: unknown }).edition;
-	return edition === "oss" || edition === "enterprise";
 }
 
 export function chooseAPIBaseURL(input: {

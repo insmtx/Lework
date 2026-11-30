@@ -25,6 +25,17 @@ const nextConfig: NextConfig = {
 	],
 	allowedDevOrigins: ["172.16.0.160", "*", "*.*.*.*", "192.144.198.60"],
 	rewrites: async () => [{ source: "/api/:path*", destination: `${controlPlaneUrl}/api/:path*` }],
+	redirects: async () => [
+		{ source: "/workbench", destination: "/chat", permanent: false },
+		{ source: "/workbench/:path*", destination: "/chat", permanent: false },
+		{ source: "/projects", destination: "/workspaces", permanent: false },
+		{ source: "/projects/:path*", destination: "/workspaces", permanent: false },
+		{ source: "/tasks", destination: "/chat", permanent: false },
+		{ source: "/skills/:path*", destination: "/chat", permanent: false },
+		{ source: "/knowledge", destination: "/chat", permanent: false },
+		{ source: "/org/:path*", destination: "/chat", permanent: false },
+		{ source: "/automation/:path*", destination: "/chat", permanent: false },
+	],
 };
 
 export default nextConfig;

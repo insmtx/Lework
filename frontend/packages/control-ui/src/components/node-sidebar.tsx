@@ -5,6 +5,7 @@ import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
+	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@lework/ui/components/ui/dialog";
@@ -44,6 +45,8 @@ interface NodeSidebarProps {
 	onSelectSession: (sessionID: string) => void;
 	onCreateSession: (directory: string) => Promise<void>;
 	onRefresh: () => void;
+	/** 控制台首页的「新建项目」入口；宿主不提供时不渲染按钮。 */
+	onCreateProject?: (name: string) => Promise<void>;
 	loadingSessions: boolean;
 	sessionDirectory: string;
 	onFilterSessions: (directory: string) => void;
@@ -95,6 +98,7 @@ export function NodeSidebar({
 	onSelectSession,
 	onCreateSession,
 	onRefresh,
+	onCreateProject,
 	loadingSessions,
 	sessionDirectory,
 	onFilterSessions,
@@ -128,6 +132,10 @@ export function NodeSidebar({
 	const [globalForms, setGlobalForms] = useState<PendingForm[]>([]);
 	const [globalLoading, setGlobalLoading] = useState(false);
 	const [globalError, setGlobalError] = useState<string | null>(null);
+	const [projectOpen, setProjectOpen] = useState(false);
+	const [projectName, setProjectName] = useState("");
+	const [projectBusy, setProjectBusy] = useState(false);
+	const [projectError, setProjectError] = useState<string | null>(null);
 	const { client } = useControlApi();
 	const selectedNode = nodes.find((node) => node.id === selectedNodeID);
 
@@ -267,6 +275,23 @@ export function NodeSidebar({
 			setCreateError(error instanceof Error ? error.message : "Unable to create session");
 		} finally {
 			setCreating(false);
+		}
+	};
+
+	const submitProject = async (event: React.FormEvent) => {
+		event.preventDefault();
+		const value = projectName.trim();
+		if (!onCreateProject || !value || projectBusy) return;
+		setProjectBusy(true);
+		setProjectError(null);
+		try {
+			await onCreateProject(value);
+			setProjectName("");
+			setProjectOpen(false);
+		} catch (error) {
+			setProjectError(error instanceof Error ? error.message : "Unable to create project");
+		} finally {
+			setProjectBusy(false);
 		}
 	};
 
@@ -513,15 +538,31 @@ export function NodeSidebar({
 					<span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
 						Sessions
 					</span>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						onClick={onRefresh}
-						disabled={!selectedNode || loadingSessions}
-						aria-label="Refresh sessions"
-					>
-						<RefreshCw className={cn("size-3.5", loadingSessions && "animate-spin")} />
-					</Button>
+					<div className="flex items-center gap-1">
+						{onCreateProject ? (
+							<Button
+								variant="ghost"
+								size="xs"
+								onClick={() => {
+									setProjectError(null);
+									setProjectOpen(true);
+								}}
+								disabled={!selectedNode?.connected}
+							>
+								<Plus className="size-3" />
+								新建项目
+							</Button>
+						) : null}
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							onClick={onRefresh}
+							disabled={!selectedNode || loadingSessions}
+							aria-label="Refresh sessions"
+						>
+							<RefreshCw className={cn("size-3.5", loadingSessions && "animate-spin")} />
+						</Button>
+					</div>
 				</div>
 
 				{selectedNode ? (
@@ -804,6 +845,45 @@ export function NodeSidebar({
 					</div>
 				</DialogContent>
 			</Dialog>
+			{onCreateProject ? (
+				<Dialog open={projectOpen} onOpenChange={setProjectOpen}>
+					<DialogContent className="sm:max-w-md">
+						<form onSubmit={submitProject}>
+							<DialogHeader>
+								<DialogTitle>新建项目</DialogTitle>
+								<DialogDescription>
+									在选中节点的 workspace root 下创建一个空目录。
+								</DialogDescription>
+							</DialogHeader>
+							<Input
+								autoFocus
+								value={projectName}
+								onChange={(event) => setProjectName(event.target.value)}
+								placeholder="项目名称"
+								className="mt-4"
+								aria-label="项目名称"
+							/>
+							{projectError ? (
+								<p className="mt-2 text-[11px] text-destructive">{projectError}</p>
+							) : null}
+							<DialogFooter className="mt-4">
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => setProjectOpen(false)}
+									disabled={projectBusy}
+								>
+									取消
+								</Button>
+								<Button type="submit" disabled={projectBusy || !projectName.trim()}>
+									{projectBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+									创建
+								</Button>
+							</DialogFooter>
+						</form>
+					</DialogContent>
+				</Dialog>
+			) : null}
 		</aside>
 	);
 }

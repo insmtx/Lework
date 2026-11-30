@@ -11,7 +11,6 @@ const mockSendProjectMessage = vi.fn();
 const mockSetInputText = vi.fn();
 const mockSetInputFocused = vi.fn();
 const mockSetExecutionMode = vi.fn();
-const mockGoToTaskDetail = vi.fn();
 let mockProjectMembers: Array<Record<string, unknown>> = [];
 
 class ResizeObserverStub {
@@ -153,11 +152,10 @@ describe("ChatInput", () => {
 		mockSetInputText.mockReset();
 		mockSetInputFocused.mockReset();
 		mockSetExecutionMode.mockReset();
-		mockGoToTaskDetail.mockReset();
 		mockProjectMembers = [];
 	});
 
-	it("在项目首页发送消息后跳转到新任务详情页", async () => {
+	it("在项目首页发送消息调用 sendProjectMessage", async () => {
 		mockSendProjectMessage.mockResolvedValue({
 			project_id: "project-1",
 			task_id: "task-9",
@@ -172,10 +170,6 @@ describe("ChatInput", () => {
 				navigation={{
 					currentPath: "/projects/project-1",
 					goToRoute: vi.fn(),
-					goToProject: vi.fn(),
-					goToProjectTasks: vi.fn(),
-					goToTaskDetail: mockGoToTaskDetail,
-					goToAutomationDetail: vi.fn(),
 				}}
 			/>,
 		);
@@ -189,7 +183,6 @@ describe("ChatInput", () => {
 			undefined,
 			{ connectorIds: [] },
 		);
-		expect(mockGoToTaskDetail).toHaveBeenCalledWith("project-1", "task-9", "session-7");
 	});
 
 	it("始终显示 Plan Mode 开关并可开启", async () => {

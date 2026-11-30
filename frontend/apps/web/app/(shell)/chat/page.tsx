@@ -1,5 +1,5 @@
-import { NewTaskRoutePage } from "../../../components/route-pages";
+import { ControlConsole } from "@lework/control-ui";
 
 export default function Page() {
-	return <NewTaskRoutePage />;
+	return <ControlConsole />;
 }

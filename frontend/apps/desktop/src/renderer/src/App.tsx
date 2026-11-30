@@ -53,7 +53,7 @@ export default function App() {
 	);
 }
 
-// ConsoleShell 自带私有化配置门禁，桌面只需把 reload 换成主进程版本。
+// ConsoleShell 自带连接门禁；桌面要允许用户在连不上时改服务地址，并把 reload 换成主进程版本。
 function DesktopShell({ children }: { children: ReactNode }) {
 	const location = useLocation();
 	const navigate = useNavigate();
@@ -63,7 +63,11 @@ function DesktopShell({ children }: { children: ReactNode }) {
 	});
 
 	return (
-		<ConsoleShell navigation={navigation} onReload={reloadDesktopRenderer}>
+		<ConsoleShell
+			navigation={navigation}
+			canEditServerAddress
+			onReload={reloadDesktopRenderer}
+		>
 			{children}
 		</ConsoleShell>
 	);

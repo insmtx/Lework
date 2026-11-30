@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { ApiError } from "@lework/api";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NodesView } from "./nodes-view";
 import { PendingView } from "./pending-view";
 import { WorkspacesView } from "./workspaces-view";
 
@@ -11,6 +13,9 @@ const { mockClient } = vi.hoisted(() => ({
 		getOverview: vi.fn(),
 		listNodeForms: vi.fn(),
 		setProjectPrimaryNode: vi.fn(),
+		claimPreview: vi.fn(),
+		claimConfirm: vi.fn(),
+		setNodeColor: vi.fn(),
 	},
 }));
 
@@ -107,6 +112,80 @@ describe("WorkspacesView", () => {
 
 		await screen.findByText("demo");
 		expect(screen.queryByText("文件")).toBeNull();
+	});
+});
+
+describe("NodesView", () => {
+	it("claims a node with a 5-digit pairing code", async () => {
+		mockClient.listNodes.mockResolvedValue([]);
+		mockClient.claimPreview.mockResolvedValue({
+			code: "12345",
+			node_name: "office-mac",
+			os: "darwin",
+			arch: "arm64",
+			agent_version: "0.1.0",
+			expires_at: "2026-12-01T00:00:00Z",
+		});
+		mockClient.claimConfirm.mockResolvedValue({
+			id: "node-1",
+			name: "office-mac",
+			connected: true,
+		});
+
+		render(<NodesView />);
+		await screen.findByText("还没有节点");
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "12345" } });
+		fireEvent.click(screen.getByText("预览"));
+		expect(await screen.findByText("office-mac")).toBeTruthy();
+
+		fireEvent.click(screen.getByText("认领"));
+		await waitFor(() => expect(mockClient.claimConfirm).toHaveBeenCalledWith("12345"));
+		await waitFor(() => expect(mockClient.listNodes).toHaveBeenCalledTimes(2));
+		expect((screen.getByLabelText("配对码") as HTMLInputElement).value).toBe("");
+		expect(screen.queryByText("office-mac")).toBeNull();
+	});
+
+	it("drops the preview when the input changes", async () => {
+		mockClient.listNodes.mockResolvedValue([]);
+		mockClient.claimPreview.mockResolvedValue({
+			code: "12345",
+			node_name: "office-mac",
+			os: "darwin",
+			arch: "arm64",
+			agent_version: "0.1.0",
+			expires_at: "2026-12-01T00:00:00Z",
+		});
+
+		render(<NodesView />);
+		await screen.findByText("还没有节点");
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "12345" } });
+		fireEvent.click(screen.getByText("预览"));
+		await screen.findByText("office-mac");
+		expect(screen.getByRole("button", { name: "认领" })).toBeTruthy();
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "54321" } });
+
+		expect(screen.queryByText("office-mac")).toBeNull();
+		expect(screen.queryByRole("button", { name: "认领" })).toBeNull();
+		expect(mockClient.claimConfirm).not.toHaveBeenCalled();
+	});
+
+	it("asks for a control-plane account when the claim needs login", async () => {
+		mockClient.listNodes.mockResolvedValue([]);
+		mockClient.claimPreview.mockRejectedValue(
+			new ApiError(403, "user_required", "control-plane user required"),
+		);
+
+		render(<NodesView />);
+		await screen.findByText("还没有节点");
+
+		fireEvent.change(screen.getByLabelText("配对码"), { target: { value: "12345" } });
+		fireEvent.click(screen.getByText("预览"));
+
+		expect(await screen.findByText("需要控制面账号：请先登录控制面后再认领")).toBeTruthy();
+		expect(screen.getByText("重新加载")).toBeTruthy();
 	});
 });
 

@@ -416,6 +416,20 @@ describe("认证、认领与移除节点", () => {
 		await expect(api.listNodes()).rejects.toMatchObject({ status: 401 });
 		expect(onUnauthorized).toHaveBeenCalledTimes(1);
 	});
+
+	it("鉴权探测与登录接口的 401 不算会话过期，不触发 onUnauthorized", async () => {
+		stubFetch(() => new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 }));
+		const onUnauthorized = vi.fn();
+		const api = createApiClient({ baseUrl: "http://box:8787", onUnauthorized });
+
+		await expect(api.me()).rejects.toMatchObject({ status: 401 });
+		await expect(api.login("a@b.c", "pw")).rejects.toMatchObject({ status: 401 });
+		expect(onUnauthorized).not.toHaveBeenCalled();
+
+		// 其他接口的 401 仍然是「会话中途过期」，必须通知。
+		await expect(api.listNodes()).rejects.toMatchObject({ status: 401 });
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe("表单客户端", () => {

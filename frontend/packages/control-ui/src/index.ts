@@ -3,19 +3,12 @@
  *
  * apps/control-plane（同源内嵌）与 apps/web（Next rewrite 代理）都通过
  * `ControlApiProvider` 注入自己的 API 客户端、SSE 地址与 PTY 地址，组件本身
- * 不依赖任何宿主环境。
+ * 不依赖任何宿主环境。`ConsoleShell` 负责组合这两层。
  */
 
+export { ControlAccountMenu } from "./components/control-account-menu";
 export { ControlAuthGate } from "./components/control-auth-gate";
-export { ConsoleShell } from "./console-app/console-shell";
-export { NodesView } from "./console-app/control-plane/nodes-view";
-export { PendingView } from "./console-app/control-plane/pending-view";
-export { ProjectFilesView } from "./console-app/control-plane/project-files-view";
-export { WorkspaceConsole } from "./console-app/control-plane/workspace-console";
-export { WorkspacesView } from "./console-app/control-plane/workspaces-view";
-export { createConsoleNavigation } from "./console-app/navigation";
-export * from "./console-app/pages";
-export * from "./console-app/routes";
+export { ControlServerAddressDialog } from "./components/control-server-address-dialog";
 export { Conversation } from "./components/conversation";
 export { DiffView } from "./components/diff-view";
 export { FileBrowser } from "./components/file-browser";
@@ -29,6 +22,15 @@ export { SubagentDialog } from "./components/tool-call/subagent-dialog";
 export { ToolBlocks } from "./components/tool-call/tool-blocks";
 export { ToolCard, ToolCardList } from "./components/tool-call/tool-card";
 export { ControlConsole, type ControlConsoleProps } from "./console";
+export { ConsoleShell } from "./console-app/console-shell";
+export { ControlSettingsView } from "./console-app/control-plane/control-settings-view";
+export { NodesView } from "./console-app/control-plane/nodes-view";
+export { PendingView } from "./console-app/control-plane/pending-view";
+export { ProjectFilesView } from "./console-app/control-plane/project-files-view";
+export { WorkspaceConsole } from "./console-app/control-plane/workspace-console";
+export { WorkspacesView } from "./console-app/control-plane/workspaces-view";
+export { createConsoleNavigation } from "./console-app/navigation";
+export * from "./console-app/routes";
 export {
 	type ControlApiContextValue,
 	ControlApiProvider,

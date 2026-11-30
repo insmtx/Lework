@@ -1,9 +1,12 @@
 "use client";
 
-import { type ClaimCode, type NodeHealth, type NodeView } from "../../types";
+import type { ClaimCode, ClaimPreview, NodeHealth, NodeView } from "../../types";
+import { NodeColorPicker } from "../../components/node-color-picker";
 import { useControlApi } from "../../context";
+import { ApiError } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
+import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
 import {
 	Check,
@@ -29,10 +32,10 @@ function shortTime(value?: string): string {
 }
 
 /**
- * NodesView 是 PC 的节点管理页：查看在线状态、启停 OpenCode、添加节点、移除节点。
+ * NodesView 是 PC 的节点管理页：查看在线状态、启停 OpenCode、认领或移除节点、设置身份色。
  *
- * 「添加节点」走控制面的短期认领码：网页出码，机器执行 `lework agent --code`，
- * 不需要在网页侧直接连节点，也不要求节点开入站端口。
+ * 两个认领方向共用控制面的短期码：网页出码后到机器执行 `lework agent --code`，
+ * 或机器已运行时显示的 5 位码在网页输入即可认领。两者都不要求节点开入站端口。
  */
 export function NodesView() {
 	const { client } = useControlApi();
@@ -43,6 +46,11 @@ export function NodesView() {
 	const [busy, setBusy] = useState<string | null>(null);
 	const [claim, setClaim] = useState<ClaimCode | null>(null);
 	const [claiming, setClaiming] = useState(false);
+	const [claimCode, setClaimCode] = useState("");
+	const [preview, setPreview] = useState<ClaimPreview | null>(null);
+	const [previewing, setPreviewing] = useState(false);
+	const [confirming, setConfirming] = useState(false);
+	const [needsAccount, setNeedsAccount] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -123,6 +131,60 @@ export function NodesView() {
 		}
 	};
 
+	const reportClaimError = (caught: unknown, fallback: string) => {
+		// 未登录控制面时认领接口回 403 user_required；这不是普通错误，交给专门的引导卡片。
+		if (caught instanceof ApiError && caught.status === 403 && caught.code === "user_required") {
+			setNeedsAccount(true);
+			setPreview(null);
+			setError(null);
+			return;
+		}
+		setError(caught instanceof Error ? caught.message : fallback);
+	};
+
+	const previewClaim = async () => {
+		const code = claimCode.trim();
+		if (!code) return;
+		setPreviewing(true);
+		setError(null);
+		setPreview(null);
+		try {
+			setPreview(await client.claimPreview(code));
+		} catch (caught) {
+			reportClaimError(caught, "无法预览配对码");
+		} finally {
+			setPreviewing(false);
+		}
+	};
+
+	const confirmClaim = async () => {
+		const code = preview?.code ?? claimCode.trim();
+		setConfirming(true);
+		setError(null);
+		try {
+			await client.claimConfirm(code);
+			setClaimCode("");
+			setPreview(null);
+			void load();
+		} catch (caught) {
+			reportClaimError(caught, "无法认领节点");
+		} finally {
+			setConfirming(false);
+		}
+	};
+
+	const applyNodeColor = async (node: NodeView, color: string) => {
+		setError(null);
+		try {
+			await client.setNodeColor(node.id, color);
+			setNodes((current) =>
+				current.map((item) => (item.id === node.id ? { ...item, color } : item)),
+			);
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : "无法设置节点颜色");
+		}
+	};
+
 	const copyClaim = async () => {
 		if (!claim) return;
 		try {
@@ -142,7 +204,7 @@ export function NodesView() {
 						<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">节点</h1>
 					</div>
 					<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-						节点主动出站连接控制面，不需要开放端口；在这里启停 OpenCode 或添加新机器。
+						节点主动出站连接控制面，不需要开放端口；在这里认领新机器或启停 OpenCode。
 					</p>
 				</div>
 				<div className="flex shrink-0 gap-2">
@@ -151,7 +213,7 @@ export function NodesView() {
 					</Button>
 					<Button size="sm" onClick={() => void createClaim()} disabled={claiming}>
 						{claiming ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-4" />}
-						添加节点
+						生成认领码
 					</Button>
 				</div>
 			</header>
@@ -161,6 +223,67 @@ export function NodesView() {
 			) : null}
 
 			<div className="min-h-0 flex-1 space-y-6 p-6">
+				<section className="rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
+					<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">连接新机器</h2>
+					<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+						在目标机器上启动 lework agent 会显示 5 位配对码，在这里输入即可认领。
+					</p>
+					{needsAccount ? (
+						<div className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+							需要控制面账号：请先登录控制面后再认领
+							<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+								重新加载
+							</Button>
+						</div>
+					) : (
+						<div className="mt-3 flex items-center gap-2">
+							<Input
+								aria-label="配对码"
+								inputMode="numeric"
+								maxLength={5}
+								value={claimCode}
+								onChange={(event) => {
+									setClaimCode(event.target.value);
+									// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
+									setPreview(null);
+								}}
+								placeholder="5 位配对码"
+								className="h-9 w-40 font-mono tracking-[0.3em]"
+							/>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={previewing || claimCode.trim().length === 0}
+								onClick={() => void previewClaim()}
+							>
+								{previewing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								预览
+							</Button>
+						</div>
+					)}
+					{preview ? (
+						<div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
+							<div className="min-w-0 flex-1">
+								<p className="text-sm font-medium text-[var(--lework-text-strong)]">
+									{preview.node_name}
+								</p>
+								<p className="mt-0.5 text-xs text-[var(--lework-text-muted)]">
+									{preview.os}/{preview.arch} · v{preview.agent_version} · 配对码在{" "}
+									{shortTime(preview.expires_at)} 前有效
+								</p>
+							</div>
+							<Button size="sm" onClick={() => void confirmClaim()} disabled={confirming}>
+								{confirming ? (
+									<Loader2 className="size-3.5 animate-spin" />
+								) : (
+									<Check className="size-3.5" />
+								)}
+								认领
+							</Button>
+						</div>
+					) : null}
+				</section>
+
 				{claim ? (
 					<section className="rounded-2xl border border-[var(--lework-primary-soft)] bg-white p-5 shadow-sm">
 						<div className="flex items-start justify-between gap-4">
@@ -200,7 +323,7 @@ export function NodesView() {
 							还没有节点
 						</h2>
 						<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-							点击「添加节点」生成认领码，然后在目标机器上执行命令。
+							点击「生成认领码」在目标机器上执行命令，或在上方输入机器显示的配对码直接认领。
 						</p>
 					</div>
 				) : (
@@ -234,9 +357,20 @@ export function NodesView() {
 												{shortTime(node.last_seen)}
 											</p>
 										</div>
-										<Badge variant={state?.running ? "secondary" : "outline"}>
-											{state ? (state.running ? "OpenCode 运行中" : "OpenCode 已停止") : "状态未知"}
-										</Badge>
+										<div className="flex shrink-0 items-center gap-2">
+											<NodeColorPicker
+												nodeName={node.name}
+												value={node.color}
+												onSelect={(color) => applyNodeColor(node, color)}
+											/>
+											<Badge variant={state?.running ? "secondary" : "outline"}>
+												{state
+													? state.running
+														? "OpenCode 运行中"
+														: "OpenCode 已停止"
+													: "状态未知"}
+											</Badge>
+										</div>
 									</div>
 
 									{node.workspace_roots?.length ? (

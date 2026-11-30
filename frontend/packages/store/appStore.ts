@@ -1,11 +1,6 @@
 import { devtools, subscribeWithSelector } from "zustand/middleware";
 import { createWithEqualityFn } from "zustand/traditional";
 import { type AuthAction, type AuthStore, authSlice } from "./slices/authSlice";
-import {
-	type AutomationAction,
-	type AutomationStore,
-	automationSlice,
-} from "./slices/automationSlice";
 import { type ChatAction, type ChatStore, chatSlice } from "./slices/chatSlice";
 import { type DAStore, type DigitalAssistantAction, daSlice } from "./slices/digitalAssistantSlice";
 import {
@@ -30,7 +25,6 @@ export type AppStore = AuthStore &
 	DAStore &
 	PermissionStore &
 	GlobalConfigStore &
-	AutomationStore &
 	ModelStore;
 export type AppAction = AuthAction &
 	LayoutAction &
@@ -39,7 +33,6 @@ export type AppAction = AuthAction &
 	DigitalAssistantAction &
 	PermissionAction &
 	GlobalConfigAction &
-	AutomationAction &
 	ModelAction;
 
 const createStore: SliceCreator<AppStore> = (...params) => {
@@ -53,14 +46,12 @@ const createStore: SliceCreator<AppStore> = (...params) => {
 		...da,
 		...permissionSlice(...params),
 		...globalConfigSlice(...params),
-		...automationSlice(...params),
 		...modelSlice(...params),
 		// 中文注释：layout 与 DA 都导出了 resetAuthScopedData，对象展开时后者会盖掉前者，
 		// 导致登出只清助手、不清 projects。这里合并成一次调用，两个入口都生效。
 		resetAuthScopedData: () => {
 			layout.resetAuthScopedData();
 			da.resetAuthScopedData();
-			automationSlice(...params).resetAuthScopedData();
 			modelSlice(...params).resetAuthScopedData();
 		},
 	};
@@ -92,10 +83,6 @@ export const useDAStore = <T>(selector: (state: DAStore & DigitalAssistantAction
 
 export const useGlobalConfigStore = <T>(
 	selector: (state: GlobalConfigStore & GlobalConfigAction) => T,
-): T => useAppStore(selector);
-
-export const useAutomationStore = <T>(
-	selector: (state: AutomationStore & AutomationAction) => T,
 ): T => useAppStore(selector);
 
 export const useModelStore = <T>(selector: (state: ModelStore & ModelAction) => T): T =>

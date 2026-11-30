@@ -6,6 +6,7 @@ import { Input } from "@lework/ui/components/ui/input";
 import { Loader2, LockKeyhole, RefreshCw, ServerCrash } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { useControlApi } from "../context";
+import { ControlServerAddressDialog } from "./control-server-address-dialog";
 
 type GateStatus = "checking" | "authenticated" | "anonymous" | "unreachable";
 
@@ -17,10 +18,19 @@ type GateStatus = "checking" | "authenticated" | "anonymous" | "unreachable";
  * 分开处理，避免网络故障被误判成登录过期。本机 loopback 直通时 `/api/me`
  * 直接通过，不显示登录框。
  */
-export function ControlAuthGate({ children }: { children: ReactNode }) {
+export function ControlAuthGate({
+	children,
+	canEditServerAddress,
+	onReload,
+}: {
+	children: ReactNode;
+	canEditServerAddress?: boolean;
+	onReload?: () => void;
+}) {
 	const { client } = useControlApi();
 	const [status, setStatus] = useState<GateStatus>("checking");
 	const [error, setError] = useState<string | null>(null);
+	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 
 	const check = useCallback(async () => {
 		setStatus("checking");
@@ -73,6 +83,22 @@ export function ControlAuthGate({ children }: { children: ReactNode }) {
 						<Button className="mt-4 w-full" variant="outline" onClick={() => void check()}>
 							<RefreshCw className="size-4" /> 重试
 						</Button>
+						{canEditServerAddress === true ? (
+							<>
+								<Button
+									className="mt-2 w-full"
+									variant="ghost"
+									onClick={() => setAddressDialogOpen(true)}
+								>
+									修改服务地址
+								</Button>
+								<ControlServerAddressDialog
+									open={addressDialogOpen}
+									onOpenChange={setAddressDialogOpen}
+									onSaved={onReload}
+								/>
+							</>
+						) : null}
 					</>
 				) : (
 					<LoginForm onAuthenticated={() => setStatus("authenticated")} />

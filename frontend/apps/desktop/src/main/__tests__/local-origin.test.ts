@@ -85,6 +85,23 @@ describe("local origin helpers", () => {
 		});
 		expect(upstreamForPath("/index.html", upstreams)).toBeNull();
 	});
+
+	it("keeps a deployment path prefix on the upstream request path", () => {
+		const upstreams = {
+			apiBaseURL: "https://host.example.com/lework/v1",
+			controlPlaneBaseURL: "https://host.example.com/lework",
+		};
+		expect(upstreamForPath("/api/me", upstreams)).toEqual({
+			base: "https://host.example.com/lework",
+			path: "/lework/api/me",
+			kind: "api",
+		});
+		expect(upstreamForPath("/v1/sessions?x=1", upstreams)).toEqual({
+			base: "https://host.example.com/lework",
+			path: "/lework/v1/sessions?x=1",
+			kind: "legacy",
+		});
+	});
 });
 
 describe("local origin server", () => {

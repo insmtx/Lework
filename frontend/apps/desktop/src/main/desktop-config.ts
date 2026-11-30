@@ -40,3 +40,39 @@ export function writeDesktopConfig(dir: string, patch: Partial<DesktopConfig>): 
 	writeFileSync(join(dir, CONFIG_FILE), `${JSON.stringify(next, null, 2)}\n`, "utf8");
 	return next;
 }
+
+/** toAPIBaseURL 把用户输入的服务根地址补成 /v1；已有 /v1 时保持原样，重复调用不变。 */
+export function toAPIBaseURL(value: string): string {
+	const trimmed = value.trim().replace(/\/+$/, "");
+	return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+}
+
+/**
+ * toControlPlaneBaseURL 从 /v1 地址得到控制面基地址：只去掉末尾 /v1，保留部署路径。
+ *
+ * 反代按同一个前缀转发 /api 与 /v1，所以 https://host/lework/v1 的控制面是
+ * https://host/lework，不能退化成 origin。
+ */
+export function toControlPlaneBaseURL(apiBaseURL: string): string {
+	return apiBaseURL.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+/**
+ * migrateControlPlaneBaseURL 从旧的 /v1 地址推导控制面基地址。
+ *
+ * 单地址改造前旧安装只存了 apiBaseURL；不补 controlPlaneBaseURL 的话本地源会
+ * 继续把 /api 反代到默认的 127.0.0.1:8787，等于没迁移。已有值或地址不可解析时
+ * 返回 null，调用方无需写入。
+ */
+export function migrateControlPlaneBaseURL(config: DesktopConfig): Partial<DesktopConfig> | null {
+	if (!config.apiBaseURL || config.controlPlaneBaseURL) return null;
+
+	let url: URL;
+	try {
+		url = new URL(config.apiBaseURL);
+	} catch {
+		return null;
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+	return { controlPlaneBaseURL: toControlPlaneBaseURL(config.apiBaseURL) };
+}

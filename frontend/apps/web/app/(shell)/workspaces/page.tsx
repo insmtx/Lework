@@ -8,9 +8,7 @@ import {
 } from "@lework/control-ui";
 import { useRouter } from "next/navigation";
 
-import { ControlPlaneProvider } from "@/components/ControlPlaneProvider";
-
-function WorkspacesRoute() {
+export default function WorkspacesPage() {
 	const router = useRouter();
 
 	return (
@@ -19,13 +17,5 @@ function WorkspacesRoute() {
 			onOpenNodes={() => router.push(consoleRoutes.nodes)}
 			onBrowseWorkspace={(key) => router.push(workspaceFilesPath(key))}
 		/>
-	);
-}
-
-export default function WorkspacesPage() {
-	return (
-		<ControlPlaneProvider>
-			<WorkspacesRoute />
-		</ControlPlaneProvider>
 	);
 }
