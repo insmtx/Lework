@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
@@ -22,8 +23,10 @@ import (
 	qrterminal "github.com/mdp/qrterminal/v3"
 	"github.com/ygpkg/yg-go/logs"
 
+	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	agentdconfig "github.com/insmtx/lework/backend/internal/agentd/config"
 	"github.com/insmtx/lework/backend/internal/agentd/credential"
+	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/handler"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/pair"
@@ -84,6 +87,14 @@ type agentRuntime struct {
 	service  *supervisor.Supervisor
 	handler  *handler.Handler
 	password string
+	// Codex 是可选的第二引擎。字段为 nil 表示本节点未启用或未起来。
+	codexClient  *codex.Client
+	codexBackend *codex.Backend
+	codexService *codex.Supervisor
+	codexURL     string
+	codexToken   string
+	// events 是实际传给 runner 的事件源：Codex 起来时是合并器，否则是 OpenCode。
+	events engine.EventSource
 	// serviceURL 是 client 实际使用的端点。附着用户共享服务时它不等于
 	// 配置里的 loopback 端口，发布给 `lework opencode` 的也必须是它。
 	serviceURL string
@@ -203,14 +214,26 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 	})
 	requestHandler := handler.New(client, service, handler.WithWorkspaceRoots(cfg.WorkspaceRoots...))
 
-	return &agentRuntime{
+	runtime := &agentRuntime{
 		cfg:        cfg,
 		client:     client,
 		service:    service,
 		handler:    requestHandler,
 		password:   endpoint.Password,
 		serviceURL: endpoint.URL,
-	}, nil
+	}
+
+	// Codex 是可选增强：配置错误只记警告，OpenCode 路径必须照常启动。
+	codexRT, err := buildCodexRuntime(ctx, cfg, exec.LookPath)
+	if err != nil {
+		logs.Warnf("lework-agent: codex disabled: %s", redact(err, cfg.EnrollmentToken))
+	} else if codexRT != nil {
+		runtime.codexService = codexRT.supervisor
+		runtime.codexURL = codexRT.url
+		runtime.codexToken = codexRT.token
+	}
+
+	return runtime, nil
 }
 
 // Run 启动本地 OpenCode 服务并连接控制面，阻塞到 ctx 取消。
@@ -239,20 +262,110 @@ func (a *agentRuntime) Run(ctx context.Context) error {
 		logs.Infof("lework-agent: opencode service ready")
 	}
 
+	if a.codexService != nil {
+		a.startCodex(ctx)
+	}
+
+	// 引擎列表决定 hello 上报的 capabilities：Codex 没起来就不能声称支持。
+	engines := []string{engine.OpenCode}
+	events := engine.EventSource(a.client)
+	if a.codexBackend != nil {
+		engines = append(engines, engine.Codex)
+		events = engine.NewMerger(a.client, a.codexBackend)
+	}
+	a.events = events
+
 	logs.Infof("lework-agent: starting node %q", a.cfg.NodeName)
 
-	return reconnect(ctx, a.cfg, a.client, a.handler, a.opts)
+	return reconnect(ctx, a.cfg, events, a.handler, engines, a.opts)
 }
 
-// Close 停止 agent 托管的 OpenCode 子进程，避免 daemon 退出后留下孤儿进程。
-// 可重复调用：supervisor.Stop 在没有受管子进程时是空操作。
+// startCodex 启动 app-server 并完成握手。任何失败都降级为「本节点无 Codex」，
+// 与 OpenCode 的可用性互不影响。
+func (a *agentRuntime) startCodex(ctx context.Context) {
+	if _, err := a.codexService.Ensure(ctx); err != nil {
+		if ctx.Err() == nil {
+			logs.Warnf("lework-agent: start codex app-server: %s", redact(err, a.cfg.EnrollmentToken, a.codexToken))
+		}
+		return
+	}
+
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	client, err := codex.Dial(dctx, a.codexURL, a.codexToken)
+	if err == nil {
+		err = client.Initialize(dctx)
+	}
+	cancel()
+	if err != nil {
+		if client != nil {
+			_ = client.Close()
+		}
+		if ctx.Err() == nil {
+			logs.Warnf("lework-agent: connect codex app-server: %s", redact(err, a.cfg.EnrollmentToken, a.codexToken))
+		}
+		return
+	}
+
+	a.codexClient = client
+	a.codexBackend = codex.NewBackend(client)
+	if err := servicefile.WriteCodex(servicefile.CodexInfo{
+		URL:   a.codexURL,
+		Token: a.codexToken,
+		PID:   os.Getpid(),
+	}); err != nil {
+		logs.Warnf("lework-agent: publish codex service endpoint: %s", redact(err, a.cfg.EnrollmentToken, a.codexToken))
+	}
+	// 必须在 reconnect 之前注册，hello/node.info 才能看到 codex。
+	a.handler.AddEngine(engine.Codex, a.codexBackend, a.codexService)
+	logs.Infof("lework-agent: codex app-server ready")
+}
+
+// Close 停止 agent 托管的子进程，避免 daemon 退出后留下孤儿进程。
+// 可重复调用：Stop 在没有受管子进程时是空操作。OpenCode 先停，Codex 后停。
 func (a *agentRuntime) Close() error {
-	if a == nil || a.cfg == nil || a.service == nil {
+	if a == nil || a.cfg == nil {
 		return nil
 	}
-	stopService(a.service, a.cfg.EnrollmentToken)
-	a.unpublishService()
+	if a.service != nil {
+		stopService(a.service, a.cfg.EnrollmentToken)
+		a.unpublishService()
+	}
+	a.stopCodex()
 	return nil
+}
+
+// stopCodex 断开会话、停止受管的 app-server，并按 PID 清理发布文件。
+// client 置空保证重复调用不再重复关闭。
+func (a *agentRuntime) stopCodex() {
+	if a == nil {
+		return
+	}
+	if a.codexClient != nil {
+		if err := a.codexClient.Close(); err != nil {
+			logs.Warnf("lework-agent: close codex client: %s", redact(err, a.codexToken))
+		}
+		a.codexClient = nil
+	}
+	if a.codexService != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := a.codexService.Stop(ctx); err != nil {
+			logs.Warnf("lework-agent: stop codex app-server: %s", redact(err, a.codexToken))
+		}
+	}
+	a.unpublishCodex()
+}
+
+// unpublishCodex 只删除本进程发布的 codex-service.json，避免误删同一节点上
+// 另一个 agent 的记录。
+func (a *agentRuntime) unpublishCodex() {
+	current, err := servicefile.ReadCodex()
+	if err != nil || current.PID != os.Getpid() {
+		return
+	}
+	if err := servicefile.RemoveCodex(); err != nil {
+		logs.Warnf("lework-agent: remove codex service endpoint: %s", redact(err, a.cfg.EnrollmentToken))
+	}
 }
 
 // publishService records the agent-owned endpoint for `lework opencode`. The
@@ -385,8 +498,9 @@ func resolveAgentCredentialPath(configPath, flagPath string) string {
 func reconnect(
 	ctx context.Context,
 	cfg *agentdconfig.Config,
-	client *opencode.Client,
+	events engine.EventSource,
 	requestHandler *handler.Handler,
+	engines []string,
 	opts agentConnectOptions,
 ) error {
 	_, source, hasCredential, err := findCredential(cfg.CredentialFile)
@@ -477,6 +591,7 @@ func reconnect(
 				AgentVersion:   version,
 				Heartbeat:      heartbeatInterval,
 				WorkspaceRoots: cfg.WorkspaceRoots,
+				Engines:        engines,
 			}
 			if cfg.CredentialFile != "" {
 				runCfg.CredentialSink = func(issued string) error {
@@ -488,7 +603,7 @@ func reconnect(
 					return nil
 				}
 			}
-			runErr := runner.New(conn, requestHandler, client, runCfg).Run(ctx)
+			runErr := runner.New(conn, requestHandler, events, runCfg).Run(ctx)
 			connectedFor := time.Since(started)
 
 			if closeErr := conn.Close(); closeErr != nil {
