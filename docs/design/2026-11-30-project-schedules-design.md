@@ -141,11 +141,12 @@ type ScheduleRun struct {
 
 ### 6.3 方法
 
-- `CreateSchedule` / `UpdateScheduleFor(userID, schedule)` / `DeleteScheduleFor(userID, id)`（删除计划连同该计划的 run 记录，事务内完成）
+- `CreateSchedule` / `UpdateScheduleFor(userID, schedule)` / `DeleteScheduleFor(userID, id)`（删除时先校验归属，命中后才删该计划的 run 记录，事务内完成；会话保留）
 - `ListSchedulesFor(userID)` / `GetScheduleFor(userID, id)`
 - `ListDueSchedules(now)`（enabled 且 `next_run_at <= now`、租约未占用）
 - `ClaimSchedule(id, owner, until)`：条件更新 `lease_until`，返回是否领到
-- `AdvanceSchedule(id, next, lastRun)` / `ReleaseScheduleLease(id, owner)`
+- `AdvanceSchedule(id, owner, next, lastRun)`：条件更新 `id + lease_owner`，返回 `(bool, error)`；租约被接手时返回 false 且不修改
+- `ReleaseScheduleLease(id, owner)`
 - `SetScheduleSession(id, nodeID, sessionID)`
 - `ScheduleRunBySession(nodeID, sessionID)`：推送侧判断这条会话是否属于某个计划
 - `UpsertScheduleRun`：按 `(schedule_id, occurrence_key)` 插入；已存在时返回已有行，不覆盖

@@ -76,7 +76,7 @@
     - `ListDueSchedules(ctx, now time.Time) ([]Schedule, error)`
     - `ClaimSchedule(ctx, id, owner string, until time.Time) (bool, error)`
     - `ReleaseScheduleLease(ctx, id, owner string) error`
-    - `AdvanceSchedule(ctx, id string, next time.Time, lastRun time.Time) error`
+    - `AdvanceSchedule(ctx, id, owner string, next time.Time, lastRun time.Time) (bool, error)`
     - `SetScheduleSession(ctx, id, nodeID, sessionID string) error`
     - `UpsertScheduleRun(ctx, ScheduleRun) (ScheduleRun, error)`
     - `GetScheduleRun(ctx, id uint) (ScheduleRun, bool, error)`
@@ -196,11 +196,11 @@ Expected: FAIL（`Schedule` / `ScheduleRun` 未定义）。
 - 复合索引：`Enabled` 与 `NextRunAt` 共用 `idx_schedules_due`（priority 1/2）；`ScheduleRun.ScheduleID` + `OccurrenceKey` 共用唯一索引 `ux_schedule_run_occurrence`；`NodeID` + `SessionID` 共用 `idx_schedule_run_session`。
 - `ListDueSchedules`：`enabled = true AND next_run_at IS NOT NULL AND next_run_at <= ?`，且 `lease_until IS NULL OR lease_until < ?`。
 - `ClaimSchedule`：`UPDATE ... SET lease_owner=?, lease_until=? WHERE id=? AND (lease_until IS NULL OR lease_until < ?)`，最后一个 `?` 传调用时的 `time.Now()`；用 `RowsAffected` 判断。测试用「先领一个已过期的租约，再领一次成功」覆盖过期接手。
-- `AdvanceSchedule` / `ReleaseScheduleLease` 用 GORM `Updates(map[string]any{...})` 清空 `lease_until`。
+- `AdvanceSchedule` / `ReleaseScheduleLease` 用 GORM `Updates(map[string]any{...})` 清空 `lease_until`。`AdvanceSchedule` 条件更新 `id + lease_owner`，返回 `(false, nil)` 表示租约已被别的实例接手，调用方忽略即可。
 - `UpsertScheduleRun`：`OnConflict{Columns: schedule_id+occurrence_key, DoNothing: true}`，随后按两列查回。
 - `GetScheduleRun`：按主键 `First`；未命中返回 `ok=false`，不当作错误。
-- `DeleteScheduleFor`：事务内先删 run，再删 schedule，返回是否删到。
-- `UpdateScheduleFor`：`Where("id = ? AND user_id = ?").Select("*").Omit("id", "created_at").Updates(&sch)`，检查 `RowsAffected`。
+- `DeleteScheduleFor`：事务内先按 `id + user_id` 删 schedule，命中后才删该计划的 run，返回是否删到；别人的计划不会被级联删除 run。
+- `UpdateScheduleFor`：`Where("id = ? AND user_id = ?").Select("*").Omit("id", "created_at", "user_id", "last_run_at", "lease_owner", "lease_until", "node_id", "session_id").Updates(&sch)`，检查 `RowsAffected`；`next_run_at` 允许更新（Task 7 PATCH 用）。
 - `ScheduleRunBySession`：按 `node_id/session_id` 取最新 run，再取 schedule。
 - `ListLastRunsFor`：按 `id DESC` 查这些计划的 run，取每个计划第一条。
 - 在 `migrate.go` 的 `models` 末尾加 `&Schedule{}, &ScheduleRun{}`。
@@ -738,7 +738,7 @@ Expected: FAIL（`RunDue` / `RunNow` 未定义）。
   4. run 已有 `NodeID` 就用它和它的 `Directory`；没有则 `resolveTarget`，把 `NodeID/Directory` 写回 run。解析成功后再把 `sch.NodeID == run.NodeID` 时的 `sch.SessionID` 也填进 run（首次是空，复用它才不会每次新开会话）。`ErrNoTarget` → `skipped/no_target`，推进。
   5. `ensureSession(ctx, sch, run) (store.ScheduleRun, error)`（见下）；失败 → `failed` + 失败通知，推进。
   6. `session.prompt`（`idempotency_key = sch.ID + "/" + occurrenceKey`，`session_id = run.SessionID`）；成功 `sent`，失败 `failed` + 失败通知，推进。
-  7. `trigger == "scheduled"` 时 `AdvanceSchedule` 到 `NextOccurrence(sch, scheduledAt.Add(time.Second))`；计算失败则用 `now.Add(24h)`。
+  7. `trigger == "scheduled"` 时 `AdvanceSchedule(sch.ID, e.owner, next, lastRun)` 到 `NextOccurrence(sch, scheduledAt.Add(time.Second))`；计算失败则用 `now.Add(24h)`。返回 `(false, nil)` 说明租约已被别的实例接手，忽略即可。
 - `ensureSession`（返回补齐了 `NodeID/SessionID/Directory` 的 run）：
   - `run.SessionID` 非空前，用 `run.Directory` 调 `session.list` 复核；调用失败 → 返回错误，不换会话。
   - 列表里有该会话且 `Running == false` → 复用。
