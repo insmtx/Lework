@@ -29,6 +29,28 @@ it("写入失败回滚", async () => {
 	expect(result.current.isArchived("n1", "s1")).toBe(false);
 });
 
+it("取消归档写入失败不把从未归档的会话标成已归档", async () => {
+	const api = client({});
+	api.setPreference = vi.fn().mockRejectedValue(new Error("boom"));
+	const { result } = renderHook(() => useSessionArchive(api as unknown as ApiClient));
+	await waitFor(() => expect(api.getPreferences).toHaveBeenCalled());
+	await act(async () => {
+		await result.current.setArchived("n1", "s1", false);
+	});
+	expect(result.current.isArchived("n1", "s1")).toBe(false);
+});
+
+it("归档写入失败恢复原有归档值", async () => {
+	const api = client({ [sessionArchiveKey("n1", "s1")]: "1" });
+	api.setPreference = vi.fn().mockRejectedValue(new Error("boom"));
+	const { result } = renderHook(() => useSessionArchive(api as unknown as ApiClient));
+	await waitFor(() => expect(result.current.isArchived("n1", "s1")).toBe(true));
+	await act(async () => {
+		await result.current.setArchived("n1", "s1", false);
+	});
+	expect(result.current.isArchived("n1", "s1")).toBe(true);
+});
+
 it("读取偏好失败不抛错且保持未归档", async () => {
 	const api = client({});
 	api.getPreferences = vi.fn().mockRejectedValue(new Error("boom"));

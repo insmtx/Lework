@@ -55,18 +55,22 @@ export function useSessionArchive(client: ApiClient): SessionArchiveState {
 
 	const setArchived = useCallback(
 		async (nodeID: string, sessionID: string, next: boolean) => {
-			// 先本地生效，写偏好失败再按相反值回滚，避免按钮卡在旧状态。
+			const key = sessionArchiveKey(nodeID, sessionID);
+			const previous = preferences[key];
+			// 先本地生效；失败按旧值回滚，不能取反：从未归档过的会话会被误标为已归档。
 			setPreferences((current) => withSessionArchived(current, nodeID, sessionID, next));
 			try {
-				await client.setPreference(
-					sessionArchiveKey(nodeID, sessionID),
-					sessionArchiveValue(next),
-				);
+				await client.setPreference(key, sessionArchiveValue(next));
 			} catch {
-				setPreferences((current) => withSessionArchived(current, nodeID, sessionID, !next));
+				setPreferences((current) => {
+					const restored = { ...current };
+					if (previous === undefined) delete restored[key];
+					else restored[key] = previous;
+					return restored;
+				});
 			}
 		},
-		[client.setPreference],
+		[client.setPreference, preferences],
 	);
 
 	return { archived, isArchived, setArchived, reload };
