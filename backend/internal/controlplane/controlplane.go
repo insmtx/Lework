@@ -170,6 +170,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		api.ClaimConfig{TTL: cfg.ClaimTTL, CodeLength: cfg.ClaimCodeLength},
 		cfg.RequestTimeout,
 		cfg.HeartbeatTimeout,
+		nil,
 	)
 	ui := webui.Handler()
 
