@@ -140,6 +140,19 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			: undefined;
 	const projectSelectValue = pendingProject ? "__pending__" : projectKey;
 
+	// 新建项目登记到列表后切回真实项目，避免下拉里出现两个同名选项。
+	useEffect(() => {
+		if (!pendingProject || !selectedNodeID) return;
+		const match = projects.find(
+			(project) =>
+				project.nodes.some((node) => node.node_id === selectedNodeID) &&
+				projectDirectoryOnNode(project, selectedNodeID) === pendingProject.directory,
+		);
+		if (!match) return;
+		setProjectKey(match.key);
+		setPendingProject(null);
+	}, [pendingProject, projects, selectedNodeID]);
+
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
 	const { sessions } = useWorkspaceSessions(client, onlineNodeIDs);
 
