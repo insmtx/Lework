@@ -692,8 +692,40 @@ func TestNotifyScheduleFailurePushes(t *testing.T) {
 	if sender.count() != 1 {
 		t.Fatalf("messages = %d, want 1", sender.count())
 	}
-	if got := sender.firstBatch()[0].Title; got != "计划执行失败 · 日记检查" {
-		t.Fatalf("title = %q", got)
+	msg := sender.firstBatch()[0]
+	if msg.Title != "计划执行失败 · 日记检查" {
+		t.Fatalf("title = %q", msg.Title)
+	}
+	if msg.Priority != "high" || msg.ChannelID != channelCompletions {
+		t.Fatalf("priority = %q, channel = %q", msg.Priority, msg.ChannelID)
+	}
+	if msg.Data["node"] != "n1" || msg.Data["kind"] != "schedule_failed" {
+		t.Fatalf("data = %+v", msg.Data)
+	}
+
+	long := strings.Repeat("错", 121)
+	n.NotifyScheduleFailure(context.Background(), "n1", "日记检查", long)
+	if sender.count() != 2 {
+		t.Fatalf("messages = %d, want 2", sender.count())
+	}
+	if got := sender.batch(1)[0].Body; got != strings.Repeat("错", 120) {
+		t.Fatalf("body runes = %d, want exactly 120 truncated runes", len([]rune(got)))
+	}
+}
+
+// TestScheduleCompletionKeywordTrimsWhitespace 固化关键词首尾空白被裁掉：
+// 库里存 " 未提交 " 时仍应命中 "今天还未提交"，否则整条计划静默不推。
+func TestScheduleCompletionKeywordTrimsWhitespace(t *testing.T) {
+	sender := &fakeSender{}
+	n := NewNotifier(fakeDevices{devices: []store.Device{{ID: "d1", PushToken: "tok"}}}, sender, nil,
+		WithScheduleSession(func(context.Context, string, string) (ScheduleInfo, bool) {
+			return ScheduleInfo{Name: "日记检查", NotifyMode: "keyword", Keyword: " 未提交 "}, true
+		}),
+		WithSessionReply(func(context.Context, string, string) string { return "今天还未提交" }),
+	)
+	n.Handle(context.Background(), event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded", Time: time.Now()})
+	if sender.count() != 1 {
+		t.Fatalf("messages = %d, want 1 for a padded keyword", sender.count())
 	}
 }
 

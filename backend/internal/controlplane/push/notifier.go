@@ -383,9 +383,11 @@ func (n *Notifier) scheduleNotification(ctx context.Context, ev event.Event, inf
 	if n.sessionReply != nil {
 		reply = collapseWhitespace(n.sessionReply(ctx, ev.NodeID, ev.SessionID))
 	}
+	// 关键词要去掉首尾空白后再匹配，否则库里的 "未提交 " 会永远匹配不上。
 	// 空关键词当作 always：配置缺失时不应把计划的通知全部吞掉。
-	if info.NotifyMode == store.ScheduleNotifyKeyword && strings.TrimSpace(info.Keyword) != "" &&
-		reply != "" && !strings.Contains(reply, info.Keyword) {
+	keyword := strings.TrimSpace(info.Keyword)
+	if info.NotifyMode == store.ScheduleNotifyKeyword && keyword != "" &&
+		reply != "" && !strings.Contains(reply, keyword) {
 		return notification{}, false
 	}
 
@@ -414,7 +416,8 @@ func (n *Notifier) scheduleFor(ctx context.Context, ev event.Event) (ScheduleInf
 // NotifyScheduleFailure 推送一次定时计划触发失败。
 //
 // 失败发生在会话建立之前，没有 session 可引用，因此独立于 Handle 的事件
-// 去重：一次失败就是一条，按节点与计划标识打 tag 让后续失败覆盖前一条。
+// 去重：一次失败就是一条。tag 只含节点与固定后缀，同一节点后续的失败会在
+// 通知栏覆盖前一条（签名里没有计划标识，因此无法按计划区分）。
 func (n *Notifier) NotifyScheduleFailure(ctx context.Context, nodeID, name, message string) {
 	devices, err := n.devices.ListDevicesForNode(ctx, nodeID)
 	if err != nil {
