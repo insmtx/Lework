@@ -15,18 +15,20 @@ import { createClient } from "../../src/api/client";
 import { type PickedAttachment, pickAttachments } from "../../src/composer/attachments";
 import { createSecureDraftStore } from "../../src/composer/secure-draft";
 import { newIdempotencyKey, sendToProject } from "../../src/composer/send";
-import { filesRoute } from "../../src/config";
+import { filesRoute, sessionRoute } from "../../src/config";
 import {
 	projectDirectoryOnNode,
 	projectDisplayName,
 	resolveTarget,
 } from "../../src/projects/model";
+import { useProjectSchedules } from "../../src/schedules/use-project-schedules";
 import { useProjectSessions } from "../../src/sessions/use-project-sessions";
 import type { Theme } from "../../src/theme/theme";
 import { useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
 import { GlobalComposer } from "../../src/ui/global-composer";
 import { LoadingScreen } from "../../src/ui/loading";
+import { SchedulePanel } from "../../src/ui/schedule-panel";
 import { SessionRow } from "../../src/ui/session-row";
 
 /** 项目页：一个项目跨节点的会话合并展示，主节点可改。 */
@@ -64,6 +66,10 @@ export default function ProjectScreen() {
 		[project],
 	);
 	const sessions = useProjectSessions(settings, project, onlineProjectNodes, isArchived);
+	const schedules = useProjectSchedules(settings, project?.key ?? "");
+	const openScheduleSession = useCallback((scheduleNodeID: string, sessionID: string) => {
+		router.push(sessionRoute(scheduleNodeID, sessionID));
+	}, []);
 
 	const target = project ? resolveTarget(project, onlineNodeIDs) : null;
 	const nodeID = target?.nodeID ?? null;
@@ -214,10 +220,11 @@ export default function ProjectScreen() {
 				keyExtractor={(row) => `${row.nodeID}:${row.session.id}`}
 				refreshControl={
 					<RefreshControl
-						refreshing={loading || sessions.loading}
+						refreshing={loading || sessions.loading || schedules.loading}
 						onRefresh={() => {
 							refresh();
 							sessions.refresh();
+							schedules.refresh();
 						}}
 					/>
 				}
@@ -234,6 +241,12 @@ export default function ProjectScreen() {
 						<Pressable style={styles.primary} onPress={() => setPickerOpen(true)}>
 							<Text style={styles.primaryText}>主节点：{primaryLabel} ▾</Text>
 						</Pressable>
+						<SchedulePanel
+							projectKey={project.key}
+							schedules={schedules}
+							online={nodeID !== null}
+							onOpenSession={openScheduleSession}
+						/>
 						{onlineProjectNodes.length === 0 ? (
 							<Text style={styles.warn}>节点离线，会话列表不可读</Text>
 						) : null}

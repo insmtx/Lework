@@ -1,7 +1,7 @@
 # 项目定时计划设计
 
 - 日期：2026-11-30
-- 范围：`backend/internal/controlplane/**`、`backend/internal/controlplane/push`、`frontend/packages/api`、`frontend/packages/control-ui`
+- 范围：`backend/internal/controlplane/**`、`backend/internal/controlplane/push`、`frontend/packages/api`、`frontend/packages/control-ui`、`frontend/apps/mobile`
 - 决策者：产品（已确认方向：方案 A）
 - 状态：已确认
 
@@ -18,7 +18,7 @@
 
 ## 2. 目标
 
-1. 项目页可以创建、编辑、启停、删除、立即运行定时计划。
+1. 控制面项目页与移动端项目页都可以创建、编辑、启停、删除、立即运行定时计划。
 2. 到点自动在项目所在的在线节点上跑计划里的 prompt。
 3. 执行结果以推送通知到达用户：默认每次推送，正文取 agent 的最后一条回复。
 4. 每个计划复用同一条会话，避免每天在项目里堆一个会话。
@@ -32,7 +32,7 @@
 - 不迁移、不调用旧 `/v1` 自动化，不引入旧 `Automation` 类型。
 - 不做任意 cron 表达式、不做固定间隔；本期只有“每天 / 每周几 + 时分”。
 - 不做补跑：到点时节点离线、或控制面停机超过宽限期，就跳过本次。
-- 本轮不加移动端入口（组件放 `control-ui`，后续移动端可直接复用）。
+- 移动端入口已并入本期：移动端项目页支持新建、编辑、启停、删除与立即运行。
 - 不做计划执行历史页；只展示每个计划的最近一次触发。
 - 不支持计划携带附件、选择引擎；使用节点默认引擎。
 - 不在控制面缓存消息或复制执行状态。
@@ -62,7 +62,7 @@
 - `internal/controlplane/schedule` 里放 ticker、租约领取、目标节点解析、建会话/发 prompt。
 - 浏览器 API 新增 `/api/schedules`。
 - `push.Notifier` 识别“计划会话”的完成事件，用 agent 回复生成推送正文，并按推送策略决定是否推。
-- UI 放 `control-ui` 的 `ProjectView`。
+- UI 放 `control-ui` 的 `ProjectView`；移动端放 `frontend/apps/mobile` 项目页，共用 `/api/schedules`。
 
 选它的原因：复用现有节点路由、会话接口、推送设备与多实例基础设施；只新增“计划”这一种状态，不碰 OpenCode 的执行状态。
 
@@ -335,6 +335,7 @@ prompt 发送失败不换会话重试（可能已经入队，换会话会变成�
 ### 11.3 组件位置
 
 - `frontend/packages/control-ui/src/console-app/control-plane/schedule-section.tsx`：列表 + 对话框。
+- 移动端同款入口：`frontend/apps/mobile/src/ui/schedule-panel.tsx` + `src/schedules/`（列表、表单、立即运行）。
 - 纯逻辑（频率文案、表单校验、下一次时间展示）放 `schedule-model.ts` 并配单测。
 - API 方法加到 `frontend/packages/api/src/client.ts` 的 `ApiClient`。
 
