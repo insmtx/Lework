@@ -1132,6 +1132,31 @@ func TestFileListConfinesRelativePath(t *testing.T) {
 	}
 }
 
+// OpenCode's fs.list returns entry paths relative to the location root, so a
+// nested listing carries the requested path again. The RPC contract exposes
+// entries relative to the requested path; otherwise clients join it twice.
+func TestFileListPathsAreRelativeToRequestedPath(t *testing.T) {
+	root := t.TempDir()
+	oc := &fakeOpenCode{files: []opencode.FileInfo{
+		{Path: "sub/a.txt", Type: "file"},
+		{Path: "sub/deep/", Type: "directory"},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	params, _ := json.Marshal(FileListParams{Directory: root, Path: "sub"})
+	result, err := h.Handle(context.Background(), "file.list", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, ok := result.([]opencode.FileInfo)
+	if !ok || len(files) != 2 {
+		t.Fatalf("result = %#v", result)
+	}
+	if files[0].Path != "a.txt" || files[1].Path != "deep/" {
+		t.Fatalf("paths = %q/%q, want a.txt/deep/", files[0].Path, files[1].Path)
+	}
+}
+
 func TestFileListRejectsTraversal(t *testing.T) {
 	root := t.TempDir()
 	oc := &fakeOpenCode{}

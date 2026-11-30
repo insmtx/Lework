@@ -368,7 +368,7 @@ GET /api/nodes/{node}/files/content?directory=/work/app&path=src/main.go
 ```
 
 - `directory` 必须绝对；`path` 相对目录，禁止 `..` 与符号链接逃逸。
-- `file.list` 只返回直接子项；目录以 `/` 结尾。
+- `file.list` 只返回直接子项，条目路径相对请求的 `path`；目录以 `/` 结尾。
 - `file.read` 返回 `{path,encoding,content,size,truncated}`；UTF-8 文本直接给字符串，二进制给 base64。
 - 单次 512 KiB；更大的文件由前端提示下载或分段读取。
 

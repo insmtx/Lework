@@ -179,7 +179,8 @@ type SessionInterruptParams struct {
 }
 
 // FileListParams are the parameters for file.list. Path is relative to
-// Directory and may be empty for the root.
+// Directory and may be empty for the root. Returned entries are relative to
+// Path, not to Directory.
 type FileListParams struct {
 	Directory string `json:"directory"`
 	Path      string `json:"path"`
@@ -702,7 +703,21 @@ func (h *Handler) listFiles(ctx context.Context, params json.RawMessage) (any, e
 	if rel == "." {
 		rel = ""
 	}
-	return h.opencode.ListFiles(ctx, root, filepath.ToSlash(rel))
+	files, err := h.opencode.ListFiles(ctx, root, filepath.ToSlash(rel))
+	if err != nil {
+		return nil, err
+	}
+	// OpenCode 返回的条目路径相对 location 根，而不是相对本次请求的 path；
+	// 转成相对 path，客户端才能直接把它拼到当前目录后面。
+	prefix := filepath.ToSlash(rel)
+	if prefix == "" {
+		return files, nil
+	}
+	prefix += "/"
+	for i := range files {
+		files[i].Path = strings.TrimPrefix(files[i].Path, prefix)
+	}
+	return files, nil
 }
 
 // readFile confines the requested file and projects it into a JSON-safe result.
