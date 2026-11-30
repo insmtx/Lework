@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProjectView } from "./project-view";
+
+const { mockClient } = vi.hoisted(() => ({
+	mockClient: {
+		listProjects: vi.fn(),
+		listNodes: vi.fn(),
+		listSessions: vi.fn(),
+		getOverview: vi.fn(),
+		createSession: vi.fn(),
+		sendPrompt: vi.fn(),
+		uploadFile: vi.fn(),
+		setProjectPrimaryNode: vi.fn(),
+		renameSession: vi.fn(),
+		deleteSession: vi.fn(),
+	},
+}));
+
+vi.mock("../../context", () => ({ useControlApi: () => ({ client: mockClient }) }));
+
+const project = {
+	key: "p1",
+	id: "p1",
+	canonical: "/work/demo",
+	alias: "演示",
+	primary_node_id: "n1",
+	nodes: [{ node_id: "n1", online: true, last_seen: "", canonical: "/box/demo" }],
+	last_seen: "",
+};
+
+beforeEach(() => {
+	mockClient.listProjects.mockResolvedValue([project]);
+	mockClient.listNodes.mockResolvedValue([
+		{ id: "n1", name: "本机", connected: true, capabilities: [], workspace_roots: ["/box"] },
+	]);
+	mockClient.listSessions.mockResolvedValue([
+		{
+			id: "s1",
+			title: "修复登录",
+			projectID: "p1",
+			directory: "/box/demo",
+			updatedAt: "2026-11-30T10:00:00Z",
+		},
+	]);
+	mockClient.getOverview.mockResolvedValue([]);
+	mockClient.createSession.mockResolvedValue({ id: "s2", directory: "/box/demo" });
+	mockClient.sendPrompt.mockResolvedValue("ok");
+});
+
+afterEach(() => {
+	cleanup();
+	vi.clearAllMocks();
+});
+
+describe("ProjectView", () => {
+	it("显示项目与会话，不出现节点列表", async () => {
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		expect(await screen.findByRole("heading", { name: "演示" })).toBeTruthy();
+		expect(screen.getByText("修复登录")).toBeTruthy();
+		expect(screen.queryByText("Nodes")).toBeNull();
+	});
+
+	it("点击会话带上所在节点", async () => {
+		const onOpenSession = vi.fn();
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={onOpenSession}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		fireEvent.click(await screen.findByText("修复登录"));
+		expect(onOpenSession).toHaveBeenCalledWith("n1", "s1");
+	});
+
+	it("发送使用项目在当前节点上的 canonical", async () => {
+		const onOpenSession = vi.fn();
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={onOpenSession}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByRole("heading", { name: "演示" });
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "继续" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("n1", "s2"));
+		expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/box/demo", undefined);
+	});
+
+	it("切换主节点调用 setProjectPrimaryNode", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{
+				...project,
+				nodes: [
+					{ node_id: "n1", online: true, last_seen: "", canonical: "/box/demo" },
+					{ node_id: "n2", online: true, last_seen: "", canonical: "/box/demo" },
+				],
+			},
+		]);
+		mockClient.listNodes.mockResolvedValue([
+			{ id: "n1", name: "本机", connected: true, capabilities: [], workspace_roots: ["/box"] },
+			{ id: "n2", name: "远端", connected: true, capabilities: [], workspace_roots: ["/box"] },
+		]);
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByRole("heading", { name: "演示" });
+		fireEvent.change(screen.getByLabelText("主节点"), { target: { value: "n2" } });
+		await waitFor(() => expect(mockClient.setProjectPrimaryNode).toHaveBeenCalledWith("p1", "n2"));
+	});
+
+	it("没有在线节点时发送禁用", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{ ...project, nodes: [{ node_id: "n1", online: false, last_seen: "" }] },
+		]);
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByRole("heading", { name: "演示" });
+		expect(screen.getByLabelText("发送任务")).toBeDisabled();
+		expect(screen.getByText(/节点离线/)).toBeTruthy();
+	});
+});

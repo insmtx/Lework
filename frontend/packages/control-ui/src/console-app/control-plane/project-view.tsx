@@ -1,0 +1,486 @@
+"use client";
+
+import { Badge } from "@lework/ui/components/ui/badge";
+import { Button } from "@lework/ui/components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@lework/ui/components/ui/dialog";
+import { Input } from "@lework/ui/components/ui/input";
+import { cn } from "@lework/ui/lib/utils";
+import { ChevronLeft, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Composer } from "../../components/composer";
+import { useControlApi } from "../../context";
+import { availableEngines, type Engine, engineLabel, sessionEngine } from "../../engines";
+import { nodeColorStyle } from "../../node-colors";
+import {
+	projectDisplayName,
+	type SessionRef,
+	selectProjectSessions,
+	sessionKey,
+	sortSessionsByActivity,
+} from "../../projects/model";
+import { sessionStateClass } from "../../session-state";
+import { createSessionAndSend } from "../../sessions/create-and-send";
+import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
+import { formatRelativeTime } from "../../sidebar/model";
+import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
+import { resolveProjectNode } from "./project-node";
+
+export interface ProjectViewProps {
+	projectKey: string;
+	onBack: () => void;
+	onOpenSession: (nodeID: string, sessionID: string) => void;
+	onOpenFiles: () => void;
+}
+
+/** newIdempotencyKey 生成首条 prompt 的重试键，成功后轮换避免重复发送。 */
+function newIdempotencyKey(): string {
+	return typeof crypto !== "undefined" && crypto.randomUUID
+		? crypto.randomUUID()
+		: `${Date.now()}-${Math.random()}`;
+}
+
+/** loadErrorMessage 把单个请求的失败折叠成可展示的一行中文。 */
+function loadErrorMessage(reason: unknown, fallback: string): string {
+	return reason instanceof Error ? reason.message : fallback;
+}
+
+/**
+ * ProjectView 是项目概览页：展示项目会话并从主节点继续输入。
+ *
+ * 会话、diff、权限都以 OpenCode 为准，这里只持有节点索引与输入框；
+ * 目标节点与目录由 resolveProjectNode 决定，页面不复制任何执行状态。
+ */
+export function ProjectView({
+	projectKey,
+	onBack,
+	onOpenSession,
+	onOpenFiles,
+}: ProjectViewProps): React.ReactElement {
+	const { client } = useControlApi();
+	const [project, setProject] = useState<ProjectSummary | null>(null);
+	const [nodes, setNodes] = useState<NodeView[]>([]);
+	const [overview, setOverview] = useState<OverviewNode[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [projectsError, setProjectsError] = useState<string | null>(null);
+	const [loadError, setLoadError] = useState<string | null>(null);
+	const [engine, setEngine] = useState<Engine>("opencode");
+	const [dialog, setDialog] = useState<{ kind: "rename" | "delete"; ref: SessionRef } | null>(null);
+	const [renameDraft, setRenameDraft] = useState("");
+	const [rowBusy, setRowBusy] = useState(false);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const sendKey = useRef(newIdempotencyKey());
+
+	const load = useCallback(async () => {
+		setLoading(true);
+		// 总览失败只影响状态徽标，不能把整个页面变空。
+		const [projectResult, nodeResult, overviewResult] = await Promise.allSettled([
+			client.listProjects(),
+			client.listNodes(),
+			client.getOverview(),
+		]);
+		const errors: string[] = [];
+		if (projectResult.status === "fulfilled") {
+			setProjectsError(null);
+			setProject(projectResult.value.find((item) => item.key === projectKey) ?? null);
+		} else {
+			setProjectsError(loadErrorMessage(projectResult.reason, "无法加载工作区"));
+		}
+		if (nodeResult.status === "fulfilled") {
+			setNodes(nodeResult.value);
+		} else {
+			errors.push(loadErrorMessage(nodeResult.reason, "无法加载电脑"));
+		}
+		if (overviewResult.status === "fulfilled") {
+			setOverview(overviewResult.value);
+		} else {
+			errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
+		}
+		setLoadError(errors.length > 0 ? errors.join("；") : null);
+		setLoading(false);
+	}, [client, projectKey]);
+
+	useEffect(() => {
+		void load();
+	}, [load]);
+
+	const resolved = project ? resolveProjectNode(project) : null;
+	const targetNode = resolved
+		? (nodes.find((node) => node.id === resolved.node.node_id) ?? null)
+		: null;
+	const engines = availableEngines(targetNode);
+	const engineForSend = engines.length > 1 ? engine : undefined;
+	const onlineNodeIDs =
+		project?.nodes.filter((node) => node.online).map((node) => node.node_id) ?? [];
+	const sessionsNodeKey = onlineNodeIDs.join(",");
+	const {
+		sessions,
+		loading: sessionsLoading,
+		refresh,
+	} = useWorkspaceSessions(client, onlineNodeIDs);
+
+	// useWorkspaceSessions 换节点集合时会先闪一帧旧的 loading，用一次完整的
+	// loading→idle 切换记录真正取完的节点集合，避免先把空列表渲染出去。
+	const [fetchedNodeKey, setFetchedNodeKey] = useState<string | null>(null);
+	const sessionsWereLoading = useRef(false);
+	useEffect(() => {
+		if (sessionsLoading) {
+			sessionsWereLoading.current = true;
+			return;
+		}
+		if (!sessionsWereLoading.current) return;
+		sessionsWereLoading.current = false;
+		setFetchedNodeKey(sessionsNodeKey);
+	}, [sessionsLoading, sessionsNodeKey]);
+
+	const projectSessions = project
+		? sortSessionsByActivity(selectProjectSessions(sessions, project.key, project.canonical))
+		: [];
+
+	const states: Record<string, Record<string, SessionState>> = {};
+	const pending: Record<string, Record<string, number>> = {};
+	for (const node of overview) {
+		const nodeStates: Record<string, SessionState> = {};
+		const nodePending: Record<string, number> = {};
+		for (const session of node.sessions) {
+			nodeStates[session.session_id] = session.state;
+			nodePending[session.session_id] = session.pending_permissions + (session.pending_forms ?? 0);
+		}
+		states[node.node_id] = nodeStates;
+		pending[node.node_id] = nodePending;
+	}
+	const stateOf = (nodeID: string, sessionID: string) => states[nodeID]?.[sessionID];
+	const pendingOf = (nodeID: string, sessionID: string) => pending[nodeID]?.[sessionID] ?? 0;
+
+	const changePrimaryNode = async (nodeID: string) => {
+		if (!project) return;
+		const previous = project;
+		setProject({ ...project, primary_node_id: nodeID });
+		setActionError(null);
+		try {
+			await client.setProjectPrimaryNode(project.key, nodeID);
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "无法切换主节点");
+			setProject(previous);
+			void load();
+		}
+	};
+
+	const send = async (text: string, files: File[]) => {
+		if (!resolved) throw new Error("没有可用的节点");
+		const session = await createSessionAndSend(client, {
+			nodeID: resolved.node.node_id,
+			directory: resolved.canonical,
+			text,
+			files,
+			idempotencyKey: sendKey.current,
+			engine: engineForSend,
+		});
+		sendKey.current = newIdempotencyKey();
+		refresh();
+		onOpenSession(resolved.node.node_id, session.id);
+	};
+
+	const submitRename = async () => {
+		if (!dialog || dialog.kind !== "rename") return;
+		const value = renameDraft.trim();
+		if (!value || rowBusy) return;
+		setRowBusy(true);
+		setActionError(null);
+		try {
+			await client.renameSession(dialog.ref.nodeID, dialog.ref.session.id, value);
+			setDialog(null);
+			refresh();
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "无法重命名会话");
+		} finally {
+			setRowBusy(false);
+		}
+	};
+
+	const confirmDelete = async () => {
+		if (!dialog || dialog.kind !== "delete" || rowBusy) return;
+		setRowBusy(true);
+		setActionError(null);
+		try {
+			await client.deleteSession(dialog.ref.nodeID, dialog.ref.session.id);
+			setDialog(null);
+			refresh();
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "无法删除会话");
+		} finally {
+			setRowBusy(false);
+		}
+	};
+
+	if (loading) {
+		return (
+			<div className="flex h-full items-center justify-center gap-2 bg-[var(--lework-app-bg)] text-sm text-[var(--lework-text-muted)]">
+				<Loader2 className="size-4 animate-spin" /> 正在打开工作区…
+			</div>
+		);
+	}
+
+	if (projectsError) {
+		return (
+			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
+				<p className="text-sm text-[var(--lework-text-muted)]">{projectsError}</p>
+				<Button variant="outline" onClick={onBack}>
+					返回工作区列表
+				</Button>
+			</div>
+		);
+	}
+
+	if (!project) {
+		return (
+			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
+				<p className="text-sm text-[var(--lework-text-muted)]">工作区不存在</p>
+				<Button variant="outline" onClick={onBack}>
+					返回工作区列表
+				</Button>
+			</div>
+		);
+	}
+
+	// 首次会话还在路上时先等它，避免页面先空一下再跳出列表。
+	if (fetchedNodeKey !== sessionsNodeKey) {
+		return (
+			<div className="flex h-full items-center justify-center gap-2 bg-[var(--lework-app-bg)] text-sm text-[var(--lework-text-muted)]">
+				<Loader2 className="size-4 animate-spin" /> 正在打开工作区…
+			</div>
+		);
+	}
+
+	return (
+		<div className="mx-auto w-full max-w-2xl space-y-4 p-6">
+			<header className="space-y-2">
+				<Button variant="ghost" size="sm" className="gap-1.5" onClick={onBack}>
+					<ChevronLeft className="size-4" /> 返回工作区列表
+				</Button>
+				<div className="flex flex-wrap items-center gap-2">
+					<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">
+						{projectDisplayName(project)}
+					</h1>
+					{project.vcs ? <Badge variant="secondary">{project.vcs}</Badge> : null}
+					<code className="min-w-0 flex-1 truncate text-[11px] text-[var(--lework-text-muted)]">
+						{resolved?.canonical ?? project.canonical}
+					</code>
+				</div>
+				<div className="flex flex-wrap items-center gap-2 text-xs">
+					<label className="flex items-center gap-1.5">
+						<span className="text-[var(--lework-text-muted)]">主节点</span>
+						<select
+							aria-label="主节点"
+							className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+							value={project.primary_node_id ?? resolved?.node.node_id ?? ""}
+							onChange={(event) => void changePrimaryNode(event.target.value)}
+						>
+							{project.nodes.map((node) => (
+								<option key={node.node_id} value={node.node_id}>
+									{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
+								</option>
+							))}
+						</select>
+					</label>
+					<Button variant="outline" size="sm" onClick={onOpenFiles}>
+						文件
+					</Button>
+					<Button variant="ghost" size="icon-sm" onClick={refresh} aria-label="刷新会话">
+						<RefreshCw className="size-3.5" />
+					</Button>
+					{engines.length > 1 ? (
+						<div className="ml-auto flex items-center gap-1">
+							{engines.map((option) => (
+								<Button
+									key={option}
+									type="button"
+									size="sm"
+									variant={engine === option ? "default" : "ghost"}
+									onClick={() => setEngine(option)}
+								>
+									{engineLabel(option)}
+								</Button>
+							))}
+						</div>
+					) : null}
+				</div>
+			</header>
+
+			{loadError ? (
+				<p
+					role="alert"
+					className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+				>
+					{loadError}
+				</p>
+			) : null}
+			{actionError ? (
+				<p
+					role="alert"
+					className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+				>
+					{actionError}
+				</p>
+			) : null}
+
+			<Composer
+				onSend={send}
+				nodeConnected={resolved?.online ?? false}
+				disabledReason={resolved?.online ? undefined : "节点离线，无法继续"}
+				sendLabel="发送任务"
+				textareaLabel="任务内容"
+			/>
+
+			<section className="space-y-2">
+				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">会话</h2>
+				{projectSessions.length === 0 ? (
+					<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
+				) : (
+					<div className="overflow-hidden rounded-xl border bg-white">
+						{projectSessions.map((ref) => {
+							const rowNode = nodes.find((node) => node.id === ref.nodeID);
+							const dot = nodeColorStyle(rowNode?.color)?.dot;
+							const pendingCount = pendingOf(ref.nodeID, ref.session.id);
+							return (
+								<div
+									key={sessionKey(ref.nodeID, ref.session.id)}
+									className={cn(
+										"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
+										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
+									)}
+								>
+									<button
+										type="button"
+										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
+										className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+									>
+										<span className="min-w-0 flex-1 truncate font-medium">
+											{ref.session.title?.trim() || "未命名会话"}
+										</span>
+										<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
+											<span className={cn("size-2 rounded-full bg-muted", dot)} />
+											<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
+										</span>
+										<span className="shrink-0 text-[var(--lework-text-subtle)]">
+											{engineLabel(sessionEngine(ref.session))}
+										</span>
+										<span className="shrink-0 text-[var(--lework-text-subtle)]">
+											{formatRelativeTime(ref.session.updatedAt)}
+										</span>
+										{pendingCount > 0 ? (
+											<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+												{pendingCount} 待处理
+											</span>
+										) : null}
+									</button>
+									<Button
+										size="icon-xs"
+										variant="ghost"
+										aria-label="重命名会话"
+										onClick={() => {
+											setRenameDraft(ref.session.title ?? "");
+											setActionError(null);
+											setDialog({ kind: "rename", ref });
+										}}
+									>
+										<Pencil className="size-3.5" />
+									</Button>
+									<Button
+										size="icon-xs"
+										variant="ghost"
+										aria-label="删除会话"
+										onClick={() => {
+											setActionError(null);
+											setDialog({ kind: "delete", ref });
+										}}
+									>
+										<Trash2 className="size-3.5" />
+									</Button>
+								</div>
+							);
+						})}
+					</div>
+				)}
+			</section>
+
+			<Dialog
+				open={dialog?.kind === "rename"}
+				onOpenChange={(open) => {
+					if (!open) setDialog(null);
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>重命名会话</DialogTitle>
+					</DialogHeader>
+					<Input
+						aria-label="会话标题"
+						value={renameDraft}
+						onChange={(event) => setRenameDraft(event.target.value)}
+						disabled={rowBusy}
+						autoFocus
+					/>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setDialog(null)}
+							disabled={rowBusy}
+						>
+							取消
+						</Button>
+						<Button
+							type="button"
+							onClick={() => void submitRename()}
+							disabled={rowBusy || !renameDraft.trim()}
+						>
+							保存
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={dialog?.kind === "delete"}
+				onOpenChange={(open) => {
+					if (!open) setDialog(null);
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogHeader>
+						<DialogTitle>删除会话</DialogTitle>
+					</DialogHeader>
+					<p className="text-xs text-[var(--lework-text-muted)]">
+						删除后无法恢复，确定删除「
+						{dialog?.kind === "delete" ? (dialog.ref.session.title ?? "未命名会话") : ""}
+						」？
+					</p>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setDialog(null)}
+							disabled={rowBusy}
+						>
+							取消
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							onClick={() => void confirmDelete()}
+							disabled={rowBusy}
+						>
+							删除
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</div>
+	);
+}
