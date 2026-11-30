@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScheduleSection } from "./schedule-section";
 
@@ -39,6 +39,14 @@ const schedule = {
 	},
 };
 
+const otherSchedule = {
+	...schedule,
+	id: "sch_2",
+	project_key: "p2",
+	name: "别的计划",
+	last_run: null,
+};
+
 beforeEach(() => {
 	mockClient.listSchedules.mockResolvedValue([schedule]);
 	mockClient.createSchedule.mockResolvedValue(schedule);
@@ -71,7 +79,22 @@ describe("ScheduleSection", () => {
 		fireEvent.change(screen.getByLabelText("名称"), { target: { value: "日记检查" } });
 		fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "检查今天日记" } });
 		fireEvent.click(screen.getByRole("button", { name: "保存" }));
-		await waitFor(() => expect(mockClient.createSchedule).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(mockClient.createSchedule).toHaveBeenCalledWith(
+				expect.objectContaining({
+					project_key: "p1",
+					name: "日记检查",
+					instruction: "检查今天日记",
+				}),
+			),
+		);
+	});
+
+	it("只显示当前项目的计划", async () => {
+		mockClient.listSchedules.mockResolvedValue([schedule, otherSchedule]);
+		render(<ScheduleSection projectKey="p1" online onOpenSession={vi.fn()} />);
+		expect(await screen.findByText("日记检查")).toBeTruthy();
+		expect(screen.queryByText("别的计划")).toBeNull();
 	});
 
 	it("立即运行成功后打开会话", async () => {
@@ -108,5 +131,34 @@ describe("ScheduleSection", () => {
 			),
 		);
 		expect(mockClient.updateSchedule.mock.calls[0]?.[1]).not.toHaveProperty("project_key");
+	});
+
+	it("立即运行缺少节点或会话时不打开会话", async () => {
+		mockClient.runSchedule.mockResolvedValue({ status: "sent", at: "" });
+		const onOpenSession = vi.fn();
+		render(<ScheduleSection projectKey="p1" online onOpenSession={onOpenSession} />);
+		fireEvent.click(await screen.findByRole("button", { name: "立即运行" }));
+		expect(await screen.findByText("已触发，但没有返回会话")).toBeTruthy();
+		expect(onOpenSession).not.toHaveBeenCalled();
+	});
+
+	it("运行排队中不算失败", async () => {
+		mockClient.runSchedule.mockResolvedValue({ status: "pending", at: "" });
+		const onOpenSession = vi.fn();
+		render(<ScheduleSection projectKey="p1" online onOpenSession={onOpenSession} />);
+		fireEvent.click(await screen.findByRole("button", { name: "立即运行" }));
+		expect(await screen.findByText("已排队")).toBeTruthy();
+		expect(onOpenSession).not.toHaveBeenCalled();
+	});
+
+	it("删除失败时保留确认框并展示错误", async () => {
+		mockClient.deleteSchedule.mockRejectedValue(new Error("删不掉"));
+		render(<ScheduleSection projectKey="p1" online onOpenSession={vi.fn()} />);
+		fireEvent.click(await screen.findByRole("button", { name: "删除" }));
+		const dialog = await screen.findByRole("dialog");
+		fireEvent.click(within(dialog).getByRole("button", { name: "删除" }));
+		await waitFor(() => expect(mockClient.deleteSchedule).toHaveBeenCalledWith("sch_1"));
+		expect(await screen.findByText("删不掉")).toBeTruthy();
+		expect(screen.getByText("删除计划")).toBeTruthy();
 	});
 });

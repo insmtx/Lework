@@ -178,7 +178,14 @@ export function ScheduleSection({
 		try {
 			const result = await client.runSchedule(schedule.id);
 			if (result.status === "sent") {
-				if (result.session_id) onOpenSession(result.node_id ?? "", result.session_id);
+				// 节点或会话缺失时打开页面只会得到空白会话，宁可留在列表并说明原因。
+				if (result.node_id && result.session_id) {
+					onOpenSession(result.node_id, result.session_id);
+				} else {
+					setActionError("已触发，但没有返回会话");
+				}
+			} else if (result.status === "pending") {
+				setActionError("已排队");
 			} else if (result.status === "skipped") {
 				setActionError(result.error || "已跳过");
 			} else {
@@ -201,8 +208,7 @@ export function ScheduleSection({
 			setDeleting(null);
 			await load();
 		} catch (caught) {
-			setActionError(caught instanceof Error ? caught.message : "无法删除计划");
-			setDeleting(null);
+			setDialogError(caught instanceof Error ? caught.message : "无法删除计划");
 		} finally {
 			setBusy(null);
 		}
@@ -271,7 +277,14 @@ export function ScheduleSection({
 							<Button size="sm" variant="ghost" onClick={() => openEdit(schedule)}>
 								编辑
 							</Button>
-							<Button size="sm" variant="ghost" onClick={() => setDeleting(schedule)}>
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => {
+									setDialogError(null);
+									setDeleting(schedule);
+								}}
+							>
 								删除
 							</Button>
 						</div>
@@ -462,6 +475,14 @@ export function ScheduleSection({
 					<p className="text-xs text-[var(--lework-text-muted)]">
 						确定删除「{deleting?.name ?? ""}」？删除后无法恢复。
 					</p>
+					{dialogError ? (
+						<p
+							role="alert"
+							className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+						>
+							{dialogError}
+						</p>
+					) : null}
 					<DialogFooter>
 						<Button
 							type="button"
