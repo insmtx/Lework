@@ -410,8 +410,8 @@ func TestBackendPromptErrorSkipsActiveTurn(t *testing.T) {
 	if err == nil {
 		t.Fatal("prompt error = nil, want failure")
 	}
-	if !strings.Contains(err.Error(), "codex turn/start") {
-		t.Fatalf("error = %v, want codex turn/start prefix", err)
+	if got := strings.Count(err.Error(), "codex turn/start:"); got != 1 {
+		t.Fatalf("error = %v, want exactly one codex turn/start: prefix", err)
 	}
 	if turnID != "" {
 		t.Fatalf("turn id = %q, want empty on failure", turnID)

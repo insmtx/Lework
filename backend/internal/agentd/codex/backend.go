@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
@@ -31,6 +30,9 @@ type threadStartParams struct {
 // It holds no session state of its own: threads live in Codex, and the only
 // cached value is the running turn per thread, which Interrupt needs because
 // turn/interrupt addresses turns by id.
+//
+// RPC errors are returned unchanged: Client.Call already prefixes them with
+// "codex <method>", so wrapping again would double the prefix.
 type Backend struct {
 	client *Client
 
@@ -55,7 +57,7 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 		var resp ThreadListResponse
 		params := threadListParams{Cwd: directory, Limit: threadListLimit, Cursor: cursor}
 		if err := b.client.Call(ctx, method, params, &resp); err != nil {
-			return nil, fmt.Errorf("codex %s: %w", method, err)
+			return nil, err
 		}
 		threads = append(threads, resp.Data...)
 		// Stop on a repeated cursor or an empty page as well as on the end, so
@@ -79,7 +81,7 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 	params := threadStartParams{Cwd: directory}
 	var resp ThreadStartResponse
 	if err := b.client.Call(ctx, method, params, &resp); err != nil {
-		return opencode.Session{}, fmt.Errorf("codex %s: %w", method, err)
+		return opencode.Session{}, err
 	}
 	return toSession(resp.Thread), nil
 }
@@ -88,20 +90,14 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 func (b *Backend) RenameSession(ctx context.Context, sessionID, title string) error {
 	const method = "thread/name/set"
 	params := ThreadSetNameParams{ThreadID: sessionID, Name: title}
-	if err := b.client.Call(ctx, method, params, nil); err != nil {
-		return fmt.Errorf("codex %s: %w", method, err)
-	}
-	return nil
+	return b.client.Call(ctx, method, params, nil)
 }
 
 // DeleteSession removes a thread and everything it holds.
 func (b *Backend) DeleteSession(ctx context.Context, sessionID string) error {
 	const method = "thread/delete"
 	params := ThreadDeleteParams{ThreadID: sessionID}
-	if err := b.client.Call(ctx, method, params, nil); err != nil {
-		return fmt.Errorf("codex %s: %w", method, err)
-	}
-	return nil
+	return b.client.Call(ctx, method, params, nil)
 }
 
 // Prompt starts a text turn and returns its id. The turn is remembered only
@@ -115,7 +111,7 @@ func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, e
 	}
 	var resp TurnStartResponse
 	if err := b.client.Call(ctx, method, params, &resp); err != nil {
-		return "", fmt.Errorf("codex %s: %w", method, err)
+		return "", err
 	}
 
 	b.mu.Lock()
