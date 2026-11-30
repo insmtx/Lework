@@ -1,20 +1,34 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const storeMock = vi.hoisted(() => ({ isPrivateDeployment: false }));
+const cacheMock = vi.hoisted(() => ({
+	status: { offline: false, lastSyncedAt: null as number | null },
+}));
+const meMock = vi.hoisted(() =>
+	vi.fn().mockResolvedValue({
+		kind: "user",
+		role: "admin",
+		user: { id: "u1", email: "admin@example.com" },
+	}),
+);
 
 vi.mock("../../context", () => ({
 	useControlApi: () => ({
 		client: {
-			me: vi.fn().mockResolvedValue({
-				kind: "user",
-				role: "admin",
-				user: { id: "u1", email: "admin@example.com" },
-			}),
+			me: meMock,
 			logout: vi.fn().mockResolvedValue(null),
 		},
-		cache: undefined,
+		cache: {
+			getStatus: () => cacheMock.status,
+			subscribe: () => () => undefined,
+			hasCache: async () => false,
+			clear: async () => undefined,
+			markOffline: () => undefined,
+			pruneStale: async () => undefined,
+			prefetch: async () => undefined,
+		},
 	}),
 }));
 vi.mock("@lework/store", () => ({
@@ -52,6 +66,15 @@ function installBridge(overrides: { getState?: ReturnType<typeof vi.fn> } = {}) 
 	return bridge;
 }
 
+beforeEach(() => {
+	cacheMock.status = { offline: false, lastSyncedAt: null };
+	meMock.mockResolvedValue({
+		kind: "user",
+		role: "admin",
+		user: { id: "u1", email: "admin@example.com" },
+	});
+});
+
 afterEach(() => {
 	cleanup();
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
@@ -64,6 +87,15 @@ describe("ControlSettingsView", () => {
 		expect(await screen.findByText("admin@example.com")).toBeTruthy();
 		expect(screen.getByText("https://cp.example.com/v1")).toBeTruthy();
 		expect(screen.getByText("修改服务地址")).toBeTruthy();
+	});
+
+	it("离线时提示账号信息不可用而不是未登录", async () => {
+		cacheMock.status = { offline: true, lastSyncedAt: 1 };
+		meMock.mockRejectedValue(new TypeError("Failed to fetch"));
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("离线（账号信息不可用）")).toBeTruthy();
+		expect(screen.getByText("当前离线")).toBeTruthy();
 	});
 
 	it("hides manual update check in web builds", () => {

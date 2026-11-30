@@ -140,7 +140,13 @@ export function createCachedApiClient(
 	};
 
 	const touch = (): Promise<void> => saveMeta({ lastSyncedAt: Date.now() });
-	const markOffline = () => publish({ offline: true, lastSyncedAt: status.lastSyncedAt });
+	const markOffline = () => {
+		publish({ offline: true, lastSyncedAt: status.lastSyncedAt });
+		// 重启后第一次就离线时，内存里还没有同步时间；从落盘 meta 补上，横幅才能显示数据截止。
+		void loadMeta().then((loaded) => {
+			publish({ offline: true, lastSyncedAt: loaded.lastSyncedAt });
+		});
+	};
 	const markOnline = () => publish({ offline: false, lastSyncedAt: status.lastSyncedAt });
 
 	const clear = async (): Promise<void> => {
@@ -244,10 +250,11 @@ export function createCachedApiClient(
 			const page = await loadMessages(node, session, cursor, limit);
 			await ignore(async () => {
 				const existing = await store.get<MessagePage>(key);
-				await store.set(key, {
-					messages: mergeMessages(existing?.messages ?? [], page.messages),
-					next: page.next,
-				});
+				// 带游标的是更早的一页：incoming 要排在前面，截断时才不会丢掉最新的消息。
+				const merged = cursor
+					? mergeMessages(page.messages, existing?.messages ?? [])
+					: mergeMessages(existing?.messages ?? [], page.messages);
+				await store.set(key, { messages: merged, next: page.next });
 				await touch();
 			});
 			markOnline();

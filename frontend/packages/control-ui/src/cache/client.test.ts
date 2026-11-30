@@ -129,4 +129,38 @@ describe("createCachedApiClient", () => {
 		await client.logout();
 		expect(await store.keys("test-ns:")).toEqual([]);
 	});
+
+	it("重启后首次就离线时从落盘 meta 恢复数据截止时间", async () => {
+		const store = createMemoryStore();
+		await createCachedApiClient(fakeClient(), store, ns).listNodes();
+
+		// 新客户端模拟重启：内存里没有 lastSyncedAt，只能从存储里读。
+		const base = fakeClient();
+		const client = createCachedApiClient(base, store, ns);
+		(base.listNodes as ReturnType<typeof vi.fn>).mockRejectedValue(
+			new TypeError("Failed to fetch"),
+		);
+
+		await client.listNodes();
+		// markOffline 异步补读 meta，等它落地。
+		for (let i = 0; i < 10; i += 1) await Promise.resolve();
+
+		expect(client.cache.getStatus().offline).toBe(true);
+		expect(client.cache.getStatus().lastSyncedAt).not.toBeNull();
+	});
+
+	it("带游标的更早一页不会挤掉最新的 500 条", async () => {
+		const store = createMemoryStore();
+		const newest = Array.from({ length: 500 }, (_, i) => ({ id: String(i), role: "user" }));
+		await store.set("test-ns:messages:n1:s1", { messages: newest });
+		const older = Array.from({ length: 100 }, (_, i) => ({ id: String(-100 + i), role: "user" }));
+		const base = fakeClient({ listMessages: vi.fn().mockResolvedValue({ messages: older }) });
+		const client = createCachedApiClient(base, store, ns);
+
+		await client.listMessages("n1", "s1", "cursor");
+
+		const cached = await store.get<{ messages: { id: string }[] }>("test-ns:messages:n1:s1");
+		expect(cached?.messages).toHaveLength(500);
+		expect(cached?.messages.at(-1)?.id).toBe("499");
+	});
 });

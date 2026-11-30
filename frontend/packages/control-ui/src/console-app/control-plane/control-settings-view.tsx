@@ -78,8 +78,11 @@ export function ControlSettingsView({
 			},
 			() => {
 				if (cancelled) return;
-				setAccount("未登录");
-				setStatus(cache?.getStatus().offline ? "offline" : "failed");
+				// 离线时 me() 必然失败，但会话还在；显示「未登录」会误导用户去退出登录，
+				// 退出会清掉缓存。
+				const offlineNow = cache?.getStatus().offline ?? false;
+				setAccount(offlineNow ? "离线（账号信息不可用）" : "未登录");
+				setStatus(offlineNow ? "offline" : "failed");
 			},
 		);
 		return () => {

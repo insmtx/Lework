@@ -34,6 +34,10 @@ vi.mock("../components/control-account-menu", () => ({
 	ControlAccountMenu: () => <div>account</div>,
 }));
 
+// 命名空间哈希走 crypto.subtle，会占用线程池；本文件只验证接线，固定命名空间
+// 保证断言不受并行测试调度影响（哈希本身在 keys.test.ts 覆盖）。
+vi.mock("../cache/keys", () => ({ resolveNamespace: async () => "test-ns" }));
+
 import { ConsoleShell } from "./console-shell";
 import { createConsoleNavigation } from "./navigation";
 
@@ -57,26 +61,35 @@ describe("ConsoleShell", () => {
 		vi.clearAllMocks();
 	});
 
+	// 缓存客户端的命名空间走 crypto.subtle，落地时机不受 fake timers 控制；
+	// 用轮询代替固定次数的微任务 flush，避免偶发失败。
+	async function waitForText(text: string) {
+		await act(async () => {
+			await vi.waitFor(
+				() => {
+					if (!container.textContent?.includes(text)) throw new Error(`等待「${text}」`);
+				},
+				{ timeout: 3_000, interval: 20 },
+			);
+		});
+	}
+
 	it("re-checks the gate when the shared client reports a 401", async () => {
 		const navigation = createConsoleNavigation({ pathname: "/chat", push: () => undefined });
 
 		await act(async () => {
 			root.render(<ConsoleShell navigation={navigation}>content</ConsoleShell>);
 		});
-		// 缓存客户端在 me() 成功后还要落一次本地元数据，多等一个宏任务让门禁完成重渲染。
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-
-		expect(container.textContent).toContain("content");
+		await waitForText("content");
 		expect(me).toHaveBeenCalledTimes(1);
 
 		await act(async () => {
 			captured.onUnauthorized?.();
-			await Promise.resolve();
+		});
+		await act(async () => {
+			await vi.waitFor(() => expect(me).toHaveBeenCalledTimes(2), { timeout: 3_000, interval: 20 });
 		});
 
-		expect(me).toHaveBeenCalledTimes(2);
 		expect(container.textContent).toContain("content");
 	});
 
@@ -90,12 +103,7 @@ describe("ConsoleShell", () => {
 				</ConsoleShell>,
 			);
 		});
-		// me() 失败后门禁还要查一次本地缓存，多等一个宏任务再断言。
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-
-		expect(container.textContent).toContain("连接不上控制面");
+		await waitForText("连接不上控制面");
 		expect(container.textContent).toContain("修改服务地址");
 
 		await act(async () => {
@@ -119,13 +127,9 @@ describe("ConsoleShell", () => {
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(10_000);
 		});
-		// 超时后门禁还要异步查一次缓存；多刷几轮微任务，避免与内存存储的
-		// promise 链抢时序（只刷一次在不同机器上会偶发失败）。
-		await act(async () => {
-			for (let i = 0; i < 10; i += 1) await Promise.resolve();
-		});
-
-		expect(container.textContent).toContain("连接不上控制面");
+		// 超时回调之后还要查缓存，切回真实计时器轮询结果。
+		vi.useRealTimers();
+		await waitForText("连接不上控制面");
 		expect(container.textContent).toContain("连接控制面超时");
 	});
 
@@ -139,15 +143,8 @@ describe("ConsoleShell", () => {
 		await act(async () => {
 			root.render(<ConsoleShell>content</ConsoleShell>);
 		});
-		await act(async () => {
-			await Promise.resolve();
-		});
-		// 缓存客户端在 401 前会先完成本地元数据读写，多刷几轮微任务。
-		await act(async () => {
-			for (let i = 0; i < 10; i += 1) await Promise.resolve();
-		});
+		await waitForText("登录控制面");
 
-		expect(container.textContent).toContain("登录控制面");
 		// /api/me 只探测一次：401 不再触发 onUnauthorized，避免重挂循环。
 		const meCalls = fetchMock.mock.calls.filter(([url]) => String(url) === "/api/me");
 		expect(meCalls).toHaveLength(1);
