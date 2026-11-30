@@ -10,6 +10,10 @@ import { ControlServerAddressDialog } from "./control-server-address-dialog";
 
 type GateStatus = "checking" | "authenticated" | "anonymous" | "unreachable";
 
+// 探测挂起超过这个时长就按「连不上」处理。丢包或代理挂住连接时 fetch 可能一直
+// 不返回，没有超时的话页面会永远停在转圈，连修改服务地址的入口都出不来。
+const AUTH_PROBE_TIMEOUT_MS = 8_000;
+
 /**
  * ControlAuthGate 在渲染控制台之前确认控制面会话。
  *
@@ -35,8 +39,15 @@ export function ControlAuthGate({
 	const check = useCallback(async () => {
 		setStatus("checking");
 		setError(null);
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			await client.me();
+			// shortcut: 超时只是不再等待，底层 fetch 仍会挂着直到系统超时；要真正取消需给请求层补 AbortSignal。
+			await Promise.race([
+				client.me(),
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(() => reject(new Error("连接控制面超时")), AUTH_PROBE_TIMEOUT_MS);
+				}),
+			]);
 			setStatus("authenticated");
 		} catch (caught) {
 			if (caught instanceof ApiError && caught.status === 401) {
@@ -45,6 +56,8 @@ export function ControlAuthGate({
 			}
 			setStatus("unreachable");
 			setError(caught instanceof Error ? caught.message : "无法连接控制面");
+		} finally {
+			clearTimeout(timer);
 		}
 	}, [client.me]);
 

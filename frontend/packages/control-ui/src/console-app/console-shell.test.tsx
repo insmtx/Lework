@@ -51,6 +51,7 @@ describe("ConsoleShell", () => {
 		act(() => root.unmount());
 		container.remove();
 		delegateToReal = false;
+		vi.useRealTimers();
 		vi.unstubAllGlobals();
 		vi.clearAllMocks();
 	});
@@ -95,6 +96,23 @@ describe("ConsoleShell", () => {
 		});
 
 		expect(document.body.textContent).toContain("填写控制面地址");
+	});
+
+	it("me() 挂起时超时落到连接失败页", async () => {
+		vi.useFakeTimers();
+		me.mockReturnValue(new Promise(() => undefined));
+
+		await act(async () => {
+			root.render(<ConsoleShell navigation={undefined}>content</ConsoleShell>);
+		});
+		expect(container.textContent).toContain("正在连接控制面");
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(10_000);
+		});
+
+		expect(container.textContent).toContain("连接不上控制面");
+		expect(container.textContent).toContain("连接控制面超时");
 	});
 
 	it("me() 自身 401 时停在登录表单，不会无限重挂", async () => {
