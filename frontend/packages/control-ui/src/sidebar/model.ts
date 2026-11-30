@@ -20,7 +20,7 @@ export interface SidebarGroup {
 	lastActivityAt: number;
 }
 
-/** UngroupedSessions 是不属于任何项目的在线会话。 */
+/** UngroupedSessions 是未进入任何项目分组的在线会话。 */
 export interface UngroupedSessions {
 	recent: SessionRef[];
 	total: number;
