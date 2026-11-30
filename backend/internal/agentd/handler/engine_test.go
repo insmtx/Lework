@@ -179,24 +179,32 @@ func TestEngineSessionCreateRoutesEngine(t *testing.T) {
 		t.Fatalf("default create = %d/%d, want 1/0", oc.createCalls, cx.createCalls)
 	}
 
+	result, err := h.Handle(ctx, "session.create", rawJSON(`{"directory":"/work"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session := result.(opencode.Session); session.Engine != engine.OpenCode {
+		t.Fatalf("created session engine = %q, want opencode", session.Engine)
+	}
+
 	if _, err := h.Handle(ctx, "session.create",
 		rawJSON(`{"directory":"/work","engine":"opencode"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if oc.createCalls != 2 || cx.createCalls != 0 {
-		t.Fatalf("opencode create = %d/%d, want 2/0", oc.createCalls, cx.createCalls)
+	if oc.createCalls != 3 || cx.createCalls != 0 {
+		t.Fatalf("opencode create = %d/%d, want 3/0", oc.createCalls, cx.createCalls)
 	}
 
-	result, err := h.Handle(ctx, "session.create",
+	result, err = h.Handle(ctx, "session.create",
 		rawJSON(`{"directory":"/work","engine":"codex"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cx.createCalls != 1 || oc.createCalls != 2 {
-		t.Fatalf("codex create = %d/%d, want 1/2", cx.createCalls, oc.createCalls)
+	if cx.createCalls != 1 || oc.createCalls != 3 {
+		t.Fatalf("codex create = %d/%d, want 1/3", cx.createCalls, oc.createCalls)
 	}
-	if session := result.(opencode.Session); session.ID != "thread-new" {
-		t.Fatalf("result = %#v, want thread-new", result)
+	if session := result.(opencode.Session); session.ID != "thread-new" || session.Engine != engine.Codex {
+		t.Fatalf("result = %#v, want thread-new tagged codex", result)
 	}
 
 	// The created thread is remembered even though its id is neither ses_ nor
@@ -422,6 +430,18 @@ func TestEngineNodeInfoReportsEngines(t *testing.T) {
 	}
 	if !strings.Contains(string(encoded), `"engines"`) {
 		t.Fatalf("node.info JSON %s missing engines", encoded)
+	}
+}
+
+func TestEngineLifecycleRequiresSupervisor(t *testing.T) {
+	ctx := context.Background()
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.AddEngine(engine.Codex, &fakeOpenCode{}, nil)
+
+	for _, method := range []string{"engine.start", "engine.restart", "engine.stop"} {
+		if _, err := h.Handle(ctx, method, rawJSON(`{"engine":"codex"}`)); err == nil {
+			t.Fatalf("%s accepted an engine without a supervisor", method)
+		}
 	}
 }
 

@@ -174,7 +174,7 @@ func engineStatusOf(sup SupervisorAPI) EngineStatus {
 }
 
 // resolveSupervisor returns the supervisor for a named engine or a stable
-// error for an empty/unknown name.
+// error for an empty/unknown name or an engine registered without one.
 func (h *Handler) resolveSupervisor(name string) (SupervisorAPI, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -183,7 +183,11 @@ func (h *Handler) resolveSupervisor(name string) (SupervisorAPI, error) {
 	if _, ok := h.engines[name]; !ok {
 		return nil, fmt.Errorf("engine: unknown engine %q", name)
 	}
-	return h.engineSupers[name], nil
+	sup := h.engineSupers[name]
+	if sup == nil {
+		return nil, fmt.Errorf("engine: no supervisor for %q", name)
+	}
+	return sup, nil
 }
 
 // listEngineStatuses covers every configured engine, including stopped ones.

@@ -467,6 +467,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err != nil {
 			return nil, err
 		}
+		if session.Engine == "" {
+			session.Engine = name
+		}
 		h.owners.put(session.ID, name)
 		return session, nil
 
