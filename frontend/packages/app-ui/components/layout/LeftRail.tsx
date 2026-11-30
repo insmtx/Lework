@@ -8,6 +8,7 @@ import {
 	ChevronsRight,
 	FolderGit2,
 	MessageSquare,
+	Network,
 	RefreshCcw,
 	Server,
 	Settings,
@@ -17,6 +18,7 @@ import {
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { APP_LOGO_SRC } from "../../assets";
+import { ProtectedImage } from "../avatar/ProtectedImage";
 import { useBrandIdentity } from "../private-deployment/useBrandIdentity";
 
 const LEFT_RAIL_COLLAPSED_WIDTH = 50;
@@ -237,14 +239,33 @@ export function LeftRail({
 			<div className="lework-brand">
 				<div className="lework-brand-main">
 					<div className="lework-logo-placeholder" aria-hidden="true">
-						<img
-							src={customBrandLogo ?? logoSrc}
-							alt=""
-							className="lework-logo-image"
-							onError={(event) => {
-								event.currentTarget.hidden = true;
-							}}
-						/>
+						{customBrandLogo ? (
+							<ProtectedImage
+								src={customBrandLogo}
+								alt=""
+								className="lework-logo-image"
+								fallback={
+									<img
+										src={logoSrc}
+										alt=""
+										className="lework-logo-image"
+										onError={(event) => {
+											event.currentTarget.hidden = true;
+										}}
+									/>
+								}
+							/>
+						) : (
+							<img
+								src={logoSrc}
+								alt=""
+								className="lework-logo-image"
+								onError={(event) => {
+									event.currentTarget.hidden = true;
+								}}
+							/>
+						)}
+						<Network className="size-5" />
 					</div>
 					<div className="lework-sidebar-expandable min-w-0">
 						<div className="lework-brand-title" title={brandName}>
