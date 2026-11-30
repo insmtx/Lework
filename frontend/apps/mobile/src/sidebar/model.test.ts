@@ -255,6 +255,69 @@ describe("buildSidebarGroups", () => {
 
 		expect(group.recent.map((row) => row.session.id)).toEqual(["s3", "s2", "s1"]);
 	});
+
+	it("归档会话让位给未归档，等待审批也不插队", () => {
+		const sessions = [
+			{ nodeID: "node-1", session: session("done", "2026-11-14T13:00:00Z") },
+			{ nodeID: "node-1", session: session("active", "2026-11-14T10:00:00Z") },
+		];
+		const [group] = buildSidebarGroups(
+			[project()],
+			sessions,
+			["node-1"],
+			undefined,
+			(_node, id) => (id === "done" ? "waiting_permission" : "idle"),
+			(_node, id) => id === "done",
+		);
+		expect(group.recent.map((row) => row.session.id)).toEqual(["active", "done"]);
+		expect(group.total).toBe(2);
+	});
+
+	it("全组归档时 lastActivityAt 退回归档会话时间", () => {
+		const archivedProject = project({
+			key: "archived",
+			canonical: "/work/archived",
+			nodes: [{ node_id: "node-1", online: true, last_seen: "" }],
+		});
+		const sessions = [
+			{
+				nodeID: "node-1",
+				session: session("old", "2026-11-01T10:00:00Z", {
+					projectID: "archived",
+					directory: "/work/archived",
+				}),
+			},
+		];
+
+		const [group] = buildSidebarGroups(
+			[archivedProject],
+			sessions,
+			["node-1"],
+			undefined,
+			undefined,
+			() => true,
+		);
+
+		expect(group.lastActivityAt).toBe(Date.parse("2026-11-01T10:00:00Z"));
+	});
+
+	it("组内还有未归档会话时 lastActivityAt 忽略归档会话", () => {
+		const sessions = [
+			{ nodeID: "node-1", session: session("archived", "2026-11-14T13:00:00Z") },
+			{ nodeID: "node-1", session: session("active", "2026-11-14T10:00:00Z") },
+		];
+
+		const [group] = buildSidebarGroups(
+			[project()],
+			sessions,
+			["node-1"],
+			undefined,
+			undefined,
+			(_node, id) => id === "archived",
+		);
+
+		expect(group.lastActivityAt).toBe(Date.parse("2026-11-14T10:00:00Z"));
+	});
 });
 
 describe("formatRelativeTime", () => {

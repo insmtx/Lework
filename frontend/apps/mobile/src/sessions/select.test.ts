@@ -71,6 +71,19 @@ describe("selectSiblingSessions", () => {
 			selectSiblingSessions(sessions, "global:/w/one", "/w/one").map((item) => item.id),
 		).toEqual(["one"]);
 	});
+
+	it("归档的兄弟会话排在最后", () => {
+		const sessions = [
+			session({ id: "done", projectID: "repo", updatedAt: "2026-11-12T00:00:00Z" }),
+			session({ id: "active", projectID: "repo", updatedAt: "2026-11-01T00:00:00Z" }),
+		];
+
+		expect(
+			selectSiblingSessions(sessions, "repo", "/w/repo", (item) => item.id === "done").map(
+				(item) => item.id,
+			),
+		).toEqual(["active", "done"]);
+	});
 });
 
 describe("sortSessionsByActivity", () => {
@@ -82,6 +95,15 @@ describe("sortSessionsByActivity", () => {
 		];
 		const sorted = sortSessionsByActivity(refs);
 		expect(sorted.map((ref) => ref.session.id)).toEqual(["new", "old", "unknown"]);
+	});
+
+	it("归档会话排到未归档之后", () => {
+		const refs = [
+			{ nodeID: "n1", session: session({ id: "done", updatedAt: "2026-11-30T04:00:00Z" }) },
+			{ nodeID: "n1", session: session({ id: "active", updatedAt: "2026-11-30T01:00:00Z" }) },
+		];
+		const sorted = sortSessionsByActivity(refs, (ref) => ref.session.id === "done");
+		expect(sorted.map((ref) => ref.session.id)).toEqual(["active", "done"]);
 	});
 });
 
