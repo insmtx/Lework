@@ -268,4 +268,7 @@ func TestRootRegistersCodexCommand(t *testing.T) {
 	if cmd.Flags().Lookup("config") != nil {
 		t.Fatal("legacy --config flag was added to lework codex")
 	}
+	if !isStandaloneCommand(cmd) {
+		t.Fatal("lework codex must skip the legacy CLI config setup")
+	}
 }
