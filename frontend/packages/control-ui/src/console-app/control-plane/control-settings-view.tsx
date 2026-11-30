@@ -1,13 +1,49 @@
 "use client";
 
-import { readServerBaseURL } from "@lework/store";
+import { isPrivateDeployment, readServerBaseURL } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
-import { Loader2, Server } from "lucide-react";
+import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { useControlApi } from "../../context";
 
 type Status = "checking" | "connected" | "failed";
+
+type DesktopUpdatePhase =
+	| "idle"
+	| "checking"
+	| "available"
+	| "downloading"
+	| "downloaded"
+	| "up-to-date"
+	| "error"
+	| "unsupported";
+
+type DesktopUpdateState = {
+	currentVersion: string;
+	phase: DesktopUpdatePhase;
+	message: string;
+	availableVersion?: string;
+	downloadedVersion?: string;
+	downloadUrl?: string;
+	progressPercent?: number;
+	canCheck: boolean;
+	canRestart: boolean;
+};
+
+type DesktopUpdates = {
+	getState: () => Promise<DesktopUpdateState>;
+	checkForUpdates: () => Promise<DesktopUpdateState>;
+	quitAndInstall: () => Promise<boolean>;
+	openExternal: (url: string) => Promise<boolean>;
+	subscribe: (listener: (state: DesktopUpdateState) => void) => () => void;
+};
+
+// control-ui 同时跑在 Web 和 Electron 里，只有桌面构建注入了这个桥。
+function getDesktopUpdates(): DesktopUpdates | null {
+	if (typeof window === "undefined") return null;
+	return (window as Window & { leworkDesktop?: DesktopUpdates }).leworkDesktop ?? null;
+}
 
 /**
  * ControlSettingsView 是 Web 与桌面共用的设置页：账号、服务地址与连接状态。
@@ -114,6 +150,8 @@ export function ControlSettingsView({
 						) : null}
 					</div>
 				</section>
+
+				<DesktopUpdateSection />
 			</div>
 
 			{editableAddress === true ? (
@@ -124,5 +162,102 @@ export function ControlSettingsView({
 				/>
 			) : null}
 		</div>
+	);
+}
+
+function DesktopUpdateSection() {
+	const bridge = getDesktopUpdates();
+	const [state, setState] = useState<DesktopUpdateState | null>(null);
+	const [busy, setBusy] = useState(false);
+
+	useEffect(() => {
+		if (!bridge) return;
+		let active = true;
+		void bridge.getState().then(
+			(next) => {
+				if (active) setState(next);
+			},
+			() => {
+				// 读取失败时保留空状态，页面仍可操作检查按钮。
+			},
+		);
+		const unsubscribe = bridge.subscribe((next) => setState(next));
+		return () => {
+			active = false;
+			unsubscribe();
+		};
+	}, [bridge]);
+
+	if (!bridge || isPrivateDeployment) return null;
+
+	const check = async () => {
+		setBusy(true);
+		try {
+			setState(await bridge.checkForUpdates());
+		} catch {
+			setState((prev) =>
+				prev ? { ...prev, phase: "error", message: "检查更新失败，请稍后重试" } : prev,
+			);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const checking = busy || state?.phase === "checking";
+	const downloading = state?.phase === "downloading";
+	const downloadUrl = state?.downloadUrl;
+	const message =
+		state?.phase === "up-to-date" ? "当前已是最新版本" : state?.message || "尚未检查更新";
+
+	return (
+		<section className="mt-5 max-w-2xl space-y-4 rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
+			<div className="flex items-start justify-between gap-4">
+				<div className="min-w-0">
+					<p className="text-xs text-[var(--lework-text-muted)]">应用版本</p>
+					<p className="mt-1 text-sm font-medium text-[var(--lework-text-strong)]">
+						v{state?.currentVersion ?? "0.0.0"}
+					</p>
+					<p className="mt-1 text-xs text-[var(--lework-text-muted)]">{message}</p>
+				</div>
+				<div className="flex shrink-0 items-center gap-2">
+					{state?.phase === "available" && downloadUrl ? (
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void bridge.openExternal(downloadUrl)}
+						>
+							<Download className="size-3.5" />
+							下载安装包
+						</Button>
+					) : null}
+					{state?.phase === "downloaded" ? (
+						<Button size="sm" onClick={() => void bridge.quitAndInstall()}>
+							重启并安装
+						</Button>
+					) : null}
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => void check()}
+						disabled={state?.canCheck !== true || checking || downloading}
+					>
+						{checking ? (
+							<Loader2 className="size-3.5 animate-spin" />
+						) : (
+							<RefreshCcw className="size-3.5" />
+						)}
+						检查更新
+					</Button>
+				</div>
+			</div>
+			{downloading && typeof state?.progressPercent === "number" ? (
+				<div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+					<div
+						className="h-full rounded-full bg-[var(--lework-primary)]"
+						style={{ width: `${Math.max(0, Math.min(state.progressPercent, 100))}%` }}
+					/>
+				</div>
+			) : null}
+		</section>
 	);
 }

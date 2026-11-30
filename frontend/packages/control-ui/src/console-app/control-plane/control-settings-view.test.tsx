@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const storeMock = vi.hoisted(() => ({ isPrivateDeployment: false }));
 
 vi.mock("../../context", () => ({
 	useControlApi: () => ({
@@ -15,6 +17,9 @@ vi.mock("../../context", () => ({
 	}),
 }));
 vi.mock("@lework/store", () => ({
+	get isPrivateDeployment() {
+		return storeMock.isPrivateDeployment;
+	},
 	readServerBaseURL: () => "https://cp.example.com/v1",
 	saveServerBaseURL: vi.fn(),
 	testServerConnection: vi.fn(),
@@ -22,7 +27,34 @@ vi.mock("@lework/store", () => ({
 
 import { ControlSettingsView } from "./control-settings-view";
 
-afterEach(cleanup);
+const idleState = {
+	currentVersion: "1.2.3",
+	phase: "idle" as const,
+	message: "准备检查更新",
+	canCheck: true,
+	canRestart: false,
+};
+
+function installBridge(overrides: { getState?: ReturnType<typeof vi.fn> } = {}) {
+	const bridge = {
+		getState: vi.fn().mockResolvedValue(idleState),
+		checkForUpdates: vi
+			.fn()
+			.mockResolvedValue({ ...idleState, phase: "up-to-date", message: "已是最新版本" }),
+		quitAndInstall: vi.fn().mockResolvedValue(true),
+		openExternal: vi.fn().mockResolvedValue(true),
+		subscribe: vi.fn(() => () => undefined),
+		...overrides,
+	};
+	(window as Window & { leworkDesktop?: unknown }).leworkDesktop = bridge;
+	return bridge;
+}
+
+afterEach(() => {
+	cleanup();
+	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
+	storeMock.isPrivateDeployment = false;
+});
 
 describe("ControlSettingsView", () => {
 	it("shows the account, address and desktop edit action", async () => {
@@ -30,5 +62,56 @@ describe("ControlSettingsView", () => {
 		expect(await screen.findByText("admin@example.com")).toBeTruthy();
 		expect(screen.getByText("https://cp.example.com/v1")).toBeTruthy();
 		expect(screen.getByText("修改服务地址")).toBeTruthy();
+	});
+
+	it("hides manual update check in web builds", () => {
+		render(<ControlSettingsView />);
+		expect(screen.queryByText("检查更新")).toBeNull();
+	});
+
+	it("shows the version and checks for updates", async () => {
+		const bridge = installBridge();
+		render(<ControlSettingsView />);
+		expect(await screen.findByText("v1.2.3")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+
+		await waitFor(() => expect(bridge.checkForUpdates).toHaveBeenCalledTimes(1));
+		expect(await screen.findByText("当前已是最新版本")).toBeTruthy();
+	});
+
+	it("disables checking when canCheck is false", async () => {
+		installBridge({ getState: vi.fn().mockResolvedValue({ ...idleState, canCheck: false }) });
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("v1.2.3")).toBeTruthy();
+		expect((screen.getByRole("button", { name: "检查更新" }) as HTMLButtonElement).disabled).toBe(
+			true,
+		);
+	});
+
+	it("hides the update section for private deployments", async () => {
+		storeMock.isPrivateDeployment = true;
+		installBridge();
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("admin@example.com")).toBeTruthy();
+		expect(screen.queryByText("检查更新")).toBeNull();
+	});
+
+	it("degrades when getState rejects", async () => {
+		installBridge({ getState: vi.fn().mockRejectedValue(new Error("boom")) });
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("admin@example.com")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "检查更新" })).toBeTruthy();
+	});
+
+	it("omits the download action when available has no downloadUrl", async () => {
+		installBridge({ getState: vi.fn().mockResolvedValue({ ...idleState, phase: "available" }) });
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("v1.2.3")).toBeTruthy();
+		expect(screen.queryByText("下载安装包")).toBeNull();
 	});
 });
