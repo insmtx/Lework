@@ -113,6 +113,20 @@ export function rewriteSetCookie(
 }
 
 /**
+ * upstreamPathPrefix 取 base URL 的部署路径前缀，用于把子路径部署的请求转回
+ * 同一个前缀；根部署与不可解析的 base 返回空串，保持原有转发路径不变。
+ */
+function upstreamPathPrefix(base: string): string {
+	let pathname: string;
+	try {
+		pathname = new URL(base).pathname;
+	} catch {
+		return "";
+	}
+	return pathname.replace(/\/+$/, "");
+}
+
+/**
  * upstreamForPath 只放行 `/api` 与 `/v1`，其余交给静态文件。
  *
  * `/v1` 的配置地址通常带结尾 `/v1`，拼接前去掉，避免出现 `/v1/v1`。
@@ -122,11 +136,12 @@ export function upstreamForPath(
 	upstreams: Upstreams,
 ): { base: string; path: string; kind: "api" | "legacy" } | null {
 	if (path === "/api" || path.startsWith("/api/") || path.startsWith("/api?")) {
-		return { base: upstreams.controlPlaneBaseURL.replace(/\/+$/, ""), path, kind: "api" };
+		const base = upstreams.controlPlaneBaseURL.replace(/\/+$/, "");
+		return { base, path: `${upstreamPathPrefix(base)}${path}`, kind: "api" };
 	}
 	if (path === "/v1" || path.startsWith("/v1/") || path.startsWith("/v1?")) {
 		const base = upstreams.apiBaseURL.replace(/\/+$/, "").replace(/\/v1$/, "");
-		return { base, path, kind: "legacy" };
+		return { base, path: `${upstreamPathPrefix(base)}${path}`, kind: "legacy" };
 	}
 	return null;
 }
