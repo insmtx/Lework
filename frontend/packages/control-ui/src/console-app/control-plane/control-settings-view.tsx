@@ -168,6 +168,7 @@ export function ControlSettingsView({
 function DesktopUpdateSection() {
 	const bridge = getDesktopUpdates();
 	const [state, setState] = useState<DesktopUpdateState | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
@@ -178,7 +179,7 @@ function DesktopUpdateSection() {
 				if (active) setState(next);
 			},
 			() => {
-				// 读取失败时保留空状态，页面仍可操作检查按钮。
+				if (active) setLoadFailed(true);
 			},
 		);
 		const unsubscribe = bridge.subscribe((next) => setState(next));
@@ -194,6 +195,7 @@ function DesktopUpdateSection() {
 		setBusy(true);
 		try {
 			setState(await bridge.checkForUpdates());
+			setLoadFailed(false);
 		} catch {
 			setState((prev) =>
 				prev ? { ...prev, phase: "error", message: "检查更新失败，请稍后重试" } : prev,
@@ -206,8 +208,11 @@ function DesktopUpdateSection() {
 	const checking = busy || state?.phase === "checking";
 	const downloading = state?.phase === "downloading";
 	const downloadUrl = state?.downloadUrl;
-	const message =
-		state?.phase === "up-to-date" ? "当前已是最新版本" : state?.message || "尚未检查更新";
+	const message = loadFailed
+		? "读取更新状态失败，请手动检查"
+		: state?.phase === "up-to-date"
+			? "当前已是最新版本"
+			: state?.message || "尚未检查更新";
 
 	return (
 		<section className="mt-5 max-w-2xl space-y-4 rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
@@ -239,7 +244,7 @@ function DesktopUpdateSection() {
 						variant="outline"
 						size="sm"
 						onClick={() => void check()}
-						disabled={state?.canCheck !== true || checking || downloading}
+						disabled={(state !== null && state.canCheck !== true) || checking || downloading}
 					>
 						{checking ? (
 							<Loader2 className="size-3.5 animate-spin" />

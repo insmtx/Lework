@@ -103,8 +103,40 @@ describe("ControlSettingsView", () => {
 		installBridge({ getState: vi.fn().mockRejectedValue(new Error("boom")) });
 		render(<ControlSettingsView />);
 
-		expect(await screen.findByText("admin@example.com")).toBeTruthy();
-		expect(screen.getByRole("button", { name: "检查更新" })).toBeTruthy();
+		expect(await screen.findByText("读取更新状态失败，请手动检查")).toBeTruthy();
+		expect((screen.getByRole("button", { name: "检查更新" }) as HTMLButtonElement).disabled).toBe(
+			false,
+		);
+	});
+
+	it("opens the download url when an update is available", async () => {
+		const bridge = installBridge({
+			getState: vi.fn().mockResolvedValue({
+				...idleState,
+				phase: "available",
+				downloadUrl: "https://example.com/lework.deb",
+			}),
+		});
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("v1.2.3")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "下载安装包" }));
+
+		await waitFor(() =>
+			expect(bridge.openExternal).toHaveBeenCalledWith("https://example.com/lework.deb"),
+		);
+	});
+
+	it("restarts into the downloaded update", async () => {
+		const bridge = installBridge({
+			getState: vi.fn().mockResolvedValue({ ...idleState, phase: "downloaded", canRestart: true }),
+		});
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("v1.2.3")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "重启并安装" }));
+
+		await waitFor(() => expect(bridge.quitAndInstall).toHaveBeenCalledTimes(1));
 	});
 
 	it("omits the download action when available has no downloadUrl", async () => {
