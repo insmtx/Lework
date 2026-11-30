@@ -2,7 +2,7 @@
 
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, Loader2, RefreshCw } from "lucide-react";
 import type { ReactElement } from "react";
 import { engineLabel, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
@@ -24,6 +24,8 @@ export interface SessionSidebarProps {
 	error: string | null;
 	stateOf: (nodeID: string, sessionID: string) => SessionState | undefined;
 	pendingOf: (nodeID: string, sessionID: string) => number;
+	archivedOf?: (nodeID: string, sessionID: string) => boolean;
+	onToggleArchived?: (nodeID: string, sessionID: string) => void;
 	onRefresh: () => void;
 }
 
@@ -46,10 +48,18 @@ export function SessionSidebar({
 	error,
 	stateOf,
 	pendingOf,
+	archivedOf,
+	onToggleArchived,
 	onRefresh,
 }: SessionSidebarProps): ReactElement {
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
-	const { groups, ungrouped } = buildSidebarGroups(projects, sessions, onlineNodeIDs, stateOf);
+	const { groups, ungrouped } = buildSidebarGroups(
+		projects,
+		sessions,
+		onlineNodeIDs,
+		stateOf,
+		archivedOf,
+	);
 	const visibleGroups = groups.filter((group) => group.total > 0);
 
 	const selectedKey =
@@ -64,6 +74,7 @@ export function SessionSidebar({
 			const nodeStyle = nodeColorStyle(node?.color);
 			const pending = pendingOf(ref.nodeID, ref.session.id);
 			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
+			const archived = archivedOf?.(ref.nodeID, ref.session.id) ?? false;
 			return (
 				<div
 					key={rowKey}
@@ -75,36 +86,58 @@ export function SessionSidebar({
 							: "hover:bg-muted",
 					)}
 				>
-					<button
-						type="button"
-						onClick={() => onSelectSession(ref.nodeID, ref.session.id)}
-						className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left"
-					>
-						<span className="min-w-0 flex-1">
-							<span className="block truncate text-sm font-medium">
-								{ref.session.title || ref.session.id}
-							</span>
-							<span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+					<div className="flex w-full min-w-0 items-start gap-1 px-2 py-1.5">
+						{onToggleArchived ? (
+							<button
+								type="button"
+								onClick={() => onToggleArchived(ref.nodeID, ref.session.id)}
+								aria-label={archived ? "取消归档" : "归档会话"}
+								aria-pressed={archived}
+								className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+							>
+								{archived ? (
+									<ArchiveRestore className="size-3.5" />
+								) : (
+									<Archive className="size-3.5" />
+								)}
+							</button>
+						) : null}
+						<button
+							type="button"
+							onClick={() => onSelectSession(ref.nodeID, ref.session.id)}
+							className="flex min-w-0 flex-1 items-start gap-2 rounded-lg text-left"
+						>
+							<span className="min-w-0 flex-1">
 								<span
 									className={cn(
-										"size-2 shrink-0 rounded-full",
-										nodeStyle ? nodeStyle.dot : "bg-muted-foreground/40",
+										"block truncate text-sm font-medium",
+										archived && "text-muted-foreground line-through",
 									)}
-								/>
-								<span className="truncate">{node?.name ?? ref.nodeID}</span>
-								<span aria-hidden>·</span>
-								<span className="shrink-0">{engineLabel(sessionEngine(ref.session))}</span>
-								<span aria-hidden>·</span>
-								<span className="shrink-0">{formatRelativeTime(ref.session.updatedAt)}</span>
+								>
+									{ref.session.title || ref.session.id}
+								</span>
+								<span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+									<span
+										className={cn(
+											"size-2 shrink-0 rounded-full",
+											nodeStyle ? nodeStyle.dot : "bg-muted-foreground/40",
+										)}
+									/>
+									<span className="truncate">{node?.name ?? ref.nodeID}</span>
+									<span aria-hidden>·</span>
+									<span className="shrink-0">{engineLabel(sessionEngine(ref.session))}</span>
+									<span aria-hidden>·</span>
+									<span className="shrink-0">{formatRelativeTime(ref.session.updatedAt)}</span>
+								</span>
 							</span>
-						</span>
-						{pending > 0 ? (
-							<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
-								<span className="size-1.5 rounded-full bg-amber-500" />
-								{pending}
-							</span>
-						) : null}
-					</button>
+							{pending > 0 ? (
+								<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+									<span className="size-1.5 rounded-full bg-amber-500" />
+									{pending}
+								</span>
+							) : null}
+						</button>
+					</div>
 				</div>
 			);
 		});
