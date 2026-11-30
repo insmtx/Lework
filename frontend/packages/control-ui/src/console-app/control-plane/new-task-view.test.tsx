@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NewTaskView } from "./new-task-view";
+
+const { mockClient } = vi.hoisted(() => ({
+	mockClient: {
+		listNodes: vi.fn(),
+		listProjects: vi.fn(),
+		listSessions: vi.fn(),
+		getOverview: vi.fn(),
+		createSession: vi.fn(),
+		sendPrompt: vi.fn(),
+		uploadFile: vi.fn(),
+		createProject: vi.fn(),
+	},
+}));
+
+vi.mock("../../context", () => ({ useControlApi: () => ({ client: mockClient }) }));
+
+beforeEach(() => {
+	mockClient.listNodes.mockResolvedValue([
+		{ id: "n1", name: "本机", connected: true, capabilities: [], workspace_roots: ["/work/demo"] },
+	]);
+	mockClient.listProjects.mockResolvedValue([
+		{
+			key: "p1",
+			id: "p1",
+			canonical: "/work/demo",
+			alias: "演示",
+			nodes: [{ node_id: "n1", online: true, last_seen: "" }],
+			last_seen: "",
+		},
+	]);
+	mockClient.listSessions.mockResolvedValue([]);
+	mockClient.getOverview.mockResolvedValue([]);
+	mockClient.createSession.mockResolvedValue({ id: "s1", directory: "/work/demo" });
+	mockClient.sendPrompt.mockResolvedValue("ok");
+});
+
+afterEach(() => {
+	cleanup();
+	vi.clearAllMocks();
+});
+
+describe("NewTaskView", () => {
+	it("默认落到我的目录，发送后打开会话", async () => {
+		const onOpenSession = vi.fn();
+		render(<NewTaskView onOpenSession={onOpenSession} />);
+
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "修复登录" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+
+		await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("n1", "s1"));
+		expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/work/demo", undefined);
+	});
+
+	it("选择项目后使用该项目的目录", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "p1",
+				id: "p1",
+				canonical: "/work/demo",
+				nodes: [{ node_id: "n1", online: true, last_seen: "", canonical: "/box/demo" }],
+				last_seen: "",
+			},
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		await screen.findByRole("option", { name: "demo" });
+		fireEvent.change(screen.getByLabelText("选择项目"), { target: { value: "p1" } });
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "x" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() =>
+			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/box/demo", undefined),
+		);
+	});
+
+	it("新建项目后用返回的 canonical 发送", async () => {
+		mockClient.createProject.mockResolvedValue({ canonical: "/work/demo/new" });
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		fireEvent.change(screen.getByLabelText("选择项目"), { target: { value: "__new__" } });
+		fireEvent.change(screen.getByLabelText("项目名"), { target: { value: "new" } });
+		fireEvent.click(screen.getByText("创建"));
+		await waitFor(() => expect(mockClient.createProject).toHaveBeenCalledWith("n1", "new"));
+		await waitFor(() => expect(screen.queryByLabelText("项目名")).toBeNull());
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "x" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() =>
+			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/work/demo/new", undefined),
+		);
+	});
+
+	it("离线节点不可选，发送禁用", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{ id: "n1", name: "本机", connected: false, capabilities: [] },
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		expect(screen.getByLabelText("发送任务")).toBeDisabled();
+		expect(screen.getByText(/没有可用的电脑/)).toBeTruthy();
+	});
+});
