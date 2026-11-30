@@ -384,6 +384,88 @@ func TestSupervisorTrackedProcessTimeoutStopsWithoutRespawn(t *testing.T) {
 	}
 }
 
+func TestSupervisorBlockedProbeIsBoundedAndChildStopped(t *testing.T) {
+	calls := 0
+	probe := func(ctx context.Context, _, _ string) error {
+		calls++
+		if calls == 1 {
+			// Let Ensure spawn; every following probe hangs mid-handshake.
+			return fmt.Errorf("dial: %w", syscall.ECONNREFUSED)
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	proc := &fakeProcess{}
+	spawner := &fakeSpawner{proc: proc}
+	sup := NewSupervisor(SupervisorConfig{Binary: "codex", Port: 4300, Probe: probe}, spawner)
+	sup.pollInterval = time.Millisecond
+	sup.startupTimeout = 20 * time.Millisecond
+
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := sup.Ensure(context.Background())
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Ensure() error = nil, want a probe timeout")
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("Ensure() took %s, want it bounded by the startup timeout", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ensure() did not return; a blocked probe was not bounded")
+	}
+
+	if spawner.callCount() != 1 {
+		t.Fatalf("spawner calls = %d, want 1", spawner.callCount())
+	}
+	if !proc.isStopped() {
+		t.Fatal("child was not stopped after the probe deadline")
+	}
+	status := sup.Status()
+	if status.Running {
+		t.Fatal("Status().Running = true, want false")
+	}
+	if status.Error == "" {
+		t.Fatal("Status().Error is empty, want the probe timeout")
+	}
+}
+
+func TestSupervisorBlockedInitialProbeIsBounded(t *testing.T) {
+	probe := func(ctx context.Context, _, _ string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	spawner := &fakeSpawner{proc: &fakeProcess{}}
+	sup := NewSupervisor(SupervisorConfig{Binary: "codex", Port: 4300, Probe: probe}, spawner)
+	sup.startupTimeout = 20 * time.Millisecond
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := sup.Ensure(context.Background())
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Ensure() error = nil, want a probe timeout")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ensure() did not return; the initial probe was not bounded")
+	}
+	if spawner.callCount() != 0 {
+		t.Fatalf("spawner calls = %d, want 0 when the initial probe hangs", spawner.callCount())
+	}
+	if sup.Status().Error == "" {
+		t.Fatal("Status().Error is empty, want the probe timeout")
+	}
+}
+
 func TestSupervisorStopLeavesAttachedServiceRunning(t *testing.T) {
 	probe := &fakeProbe{} // healthy foreign service
 	spawner := &fakeSpawner{proc: &fakeProcess{}}

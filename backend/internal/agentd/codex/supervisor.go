@@ -140,7 +140,14 @@ func (s *Supervisor) Status() Status {
 
 // ensureLocked implements Ensure while the caller holds s.mu.
 func (s *Supervisor) ensureLocked(ctx context.Context) (Status, error) {
-	probeErr := s.probe(ctx)
+	// One deadline bounds the initial probe and every poll from it. Without
+	// this, a probe whose handshake never completes would hang Ensure while
+	// holding the lock, blocking Status/Stop/Restart indefinitely.
+	timeout := s.probeTimeout()
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	probeErr := s.probe(probeCtx)
 	if probeErr == nil {
 		if s.proc != nil {
 			return s.setStatus(true, modeManaged), nil
@@ -151,7 +158,7 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (Status, error) {
 	// A tracked child that is not answering yet (booting) or died must not be
 	// duplicated on the same port. Wait for it instead.
 	if s.proc != nil {
-		if err := s.waitHealthy(ctx); err != nil {
+		if err := s.waitHealthy(probeCtx, timeout); err != nil {
 			return s.abandon(ctx, s.proc, err)
 		}
 		return s.setStatus(true, modeManaged), nil
@@ -184,7 +191,7 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (Status, error) {
 	}
 	s.proc = proc
 
-	if err := s.waitHealthy(ctx); err != nil {
+	if err := s.waitHealthy(probeCtx, timeout); err != nil {
 		return s.abandon(ctx, proc, err)
 	}
 	return s.setStatus(true, modeManaged), nil
@@ -252,20 +259,25 @@ func (s *Supervisor) stopLocked(ctx context.Context) error {
 	return nil
 }
 
-// waitHealthy polls until app-server answers, ctx ends, or the startup
-// deadline passes. The first probe runs immediately.
-func (s *Supervisor) waitHealthy(ctx context.Context) error {
-	timeout := s.startupTimeout
-	if timeout <= 0 {
-		timeout = healthTimeout
+// probeTimeout is the Ensure-wide probe budget. It is also the startup poll
+// deadline; tests shrink startupTimeout to avoid sleeping.
+func (s *Supervisor) probeTimeout() time.Duration {
+	if s.startupTimeout <= 0 {
+		return healthTimeout
 	}
+	return s.startupTimeout
+}
+
+// waitHealthy polls until app-server answers or ctx ends. ctx carries the
+// Ensure deadline, so every probe is bounded: a handshake that never completes
+// unwinds at the deadline instead of holding the supervisor lock forever. The
+// first probe runs immediately.
+func (s *Supervisor) waitHealthy(ctx context.Context, timeout time.Duration) error {
 	interval := s.pollInterval
 	if interval <= 0 {
 		interval = healthPollInterval
 	}
 
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -278,9 +290,10 @@ func (s *Supervisor) waitHealthy(ctx context.Context) error {
 
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return fmt.Errorf("codex app-server not healthy after %s: %w", timeout, lastErr)
+			}
 			return fmt.Errorf("wait for codex app-server: %w", ctx.Err())
-		case <-deadline.C:
-			return fmt.Errorf("codex app-server not healthy after %s: %w", timeout, lastErr)
 		case <-ticker.C:
 		}
 	}
