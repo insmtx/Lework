@@ -94,3 +94,6 @@ frontend/apps/mobile/expo-env.d.ts
 backend/internal/controlplane/webui/dist/*
 !backend/internal/controlplane/webui/dist/.gitkeep
 deployments/dev*/
+
+# SDD 临时工作区（subagent-driven-development 的 ledger 与 review 包）
+.superpowers/
