@@ -54,8 +54,6 @@ function permissionFromEvent(event: ControlEvent): PermissionRequest | null {
 export interface ControlConsoleProps {
 	/** 优先选中的节点；不存在或未连接时回落到默认选择。 */
 	initialNodeID?: string | null;
-	/** 会话目录过滤；workspace 详情页用它锁定到单个 OpenCode workspace。 */
-	initialDirectory?: string;
 	/** 初始选中的会话（来自审批聚合的深链）。 */
 	initialSessionID?: string | null;
 	/** 宿主接管「新任务」入口时提供；未提供则侧栏隐藏该按钮。 */
@@ -69,11 +67,10 @@ export interface ControlConsoleProps {
  *
  * 控制面内嵌页与 PC 工作区详情页共用它：节点、会话、消息、审批、Diff、文件、
  * 终端的行为只有这一份实现，宿主只通过 `ControlApiProvider` 提供客户端与
- * 传输地址。页面级差异（工作区过滤、深链选中）通过 props 注入。
+ * 传输地址。页面级差异（深链选中、侧栏跳转）通过 props 注入。
  */
 export function ControlConsole({
 	initialNodeID,
-	initialDirectory,
 	initialSessionID,
 	onNewTask,
 	onOpenProject,
@@ -89,7 +86,6 @@ export function ControlConsole({
 	const [sessions, setSessions] = useState<Session[]>([]);
 	const [sessionsError, setSessionsError] = useState<string | null>(null);
 	const [sessionsRefresh, setSessionsRefresh] = useState(0);
-	const [sessionDirectory] = useState(initialDirectory ?? "");
 	const [selectedSessionID, setSelectedSessionID] = useState<string | null>(
 		initialSessionID ?? null,
 	);
@@ -201,7 +197,7 @@ export function ControlConsole({
 		let cancelled = false;
 		setSessionsError(null);
 		client
-			.listSessions(selectedNodeID, sessionDirectory)
+			.listSessions(selectedNodeID)
 			.then((result) => {
 				if (cancelled) return;
 				setSessions(result);
@@ -219,7 +215,7 @@ export function ControlConsole({
 		return () => {
 			cancelled = true;
 		};
-	}, [initialSessionID, selectedNodeID, sessionDirectory, sessionsRefresh]);
+	}, [initialSessionID, selectedNodeID, sessionsRefresh]);
 
 	// 事件没有重放：选中会话先用快照补齐，再把事件新增的卡片并入。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: permissionsRefresh forces a refetch
@@ -481,7 +477,7 @@ export function ControlConsole({
 
 	const send = async (text: string, files: File[]) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
-		const directory = selectedSession?.directory || sessionDirectory;
+		const directory = selectedSession?.directory;
 		if (!directory) throw new Error("Session has no working directory");
 		setSending(true);
 		try {

@@ -26,9 +26,8 @@ vi.mock("@lework/control-ui", async (importOriginal) => {
 				<div>chat</div>
 			),
 		WorkspacesView: marker("workspaces"),
-		WorkspaceConsole: ({ projectKey }: { projectKey: string }) => (
-			<div>{`workspace:${projectKey}`}</div>
-		),
+		NewTaskView: marker("new-task"),
+		ProjectView: ({ projectKey }: { projectKey: string }) => <div>{`project:${projectKey}`}</div>,
 		ProjectFilesView: ({ projectKey }: { projectKey: string }) => (
 			<div>{`workspace-files:${projectKey}`}</div>
 		),
@@ -67,9 +66,9 @@ describe("desktop routes", () => {
 	}
 
 	it("renders the five-entry routes", async () => {
-		expect(await renderAt("/chat")).toContain("chat");
+		expect(await renderAt("/chat")).toContain("new-task");
 		expect(await renderAt("/workspaces")).toContain("workspaces");
-		expect(await renderAt("/workspaces/p1")).toContain("workspace:p1");
+		expect(await renderAt("/workspaces/p1")).toContain("project:p1");
 		expect(await renderAt("/workspaces/p1/files")).toContain("workspace-files:p1");
 		expect(await renderAt("/workspaces/console?node=n&session=s")).toContain("console:n:s");
 		expect(await renderAt("/nodes")).toContain("nodes");
@@ -79,7 +78,7 @@ describe("desktop routes", () => {
 
 	it("redirects legacy paths to the new information architecture", async () => {
 		expect(await renderAt("/projects/p1")).toContain("workspaces");
-		expect(await renderAt("/workbench")).toContain("chat");
-		expect(await renderAt("/unknown")).toContain("chat");
+		expect(await renderAt("/workbench")).toContain("new-task");
+		expect(await renderAt("/unknown")).toContain("new-task");
 	});
 });

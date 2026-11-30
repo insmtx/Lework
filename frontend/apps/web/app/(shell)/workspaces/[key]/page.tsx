@@ -1,28 +1,24 @@
 "use client";
 
-import { WorkspaceConsole, consoleRoutes } from "@lework/control-ui";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import {
+	consoleRoutes,
+	consoleSessionPath,
+	ProjectView,
+	workspaceFilesPath,
+} from "@lework/control-ui";
+import { useParams, useRouter } from "next/navigation";
 
-function WorkspaceConsoleRoute() {
+export default function ProjectPage() {
 	const params = useParams<{ key: string }>();
-	const search = useSearchParams();
 	const router = useRouter();
 	const key = decodeURIComponent(params.key);
 
 	return (
-		<WorkspaceConsole
+		<ProjectView
 			projectKey={key}
-			initialSessionID={search.get("session")}
 			onBack={() => router.push(consoleRoutes.workspaces)}
+			onOpenSession={(node, session) => router.push(consoleSessionPath(node, session))}
+			onOpenFiles={() => router.push(workspaceFilesPath(key))}
 		/>
-	);
-}
-
-export default function WorkspaceDetailPage() {
-	return (
-		<Suspense fallback={null}>
-			<WorkspaceConsoleRoute />
-		</Suspense>
 	);
 }

@@ -2,15 +2,17 @@
 
 import {
 	consoleRoutes,
+	consoleSessionPath,
 	ProjectFilesView,
-	WorkspaceConsole,
+	ProjectView,
 	WorkspacesView,
 } from "@lework/control-ui";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 // 静态导出无法预渲染 /workspaces/[key]，工作区详情改用查询参数承载。
-const workspacePath = (key: string) => `${consoleRoutes.workspaces}?project=${encodeURIComponent(key)}`;
+const workspacePath = (key: string) =>
+	`${consoleRoutes.workspaces}?project=${encodeURIComponent(key)}`;
 
 function WorkspacesWithQuery() {
 	const router = useRouter();
@@ -22,7 +24,14 @@ function WorkspacesWithQuery() {
 		return <ProjectFilesView projectKey={projectKey} onBack={back} />;
 	}
 	if (projectKey) {
-		return <WorkspaceConsole projectKey={projectKey} onBack={back} />;
+		return (
+			<ProjectView
+				projectKey={projectKey}
+				onBack={back}
+				onOpenSession={(node, session) => router.push(consoleSessionPath(node, session))}
+				onOpenFiles={() => router.push(`${workspacePath(projectKey)}&files=1`)}
+			/>
+		);
 	}
 	return (
 		<WorkspacesView

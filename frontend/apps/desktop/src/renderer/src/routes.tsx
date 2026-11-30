@@ -3,10 +3,11 @@ import {
 	ControlSettingsView,
 	consoleRoutes,
 	consoleSessionPath,
+	NewTaskView,
 	NodesView,
 	PendingView,
 	ProjectFilesView,
-	WorkspaceConsole,
+	ProjectView,
 	WorkspacesView,
 	workspaceFilesPath,
 	workspacePath,
@@ -19,10 +20,10 @@ export function AppRoutes() {
 	return (
 		<Routes>
 			<Route path="/" element={<Navigate to={consoleRoutes.chat} replace />} />
-			<Route path={consoleRoutes.chat} element={<ControlConsole />} />
+			<Route path={consoleRoutes.chat} element={<NewTaskRoute />} />
 			<Route path={consoleRoutes.workspaces} element={<WorkspacesRoute />} />
 			<Route path={consoleRoutes.workspaces + "/:key/files"} element={<ProjectFilesRoute />} />
-			<Route path={consoleRoutes.workspaces + "/:key"} element={<WorkspaceConsoleRoute />} />
+			<Route path={consoleRoutes.workspaces + "/:key"} element={<ProjectViewRoute />} />
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
 			<Route path={consoleRoutes.nodes} element={<NodesView />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
@@ -56,25 +57,41 @@ function ProjectFilesRoute() {
 	return <ProjectFilesView projectKey={key} onBack={() => navigate(consoleRoutes.workspaces)} />;
 }
 
-function WorkspaceConsoleRoute() {
-	const { key = "" } = useParams();
-	const [search] = useSearchParams();
+function NewTaskRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<WorkspaceConsole
+		<NewTaskView
+			onOpenSession={(nodeID, sessionID) => navigate(consoleSessionPath(nodeID, sessionID))}
+		/>
+	);
+}
+
+function ProjectViewRoute() {
+	const { key = "" } = useParams();
+	const navigate = useNavigate();
+
+	return (
+		<ProjectView
 			projectKey={key}
-			initialSessionID={search.get("session")}
 			onBack={() => navigate(consoleRoutes.workspaces)}
+			onOpenSession={(nodeID, sessionID) => navigate(consoleSessionPath(nodeID, sessionID))}
+			onOpenFiles={() => navigate(workspaceFilesPath(key))}
 		/>
 	);
 }
 
 function ConsoleRoute() {
 	const [search] = useSearchParams();
+	const navigate = useNavigate();
 
 	return (
-		<ControlConsole initialNodeID={search.get("node")} initialSessionID={search.get("session")} />
+		<ControlConsole
+			initialNodeID={search.get("node")}
+			initialSessionID={search.get("session")}
+			onNewTask={() => navigate(consoleRoutes.chat)}
+			onOpenProject={(key) => navigate(workspacePath(key))}
+		/>
 	);
 }
 
