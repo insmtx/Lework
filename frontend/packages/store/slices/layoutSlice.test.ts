@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { projectApi } from "../api/projectApi";
+import { useAppStore } from "../appStore";
 import * as authStorage from "../utils/authStorage";
 import type { Project, ProjectMember } from "./layoutSlice";
 import {
@@ -305,5 +306,11 @@ describe("LayoutActionImpl.fetchProjects", () => {
 		expect(list).toHaveBeenCalledWith({ offset: 0, limit: PROJECT_LIST_PAGE_SIZE });
 		expect(state.projects).toHaveLength(PROJECT_LIST_PAGE_SIZE + 1);
 		expect(state.projects.some((project) => project.id === "project-local")).toBe(true);
+	});
+});
+
+describe("layoutSlice 初始状态", () => {
+	it("不再包含旧的 navGroups 侧栏分组", () => {
+		expect("navGroups" in useAppStore.getState()).toBe(false);
 	});
 });
