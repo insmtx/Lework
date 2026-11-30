@@ -4,7 +4,7 @@
 
 > 模块路径 `github.com/insmtx/lework`，Go 1.25.0（见 `go.mod`）。
 >
-> 产品定位：**个人用户、单用户多节点的 OpenCode 控制面**。企业级只描述工程质量与私有化能力，不是当前功能承诺。旧企业版/项目制文档在 `docs/archive/`，不要据此推断当前实现。
+> 产品定位：**个人用户、单用户多节点的 OpenCode 控制面**。**移动端是一等公民**：主要操作要能在 `frontend/apps/mobile` 完成，网页控制面是补充入口，不是唯一入口。企业级只描述工程质量与私有化能力，不是当前功能承诺。旧企业版/项目制文档在 `docs/archive/`，不要据此推断当前实现。
 
 ## 常用命令
 
@@ -97,6 +97,7 @@
 - `backend/cmd/lework/` — cobra 入口。控制面 `serve.go`（`lework serve`）；节点 `agent.go` / `agent_run.go`（`lework agent`）；旧命令 `server.go`、`worker.go`、`chat.go`、`session.go`、`task.go`、`project.go`、`skill.go`、`automation.go`、`login.go`/`logout.go`/`register.go`。
 - `backend/internal/controlplane/` — `node`（注册表）、`event`（事件中心）、`api`（浏览器 API）、`agentgw`（agent 网关）、`push`（审批推送）、`store`（PostgreSQL 节点索引）、`webui`（内嵌界面）、`config`。
 - `backend/internal/agentd/` — 节点守护：`protocol`、`opencode`（HTTP/SSE 客户端，**不是** ACP；ACP 只在遗留 `backend/agent/runtime/internal/acp`）、`supervisor`、`handler`、`runner`、`transport`（WSS）、`config`。
+- `frontend/apps/mobile/` — 移动端（Expo + React Native），**一等公民**：新功能默认先保证手机可用；只做网页入口、把手机当通知端视为未完成。
 - `frontend/apps/control-plane/` — 当前浏览器界面（Next.js + pnpm workspace）。`frontend/apps/{web,desktop}/` 为旧产品，暂不维护。
 - `backend/internal/` 其他主线/遗留子包：`adapter`（account、edition）、`api`（auth/connectors/handler/middleware/router）、`cli`、`consts`（仅 `paths.go`）、`infra`（db/git/gitea/mq/websocket 等）、`integration`（feishu）、`llm`、`modelrouter`、`seed`、`service`、`skill`、`testutil`、`worker`、`workspace`。
 - `backend/agent/` — 遗留执行内核；`agent/runtime/` 下有 `native`、`claude`、`codex`、`opencode` 等具体 runtime。
