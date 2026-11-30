@@ -110,7 +110,7 @@ export function SessionSidebar({
 		});
 
 	return (
-		<aside className="flex h-full w-full flex-col overflow-hidden border-r bg-muted/25">
+		<aside className="flex h-full w-full flex-col overflow-hidden border-r bg-muted/25 md:w-80 md:min-w-80">
 			<div className="flex items-center justify-between gap-2 border-b px-4 py-3">
 				<h2 className="text-sm font-semibold tracking-tight">会话</h2>
 				<div className="flex items-center gap-1">

@@ -76,6 +76,52 @@ describe("ControlConsole", () => {
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
 	});
 
+	it("从侧栏点另一节点的会话会用该节点加载消息", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{ id: "n1", name: "本机", connected: true, capabilities: [] },
+			{ id: "n2", name: "远端", connected: true, capabilities: [] },
+		]);
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "p1",
+				id: "p1",
+				canonical: "/work/demo",
+				alias: "演示",
+				nodes: [
+					{ node_id: "n1", online: true, last_seen: "" },
+					{ node_id: "n2", online: true, last_seen: "" },
+				],
+				last_seen: "",
+			},
+		]);
+		mockClient.listSessions.mockImplementation(async (node: string) =>
+			node === "n1"
+				? [
+						{
+							id: "s1",
+							title: "修复登录",
+							projectID: "p1",
+							directory: "/work/demo",
+							updatedAt: "2026-11-30T10:00:00Z",
+						},
+					]
+				: [
+						{
+							id: "s2",
+							title: "迁移脚本",
+							projectID: "p1",
+							directory: "/work/demo",
+							updatedAt: "2026-11-30T09:00:00Z",
+						},
+					],
+		);
+
+		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		fireEvent.click(await screen.findByText("迁移脚本"));
+
+		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n2", "s2"));
+	});
+
 	it("切换会话会清掉上一会话的待审批卡片", async () => {
 		mockClient.listSessions.mockResolvedValue([
 			{

@@ -22,7 +22,6 @@ function conversationNode(
 			onSubmitForm={noop}
 			onCancelForm={noop}
 			onResolvePermission={noop}
-			sending={false}
 			interrupting={false}
 			loading={false}
 			streamConnected

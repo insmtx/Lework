@@ -40,7 +40,6 @@ interface SessionPanelProps {
 	forms: PendingForm[];
 	streamConnected: boolean;
 	loadingMessages: boolean;
-	sending: boolean;
 	interrupting: boolean;
 	onSend: (text: string, files: File[]) => Promise<void>;
 	onInterrupt: () => Promise<void>;
@@ -73,7 +72,6 @@ export function SessionPanel({
 	forms,
 	streamConnected,
 	loadingMessages,
-	sending,
 	interrupting,
 	onSend,
 	onInterrupt,
@@ -256,7 +254,6 @@ export function SessionPanel({
 					onSubmitForm={onSubmitForm}
 					onCancelForm={onCancelForm}
 					onResolvePermission={onResolvePermission}
-					sending={sending}
 					interrupting={interrupting}
 					loading={loadingMessages}
 					streamConnected={streamConnected}

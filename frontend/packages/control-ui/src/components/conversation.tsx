@@ -24,7 +24,6 @@ interface ConversationProps {
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
 	) => Promise<void>;
-	sending: boolean;
 	interrupting: boolean;
 	loading: boolean;
 	/** SSE 事件流是否在线；只影响提示文案，不影响能否发送。 */

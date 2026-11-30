@@ -183,7 +183,7 @@ export function ProjectView({
 	};
 
 	const submitRename = async () => {
-		if (!dialog || dialog.kind !== "rename") return;
+		if (dialog?.kind !== "rename") return;
 		const value = renameDraft.trim();
 		if (!value || rowBusy) return;
 		setRowBusy(true);
@@ -200,7 +200,7 @@ export function ProjectView({
 	};
 
 	const confirmDelete = async () => {
-		if (!dialog || dialog.kind !== "delete" || rowBusy) return;
+		if (dialog?.kind !== "delete" || rowBusy) return;
 		setRowBusy(true);
 		setActionError(null);
 		try {
@@ -245,7 +245,7 @@ export function ProjectView({
 	}
 
 	return (
-		<div className="mx-auto w-full max-w-2xl space-y-4 p-6">
+		<div className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-col gap-4 overflow-y-auto p-6">
 			<header className="space-y-2">
 				<Button variant="ghost" size="sm" className="gap-1.5" onClick={onBack}>
 					<ChevronLeft className="size-4" /> 返回工作区列表

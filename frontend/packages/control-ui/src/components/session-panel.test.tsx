@@ -32,7 +32,6 @@ function renderPanel(session: Session) {
 			forms={[]}
 			streamConnected
 			loadingMessages={false}
-			sending={false}
 			interrupting={false}
 			onSend={noop}
 			onInterrupt={noop}

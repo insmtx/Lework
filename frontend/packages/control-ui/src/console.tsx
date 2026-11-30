@@ -102,7 +102,6 @@ export function ControlConsole({
 	const [formsRefresh, setFormsRefresh] = useState(0);
 	// 会话执行状态以服务端总览投影为准，列表只消费快照，不自己维护状态机。
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
-	const [sending, setSending] = useState(false);
 	const [interrupting, setInterrupting] = useState(false);
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
@@ -479,24 +478,19 @@ export function ControlConsole({
 		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
 		const directory = selectedSession?.directory;
 		if (!directory) throw new Error("Session has no working directory");
-		setSending(true);
-		try {
-			await sendWithAttachments(
-				client,
-				selectedNodeID,
-				selectedSessionID,
-				directory,
-				text,
-				typeof crypto !== "undefined" && crypto.randomUUID
-					? crypto.randomUUID()
-					: `${Date.now()}-${Math.random()}`,
-				files,
-			);
-			setMessagesRefresh((value) => value + 1);
-			setSessionsRefresh((value) => value + 1);
-		} finally {
-			setSending(false);
-		}
+		await sendWithAttachments(
+			client,
+			selectedNodeID,
+			selectedSessionID,
+			directory,
+			text,
+			typeof crypto !== "undefined" && crypto.randomUUID
+				? crypto.randomUUID()
+				: `${Date.now()}-${Math.random()}`,
+			files,
+		);
+		setMessagesRefresh((value) => value + 1);
+		setSessionsRefresh((value) => value + 1);
 	};
 
 	const interrupt = async () => {
@@ -568,6 +562,8 @@ export function ControlConsole({
 			selectedNodeID={selectedNodeID}
 			selectedSessionID={selectedSessionID}
 			onSelectSession={(nodeID, sessionID) => {
+				// 换节点时先丢掉旧列表，避免新节点配上旧会话的目录。
+				if (nodeID !== selectedNodeID) setSessions([]);
 				setSelectedNodeID(nodeID);
 				openSessionPane(sessionID);
 			}}
@@ -595,7 +591,6 @@ export function ControlConsole({
 			forms={forms}
 			streamConnected={connected}
 			loadingMessages={messagesLoading}
-			sending={sending}
 			interrupting={interrupting}
 			onSend={send}
 			onInterrupt={interrupt}

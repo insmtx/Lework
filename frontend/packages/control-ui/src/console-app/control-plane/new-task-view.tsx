@@ -227,7 +227,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	};
 
 	return (
-		<div className="mx-auto w-full max-w-2xl space-y-4 p-6">
+		<div className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-col gap-4 overflow-y-auto p-6">
 			<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">新任务</h1>
 
 			{loadError ? (
