@@ -20,7 +20,11 @@ import { formatRelativeTime, RECENT_SESSION_LIMIT, type SidebarGroup } from "../
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
-import { confirmArchiveToggle } from "./archive-action";
+import {
+	archiveAccessibilityAction,
+	confirmArchiveToggle,
+	handleArchiveAccessibilityAction,
+} from "./archive-action";
 import { BrandMark } from "./brand";
 import { RowSweep } from "./row-sweep";
 import { BellButton } from "./top-bar";
@@ -77,7 +81,13 @@ function ProjectGroup({
 						<RowSweep state={state} color={nodeColorSwatch(nodeColors[row.nodeID])} />
 						<Pressable
 							accessibilityRole="button"
-							accessibilityHint="长按归档会话"
+							accessibilityHint={archived ? "长按可取消归档" : "长按可归档"}
+							accessibilityActions={[archiveAccessibilityAction(archived)]}
+							onAccessibilityAction={(event) =>
+								handleArchiveAccessibilityAction(archived, event.nativeEvent.actionName, () =>
+									onToggleArchived(row.nodeID, row.session.id),
+								)
+							}
 							style={styles.sessionOpen}
 							onPress={() => onOpenSession(row.nodeID, row.session.id)}
 							onLongPress={() =>

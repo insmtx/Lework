@@ -16,3 +16,26 @@ export function confirmArchiveToggle(options: {
 		{ text: "取消", style: "cancel" },
 	]);
 }
+
+/**
+ * archiveAccessibilityAction 让读屏用户也能执行只有长按才能触发的归档。
+ *
+ * 读屏手势不会产生长按事件，必须把操作声明成 accessibility action。
+ */
+export function archiveAccessibilityAction(archived: boolean): { name: string; label: string } {
+	return {
+		name: archived ? "unarchive" : "archive",
+		label: archived ? "取消归档" : "归档会话",
+	};
+}
+
+/** handleArchiveAccessibilityAction 只处理自己声明的 action，返回是否已处理。 */
+export function handleArchiveAccessibilityAction(
+	archived: boolean,
+	actionName: string,
+	onToggle: () => void,
+): boolean {
+	if (actionName !== archiveAccessibilityAction(archived).name) return false;
+	onToggle();
+	return true;
+}

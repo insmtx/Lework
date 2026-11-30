@@ -8,7 +8,11 @@ import { formatRelativeTime } from "../sidebar/model";
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
-import { confirmArchiveToggle } from "./archive-action";
+import {
+	archiveAccessibilityAction,
+	confirmArchiveToggle,
+	handleArchiveAccessibilityAction,
+} from "./archive-action";
 import { RowSweep } from "./row-sweep";
 import { UnreadDot } from "./unread-dot";
 
@@ -52,7 +56,20 @@ export function SessionRow({
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityHint={onToggleArchived ? "长按归档会话" : undefined}
+			accessibilityHint={
+				onToggleArchived ? (archived ? "长按可取消归档" : "长按可归档") : undefined
+			}
+			accessibilityActions={onToggleArchived ? [archiveAccessibilityAction(archived)] : undefined}
+			onAccessibilityAction={
+				onToggleArchived
+					? (event) =>
+							handleArchiveAccessibilityAction(
+								archived,
+								event.nativeEvent.actionName,
+								onToggleArchived,
+							)
+					: undefined
+			}
 			style={[styles.row, { borderLeftColor: nodeColorSwatch(nodeColor) ?? "transparent" }]}
 			onPress={() => router.push(sessionRoute(nodeID, session.id))}
 			onLongPress={
