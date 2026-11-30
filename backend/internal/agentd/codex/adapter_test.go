@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 func mustJSON(t *testing.T, v any) json.RawMessage {
@@ -134,6 +136,23 @@ func TestAdapterToMessages(t *testing.T) {
 		`"output":"a.txt\nb.txt\n","exitCode":0,"durationMs":42}`
 	if string(part.State) != wantState {
 		t.Fatalf("tool state = %s, want %s", part.State, wantState)
+	}
+}
+
+func TestAdapterToMessagesEmptyThread(t *testing.T) {
+	got := toMessages(Thread{ID: "th_empty"})
+	if got == nil {
+		t.Fatal("messages = nil, want non-nil empty slice")
+	}
+	if len(got) != 0 {
+		t.Fatalf("messages = %d, want 0", len(got))
+	}
+	encoded, err := json.Marshal(opencode.MessagePage{Messages: got})
+	if err != nil {
+		t.Fatalf("marshal page: %v", err)
+	}
+	if string(encoded) != `{"messages":[]}` {
+		t.Fatalf("page = %s, want {\"messages\":[]} rather than null", encoded)
 	}
 }
 

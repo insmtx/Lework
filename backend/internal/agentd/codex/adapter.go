@@ -79,9 +79,10 @@ func toSession(thread Thread) opencode.Session {
 
 // toMessages flattens the P0 Codex item set into control-plane messages.
 // reasoning, fileChange, mcp, plan and unknown items are intentionally
-// skipped until the frontend can render them.
+// skipped until the frontend can render them. An empty thread returns an
+// empty (non-nil) slice so MessagePage serializes `[]`, not `null`.
 func toMessages(thread Thread) []opencode.Message {
-	var messages []opencode.Message
+	messages := make([]opencode.Message, 0)
 	for _, turn := range thread.Turns {
 		for _, item := range turn.Items {
 			switch item.Type {
