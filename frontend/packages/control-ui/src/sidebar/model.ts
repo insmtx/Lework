@@ -1,7 +1,7 @@
 import {
-	findProjectForSession,
 	type SessionRef,
 	selectProjectSessions,
+	sessionKey,
 	sortSessionsByActivity,
 } from "../projects/model";
 import type { ProjectSummary, SessionState } from "../types";
@@ -38,8 +38,9 @@ export interface SidebarGroups {
  * buildSidebarGroups 把跨节点会话按项目分组，供侧边栏渲染。
  *
  * 侧边栏只回答「最近在哪个项目做了什么」：项目按组内最新会话时间倒序，
- * 每个项目只留最近几条会话；完整列表在项目页。离线节点、以及未关联到项目
- * 节点上的会话都不进项目分组，因为控制面没有缓存会话快照，点进去也只会失败。
+ * 每个项目只留最近几条会话；完整列表在项目页。离线节点的会话不出现，
+ * 因为控制面没有缓存会话快照，点进去也只会失败；在线但所在节点未关联该
+ * 项目的会话归入未分组，不能悄悄丢掉。
  *
  * 名额分配是「先选后截断」：等待审批的会话无条件进前 RECENT_SESSION_LIMIT，
  * 剩余名额按活动时间补。否则排第 4 的待审批会话永远看不见，而它恰恰是
@@ -53,6 +54,7 @@ export function buildSidebarGroups(
 ): SidebarGroups {
 	const online = new Set(onlineNodeIDs);
 	const onlineRefs = sessions.filter((ref) => online.has(ref.nodeID));
+	const groupedKeys = new Set<string>();
 
 	const groups = projects.map((project) => {
 		const projectNodeIDs = new Set(project.nodes.map((node) => node.node_id));
@@ -63,6 +65,7 @@ export function buildSidebarGroups(
 				project.canonical,
 			),
 		);
+		for (const ref of sorted) groupedKeys.add(sessionKey(ref.nodeID, ref.session.id));
 		return {
 			project,
 			recent: selectRecent(sorted, stateOf),
@@ -72,7 +75,7 @@ export function buildSidebarGroups(
 	});
 
 	const ungrouped = sortSessionsByActivity(
-		onlineRefs.filter((ref) => !findProjectForSession(ref.session, projects)),
+		onlineRefs.filter((ref) => !groupedKeys.has(sessionKey(ref.nodeID, ref.session.id))),
 	);
 
 	return {
@@ -82,7 +85,7 @@ export function buildSidebarGroups(
 			ungrouped.length === 0
 				? null
 				: {
-						recent: ungrouped.slice(0, RECENT_SESSION_LIMIT),
+						recent: selectRecent(ungrouped, stateOf),
 						total: ungrouped.length,
 						lastActivityAt: latestActivity(ungrouped),
 					},

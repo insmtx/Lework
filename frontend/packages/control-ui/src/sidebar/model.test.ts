@@ -59,6 +59,18 @@ describe("buildSidebarGroups", () => {
 		expect(result.ungrouped).toBeNull();
 	});
 
+	it("节点未关联项目时该节点会话进入未分组", () => {
+		const rows = [
+			ref("node-1", "grouped", "2026-11-30T01:00:00Z"),
+			ref("node-2", "stray", "2026-11-30T02:00:00Z"),
+		];
+		const p = project("proj-a", "/work/a");
+		p.nodes = [{ node_id: "node-1", online: true, last_seen: "" }];
+		const result = buildSidebarGroups([p], rows, ["node-1", "node-2"]);
+		expect(result.ungrouped?.recent.map((row) => row.session.id)).toEqual(["stray"]);
+		expect(result.groups[0]!.recent.map((row) => row.session.id)).toEqual(["grouped"]);
+	});
+
 	it("不归属任何项目的会话进入未分组", () => {
 		// 没有 projectID，目录也不在项目 canonical 下：模拟「我的目录」在项目外的会话。
 		const loose: { nodeID: string; session: Session } = {
