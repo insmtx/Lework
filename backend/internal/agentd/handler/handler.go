@@ -298,7 +298,7 @@ type Handler struct {
 	workspaceRoots []string
 	// engines and engineSupers are populated before serving; they need no lock.
 	engines      map[string]engine.SessionBackend
-	engineSupers map[string]any
+	engineSupers map[string]SupervisorAPI
 	owners       *ownerCache
 	// projectDirs caches the directories OpenCode already serves. A user may
 	// explicitly target one of those projects, so they are valid session roots
@@ -329,7 +329,7 @@ func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 		idempotency:  newIdempotencyStore(idempotencyTTL),
 		pty:          newPTYManager(),
 		engines:      map[string]engine.SessionBackend{engine.OpenCode: openCode},
-		engineSupers: map[string]any{engine.OpenCode: service},
+		engineSupers: map[string]SupervisorAPI{engine.OpenCode: service},
 		owners:       newOwnerCache(maxOwnerEntries),
 	}
 	for _, opt := range opts {

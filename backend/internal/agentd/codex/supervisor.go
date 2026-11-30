@@ -47,14 +47,8 @@ type SupervisorConfig struct {
 	Probe func(ctx context.Context, url, token string) error
 }
 
-// Status is a snapshot of the supervisor's view of app-server. Error carries
-// the most recent failure so /engines can show why a node is unusable.
-type Status struct {
-	Running bool   `json:"running"`
-	Mode    string `json:"mode"`
-	BaseURL string `json:"base_url,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
+// Status is the shared supervisor snapshot; Codex adds Error via the same type.
+type Status = supervisor.Status
 
 // Supervisor serializes app-server startup. Every operation takes the same
 // lock, so concurrent Ensure calls can never race into two spawns.

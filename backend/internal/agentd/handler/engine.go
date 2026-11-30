@@ -7,10 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
-	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
 )
 
 // engineOrder fixes the merge order for list results and node.info, so the
@@ -25,8 +23,7 @@ const maxOwnerEntries = 4096
 // It is a sentinel so the control plane can hide engine-specific UI.
 var ErrEngineUnsupported = errors.New("agentd: method not supported for this engine")
 
-// EngineStatus is the wire projection shared by both supervisor types. It
-// exists because supervisor.Status has no JSON tags and codex.Status adds Error.
+// EngineStatus is the JSON-tagged wire projection of supervisor.Status.
 type EngineStatus struct {
 	Running bool   `json:"running"`
 	Mode    string `json:"mode"`
@@ -49,9 +46,8 @@ func WithEngine(name string, backend engine.SessionBackend) Option {
 }
 
 // WithEngineSupervisor replaces the supervisor registered for name. The
-// argument is any because the OpenCode and Codex supervisors share lifecycle
-// methods but return different status types.
-func WithEngineSupervisor(name string, sup any) Option {
+// OpenCode and Codex supervisors share SupervisorAPI through supervisor.Status.
+func WithEngineSupervisor(name string, sup SupervisorAPI) Option {
 	return func(h *Handler) {
 		h.engineSupers[name] = sup
 	}
@@ -59,7 +55,7 @@ func WithEngineSupervisor(name string, sup any) Option {
 
 // AddEngine registers an engine backend and its supervisor. It is called before
 // the handler starts serving, so it takes no lock.
-func (h *Handler) AddEngine(name string, backend engine.SessionBackend, sup any) {
+func (h *Handler) AddEngine(name string, backend engine.SessionBackend, sup SupervisorAPI) {
 	h.engines[name] = backend
 	h.engineSupers[name] = sup
 }
@@ -163,28 +159,23 @@ func (h *Handler) engineNames() []string {
 	return names
 }
 
-// engineStatusOf projects either supervisor's status into the shared shape.
-func engineStatusOf(sup any) EngineStatus {
-	switch typed := sup.(type) {
-	case interface{ Status() codex.Status }:
-		status := typed.Status()
-		return EngineStatus{
-			Running: status.Running,
-			Mode:    status.Mode,
-			BaseURL: status.BaseURL,
-			Error:   status.Error,
-		}
-	case interface{ Status() supervisor.Status }:
-		status := typed.Status()
-		return EngineStatus{Running: status.Running, Mode: status.Mode, BaseURL: status.BaseURL}
-	default:
+// engineStatusOf projects the shared supervisor snapshot onto the wire shape.
+func engineStatusOf(sup SupervisorAPI) EngineStatus {
+	if sup == nil {
 		return EngineStatus{}
+	}
+	status := sup.Status()
+	return EngineStatus{
+		Running: status.Running,
+		Mode:    status.Mode,
+		BaseURL: status.BaseURL,
+		Error:   status.Error,
 	}
 }
 
 // resolveSupervisor returns the supervisor for a named engine or a stable
 // error for an empty/unknown name.
-func (h *Handler) resolveSupervisor(name string) (any, error) {
+func (h *Handler) resolveSupervisor(name string) (SupervisorAPI, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, errors.New("engine: engine is required")
@@ -217,25 +208,13 @@ func (h *Handler) startEngine(ctx context.Context, name string) (EngineStatus, e
 	if err != nil {
 		return EngineStatus{}, err
 	}
-	switch typed := sup.(type) {
-	case interface {
-		Ensure(context.Context) (codex.Status, error)
-	}:
-		status, err := typed.Ensure(ctx)
-		return EngineStatus{
-			Running: status.Running,
-			Mode:    status.Mode,
-			BaseURL: status.BaseURL,
-			Error:   status.Error,
-		}, err
-	case interface {
-		Ensure(context.Context) (supervisor.Status, error)
-	}:
-		status, err := typed.Ensure(ctx)
-		return EngineStatus{Running: status.Running, Mode: status.Mode, BaseURL: status.BaseURL}, err
-	default:
-		return EngineStatus{}, errors.New("engine.start: supervisor cannot start")
-	}
+	status, err := sup.Ensure(ctx)
+	return EngineStatus{
+		Running: status.Running,
+		Mode:    status.Mode,
+		BaseURL: status.BaseURL,
+		Error:   status.Error,
+	}, err
 }
 
 func (h *Handler) restartEngine(ctx context.Context, name string) error {
@@ -243,11 +222,7 @@ func (h *Handler) restartEngine(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	typed, ok := sup.(interface{ Restart(context.Context) error })
-	if !ok {
-		return errors.New("engine.restart: supervisor cannot restart")
-	}
-	return typed.Restart(ctx)
+	return sup.Restart(ctx)
 }
 
 func (h *Handler) stopEngine(ctx context.Context, name string) error {
@@ -255,11 +230,7 @@ func (h *Handler) stopEngine(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	typed, ok := sup.(interface{ Stop(context.Context) error })
-	if !ok {
-		return errors.New("engine.stop: supervisor cannot stop")
-	}
-	return typed.Stop(ctx)
+	return sup.Stop(ctx)
 }
 
 // listSessionsMerged reads every engine and tolerance-fails: one stopped engine

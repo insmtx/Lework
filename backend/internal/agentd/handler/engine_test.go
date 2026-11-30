@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
@@ -17,48 +16,13 @@ import (
 // 8/13/18/23, which is how the handler classifies an unknown Codex thread.
 const testCodexSessionID = "123e4567-e89b-12d3-a456-426614174000"
 
-// fakeCodexSupervisor projects codex.Status, which fakeSupervisor cannot carry
-// because supervisor.Status has no Error field.
-type fakeCodexSupervisor struct {
-	status     codex.Status
-	ensureErr  error
-	restartErr error
-	stopErr    error
-	calls      *fakeSupervisorCalls
-}
-
-func (f fakeCodexSupervisor) Ensure(context.Context) (codex.Status, error) {
-	if f.calls != nil {
-		f.calls.ensure++
-	}
-	return f.status, f.ensureErr
-}
-
-func (f fakeCodexSupervisor) Restart(context.Context) error {
-	if f.calls != nil {
-		f.calls.restart++
-	}
-	return f.restartErr
-}
-
-func (f fakeCodexSupervisor) Stop(context.Context) error {
-	if f.calls != nil {
-		f.calls.stop++
-	}
-	return f.stopErr
-}
-
-func (f fakeCodexSupervisor) Status() codex.Status {
-	return f.status
-}
-
 func rawJSON(s string) json.RawMessage { return json.RawMessage(s) }
 
 func TestEngineSessionListMergesInFixedOrder(t *testing.T) {
 	oc := &fakeOpenCode{sessions: []opencode.Session{{ID: "ses_1"}}}
 	cx := &fakeOpenCode{sessions: []opencode.Session{{ID: testCodexSessionID, Engine: ""}}}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	result, err := h.Handle(context.Background(), "session.list", nil)
 	if err != nil {
@@ -85,7 +49,7 @@ func TestEngineSessionListRequiresEveryEngineToFail(t *testing.T) {
 	oc := &fakeOpenCode{sessions: []opencode.Session{{ID: "ses_1"}}}
 	cx := &fakeOpenCode{listErr: cxErr}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	result, err := h.Handle(context.Background(), "session.list", nil)
 	if err != nil {
@@ -121,7 +85,7 @@ func TestEngineSessionShapeRouting(t *testing.T) {
 	oc := &fakeOpenCode{}
 	cx := &fakeOpenCode{}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	if _, err := h.Handle(ctx, "session.prompt",
 		rawJSON(`{"session_id":"ses_1","text":"hi","idempotency_key":"k1"}`)); err != nil {
@@ -185,7 +149,7 @@ func TestEngineOwnersCacheOverridesShape(t *testing.T) {
 	oc := &fakeOpenCode{}
 	cx := &fakeOpenCode{sessions: []opencode.Session{{ID: "ses_codex"}}}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	if _, err := h.Handle(ctx, "session.list", nil); err != nil {
 		t.Fatal(err)
@@ -206,7 +170,7 @@ func TestEngineSessionCreateRoutesEngine(t *testing.T) {
 	oc := &fakeOpenCode{createSession: opencode.Session{ID: "ses_new"}}
 	cx := &fakeOpenCode{createSession: opencode.Session{ID: "thread-new"}}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	if _, err := h.Handle(ctx, "session.create", rawJSON(`{"directory":"/work"}`)); err != nil {
 		t.Fatal(err)
@@ -261,7 +225,7 @@ func TestEnginePTYCreateRejectsCodex(t *testing.T) {
 	oc := &fakeOpenCode{}
 	cx := &fakeOpenCode{}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	params, _ := json.Marshal(PTYCreateParams{SessionID: testCodexSessionID, Directory: "/work"})
 	if _, err := h.Handle(context.Background(), "pty.create", params); !errors.Is(err, ErrEngineUnsupported) {
@@ -276,7 +240,7 @@ func TestEngineFormListAndChildrenRejectCodex(t *testing.T) {
 	ctx := context.Background()
 	oc := &fakeOpenCode{}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeSupervisor{})
 
 	forms, err := h.Handle(ctx, "form.list",
 		rawJSON(`{"session_id":"`+testCodexSessionID+`"}`))
@@ -312,7 +276,7 @@ func TestEnginePermissionListMergesEngines(t *testing.T) {
 		{ID: "per_2", SessionID: testCodexSessionID},
 	}}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
 
 	all, err := h.Handle(ctx, "permission.list", nil)
 	if err != nil {
@@ -346,8 +310,8 @@ func TestEngineLifecycleAndList(t *testing.T) {
 		status: supervisor.Status{Running: true, Mode: "managed", BaseURL: "http://127.0.0.1:4096"},
 		calls:  ocCalls,
 	}
-	cxSup := fakeCodexSupervisor{
-		status: codex.Status{Running: false, Mode: "attached", BaseURL: "ws://127.0.0.1:4097", Error: "last failure"},
+	cxSup := fakeSupervisor{
+		status: supervisor.Status{Running: false, Mode: "attached", BaseURL: "ws://127.0.0.1:4097", Error: "last failure"},
 		calls:  cxCalls,
 	}
 	h := New(&fakeOpenCode{}, ocSup)
@@ -416,7 +380,7 @@ func TestEngineOpenCodeAliasesRemain(t *testing.T) {
 	status := supervisor.Status{Running: true, Mode: "managed", BaseURL: "http://127.0.0.1:4096"}
 	h := New(&fakeOpenCode{}, fakeSupervisor{status: status, calls: calls})
 	cxCalls := &fakeSupervisorCalls{}
-	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeCodexSupervisor{calls: cxCalls})
+	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeSupervisor{calls: cxCalls})
 
 	result, err := h.Handle(ctx, "opencode.status", nil)
 	if err != nil {
@@ -447,7 +411,7 @@ func TestEngineNodeInfoReportsEngines(t *testing.T) {
 		t.Fatalf("engines = %#v, want [opencode]", info.Engines)
 	}
 
-	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeCodexSupervisor{})
+	h.AddEngine(engine.Codex, &fakeOpenCode{}, fakeSupervisor{})
 	info = h.nodeInfo()
 	if len(info.Engines) != 2 || info.Engines[0] != engine.OpenCode || info.Engines[1] != engine.Codex {
 		t.Fatalf("engines = %#v, want [opencode codex]", info.Engines)
