@@ -13,6 +13,20 @@ describe("推送提示音资源", () => {
 		}
 	});
 
+	// 提示音曾经只有 -10 dBFS，手机上开到最大也偏轻。峰值按 16-bit PCM
+	// 直接量：低于约 -3 dBFS 就说明生成参数又被调小了。
+	it("提示音峰值足够响", () => {
+		for (const name of PUSH_SOUND_FILES) {
+			const path = fileURLToPath(new URL(`../../assets/sounds/${name}`, import.meta.url));
+			const wav = readFileSync(path);
+			let peak = 0;
+			for (let offset = 44; offset + 1 < wav.length; offset += 2) {
+				peak = Math.max(peak, Math.abs(wav.readInt16LE(offset)));
+			}
+			expect(peak / 32_767, `${name} 峰值偏低`).toBeGreaterThan(0.7);
+		}
+	});
+
 	// 渠道里的声音名必须是 expo-notifications 插件登记过的文件：漏登记时
 	// Android 会静默回落到系统默认音，用户就听不出两类提醒的区别。
 	it("每个提示音都登记在 expo-notifications 插件里", () => {

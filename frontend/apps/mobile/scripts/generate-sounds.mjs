@@ -12,7 +12,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const SAMPLE_RATE = 44_100;
-const AMPLITUDE = 0.32;
+// 峰值贴近满刻度：0.89 ≈ -1 dBFS。原先 0.32（约 -10 dBFS）在手机上明显偏轻。
+const AMPLITUDE = 0.89;
 const SOUNDS_DIR = new URL("../assets/sounds/", import.meta.url);
 
 /** note 生成一段带起音与指数衰减的正弦音，避免方波和硬切造成爆音。 */

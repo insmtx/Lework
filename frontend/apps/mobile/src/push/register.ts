@@ -115,7 +115,7 @@ export async function ensureNotificationPermission(): Promise<boolean> {
 /**
  * notifyCompletion 立即发一条本地完成提醒。
  *
- * 走 completions-v4 渠道，声音与震动交给系统渠道决定；没有权限时安静放弃，
+ * 走 completions-v5 渠道，声音与震动交给系统渠道决定；没有权限时安静放弃，
  * 不能用一次任务完成把用户拽去授权弹窗。
  */
 export async function notifyCompletion(alert: CompletionAlert): Promise<void> {

@@ -6,7 +6,7 @@ import { APPROVAL_SOUND, COMPLETION_SOUND } from "./sounds";
 describe("androidChannels", () => {
 	it("审批与执行结果各用一个渠道", () => {
 		const channels = androidChannels();
-		expect(channels.map((channel) => channel.id)).toEqual(["permissions-v3", "completions-v4"]);
+		expect(channels.map((channel) => channel.id)).toEqual(["permissions-v4", "completions-v5"]);
 	});
 
 	// Android 会「复活」同 ID 的已删除渠道并保留旧设置（声音、震动都属于旧设置），
