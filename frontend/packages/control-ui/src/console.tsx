@@ -3,35 +3,28 @@
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
-import { NodeSidebar } from "./components/node-sidebar";
 import { SessionPanel } from "./components/session-panel";
+import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
-import type { Engine } from "./engines";
-import { LatestRequestMap } from "./latest-request";
 import { affectsOverview, overviewStatesByNode } from "./session-state";
+import { useWorkspaceSessions } from "./sessions/use-workspace-sessions";
 import type {
 	ControlEvent,
 	FormAnswerValue,
 	Message,
-	NodeHealth,
 	NodeView,
 	OverviewNode,
 	PendingForm,
 	PermissionRequest,
+	ProjectSummary,
 	Session,
-	SessionState,
 } from "./types";
 import { parseForm } from "./types";
 import { useControlEvents } from "./use-control-events";
 
-type LifecycleAction = "start" | "restart" | "stop";
-
 function errorMessage(error: unknown, fallback: string): string {
 	return error instanceof Error ? error.message : fallback;
 }
-
-// 稳定的空映射：选中节点没有概览记录时复用同一个引用，避免列表无谓重渲染。
-const EMPTY_SESSION_STATES: Record<string, SessionState> = {};
 
 // mergeMessages keeps already-loaded older history while letting the newest
 // page replace tool/output state for messages it contains.
@@ -58,21 +51,6 @@ function permissionFromEvent(event: ControlEvent): PermissionRequest | null {
 	};
 }
 
-/** 从跨会话待审批表里移除一个权限；没有命中时返回原对象，避免多余渲染。 */
-function removePending(
-	current: Record<string, string[]>,
-	permissionID: string,
-): Record<string, string[]> {
-	let changed = false;
-	const next: Record<string, string[]> = {};
-	for (const [sessionID, ids] of Object.entries(current)) {
-		const filtered = ids.filter((id) => id !== permissionID);
-		if (filtered.length !== ids.length) changed = true;
-		if (filtered.length > 0) next[sessionID] = filtered;
-	}
-	return changed ? next : current;
-}
-
 export interface ControlConsoleProps {
 	/** 优先选中的节点；不存在或未连接时回落到默认选择。 */
 	initialNodeID?: string | null;
@@ -80,6 +58,10 @@ export interface ControlConsoleProps {
 	initialDirectory?: string;
 	/** 初始选中的会话（来自审批聚合的深链）。 */
 	initialSessionID?: string | null;
+	/** 宿主接管「新任务」入口时提供；未提供则侧栏隐藏该按钮。 */
+	onNewTask?: () => void;
+	/** 宿主接管项目页跳转时提供；未提供则项目名不可点。 */
+	onOpenProject?: (key: string) => void;
 }
 
 /**
@@ -93,18 +75,21 @@ export function ControlConsole({
 	initialNodeID,
 	initialDirectory,
 	initialSessionID,
+	onNewTask,
+	onOpenProject,
 }: ControlConsoleProps = {}) {
 	const { client } = useControlApi();
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [nodesLoading, setNodesLoading] = useState(true);
 	const [nodesError, setNodesError] = useState<string | null>(null);
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
+	const [projects, setProjects] = useState<ProjectSummary[]>([]);
+	const [projectsError, setProjectsError] = useState<string | null>(null);
 
 	const [sessions, setSessions] = useState<Session[]>([]);
-	const [sessionsLoading, setSessionsLoading] = useState(false);
 	const [sessionsError, setSessionsError] = useState<string | null>(null);
 	const [sessionsRefresh, setSessionsRefresh] = useState(0);
-	const [sessionDirectory, setSessionDirectory] = useState(initialDirectory ?? "");
+	const [sessionDirectory] = useState(initialDirectory ?? "");
 	const [selectedSessionID, setSelectedSessionID] = useState<string | null>(
 		initialSessionID ?? null,
 	);
@@ -119,9 +104,6 @@ export function ControlConsole({
 	const [permissionsRefresh, setPermissionsRefresh] = useState(0);
 	const [forms, setForms] = useState<PendingForm[]>([]);
 	const [formsRefresh, setFormsRefresh] = useState(0);
-	// 全局（跨会话）待审批项：手机上看不到别的会话，列表徽标是唯一入口。
-	const [pendingBySession, setPendingBySession] = useState<Record<string, string[]>>({});
-	const [pendingFormsBySession, setPendingFormsBySession] = useState<Record<string, string[]>>({});
 	// 会话执行状态以服务端总览投影为准，列表只消费快照，不自己维护状态机。
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
 	const [sending, setSending] = useState(false);
@@ -129,10 +111,6 @@ export function ControlConsole({
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
-
-	const [nodeHealth, setNodeHealth] = useState<NodeHealth | null>(null);
-	const [nodeHealthError, setNodeHealthError] = useState<string | null>(null);
-	const [lifecycleBusy, setLifecycleBusy] = useState<LifecycleAction | null>(null);
 
 	const selectedNode = useMemo(
 		() => nodes.find((node) => node.id === selectedNodeID) ?? null,
@@ -146,8 +124,20 @@ export function ControlConsole({
 	const messagesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const sessionsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const overviewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	// 同一节点连续改色时只认最后一次，避免慢请求的回滚覆盖新选择。
-	const nodeColorRequests = useRef(new LatestRequestMap());
+
+	// 项目列表只用于侧栏分组，失败时页面其余部分照常工作。
+	const refreshProjects = useCallback(async () => {
+		try {
+			setProjects(await client.listProjects());
+			setProjectsError(null);
+		} catch (error) {
+			setProjectsError(errorMessage(error, "Unable to load projects"));
+		}
+	}, [client.listProjects]);
+
+	useEffect(() => {
+		void refreshProjects();
+	}, [refreshProjects]);
 
 	// 概览只影响会话行的背景，失败时保留上一份快照，不打断会话操作。
 	const refreshOverview = useCallback(async () => {
@@ -188,31 +178,17 @@ export function ControlConsole({
 		return () => clearInterval(timer);
 	}, [refreshNodes]);
 
-	const refreshHealth = useCallback(async () => {
-		if (!selectedNodeID) {
-			setNodeHealth(null);
-			setNodeHealthError(null);
-			return;
-		}
-		try {
-			const health = await client.getNodeHealth(selectedNodeID);
-			setNodeHealth(health);
-			setNodeHealthError(null);
-		} catch (error) {
-			setNodeHealth(null);
-			setNodeHealthError(errorMessage(error, "Unable to load OpenCode status"));
-		}
-	}, [client.getNodeHealth, selectedNodeID]);
-
-	useEffect(() => {
-		void refreshHealth();
-	}, [refreshHealth]);
-
-	useEffect(() => {
-		if (!selectedNodeID) return;
-		const timer = setInterval(() => void refreshHealth(), 15_000);
-		return () => clearInterval(timer);
-	}, [selectedNodeID, refreshHealth]);
+	// 跨节点会话供侧栏分组；只拉在线节点的会话，离线节点没有缓存快照。
+	const onlineNodeIDs = useMemo(
+		() => nodes.filter((node) => node.connected).map((node) => node.id),
+		[nodes],
+	);
+	const {
+		sessions: workspaceSessions,
+		loading: workspaceLoading,
+		error: workspaceError,
+		refresh: workspaceRefresh,
+	} = useWorkspaceSessions(client, onlineNodeIDs);
 
 	// The token is an intentional trigger; the effect body reads the latest IDs.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: sessionsRefresh forces a refetch
@@ -223,7 +199,6 @@ export function ControlConsole({
 			return;
 		}
 		let cancelled = false;
-		setSessionsLoading(true);
 		setSessionsError(null);
 		client
 			.listSessions(selectedNodeID, sessionDirectory)
@@ -240,9 +215,6 @@ export function ControlConsole({
 			})
 			.catch((error: unknown) => {
 				if (!cancelled) setSessionsError(errorMessage(error, "Unable to load sessions"));
-			})
-			.finally(() => {
-				if (!cancelled) setSessionsLoading(false);
 			});
 		return () => {
 			cancelled = true;
@@ -266,19 +238,7 @@ export function ControlConsole({
 					// 快照是权威列表；保留请求期间到达的事件卡片，避免漏掉新审批。
 					const merged = new Map(current.map((item) => [item.id, item]));
 					for (const item of snapshot) merged.set(item.id, item);
-					const list = [...merged.values()];
-					// 顺手把列表徽标对齐到服务端快照，避免断线期间漏掉或残留。
-					setPendingBySession((previous) => {
-						const ids = list.map((item) => item.id);
-						if (ids.length === 0) {
-							if (!(sessionID in previous)) return previous;
-							const next = { ...previous };
-							delete next[sessionID];
-							return next;
-						}
-						return { ...previous, [sessionID]: ids };
-					});
-					return list;
+					return [...merged.values()];
 				});
 			})
 			.catch(() => {
@@ -307,18 +267,7 @@ export function ControlConsole({
 					// 快照是权威列表；保留请求期间到达的事件卡片，避免漏掉新表单。
 					const merged = new Map(current.map((item) => [item.id, item]));
 					for (const item of snapshot) merged.set(item.id, item);
-					const list = [...merged.values()];
-					setPendingFormsBySession((previous) => {
-						const ids = list.map((item) => item.id);
-						if (ids.length === 0) {
-							if (!(sessionID in previous)) return previous;
-							const next = { ...previous };
-							delete next[sessionID];
-							return next;
-						}
-						return { ...previous, [sessionID]: ids };
-					});
-					return list;
+					return [...merged.values()];
 				});
 			})
 			.catch(() => {
@@ -408,13 +357,7 @@ export function ControlConsole({
 				if (!form) return;
 				// global 表单不属于任何会话，由节点视图处理，不进入会话卡片。
 				if (form.session_id === "global") return;
-				const sessionID = form.session_id;
-				setPendingFormsBySession((current) => {
-					const ids = current[sessionID] ?? [];
-					if (ids.includes(form.id)) return current;
-					return { ...current, [sessionID]: [...ids, form.id] };
-				});
-				if (sessionID === selectedSessionID) {
+				if (form.session_id === selectedSessionID) {
 					setForms((current) =>
 						current.some((item) => item.id === form.id) ? current : [...current, form],
 					);
@@ -426,7 +369,6 @@ export function ControlConsole({
 					? (event.data as { id?: string }).id
 					: undefined;
 			if (raised) {
-				setPendingFormsBySession((current) => removePending(current, raised));
 				setForms((current) => current.filter((item) => item.id !== raised));
 			}
 			return;
@@ -435,13 +377,6 @@ export function ControlConsole({
 			const permission = permissionFromEvent(event);
 			if (!permission) return;
 			const sessionID = permission.sessionID || event.session_id || "";
-			if (sessionID) {
-				setPendingBySession((current) => {
-					const ids = current[sessionID] ?? [];
-					if (ids.includes(permission.id)) return current;
-					return { ...current, [sessionID]: [...ids, permission.id] };
-				});
-			}
 			if (sessionID && sessionID === selectedSessionID) {
 				setPermissions((current) =>
 					current.some((item) => item.id === permission.id) ? current : [...current, permission],
@@ -457,30 +392,34 @@ export function ControlConsole({
 					: undefined;
 			const id = data?.requestID ?? data?.id;
 			if (id) {
-				setPendingBySession((current) => removePending(current, id));
 				setPermissions((current) => current.filter((item) => item.id !== id));
 			}
 			return;
+		}
+		// 任意节点的会话增改都要刷新：选中节点的列表可能变化，侧栏也要重新分组。
+		if (event.type === "session.updated" || event.type === "session.created") {
+			if (sessionsTimer.current) clearTimeout(sessionsTimer.current);
+			sessionsTimer.current = setTimeout(() => {
+				setSessionsRefresh((value) => value + 1);
+				workspaceRefresh();
+			}, 500);
 		}
 		if (!selectedSessionID || event.session_id !== selectedSessionID) return;
 
 		if (messagesTimer.current) clearTimeout(messagesTimer.current);
 		messagesTimer.current = setTimeout(() => setMessagesRefresh((value) => value + 1), 250);
-
-		if (event.type === "session.updated" || event.type === "session.created") {
-			if (sessionsTimer.current) clearTimeout(sessionsTimer.current);
-			sessionsTimer.current = setTimeout(() => setSessionsRefresh((value) => value + 1), 500);
-		}
 	};
 
 	const resync = useCallback(() => {
 		void refreshNodes();
 		void refreshOverview();
+		void refreshProjects();
+		workspaceRefresh();
 		setSessionsRefresh((value) => value + 1);
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
-	}, [refreshNodes, refreshOverview]);
+	}, [refreshNodes, refreshOverview, refreshProjects, workspaceRefresh]);
 
 	const { connected } = useControlEvents(handleEvent, resync);
 
@@ -507,6 +446,16 @@ export function ControlConsole({
 		return () => clearInterval(timer);
 	}, [connected, selectedNodeID]);
 
+	// 侧栏的跨节点会话单独兜底轮询，否则断线时别的节点的新会话永远不出现。
+	useEffect(() => {
+		if (connected) return;
+		const timer = setInterval(() => {
+			if (selectedSessionID) setSessionsRefresh((value) => value + 1);
+			workspaceRefresh();
+		}, 20_000);
+		return () => clearInterval(timer);
+	}, [connected, selectedSessionID, workspaceRefresh]);
+
 	// 手机端会话页是 pushState 出来的虚拟层级，系统返回键应回到列表而不是退出。
 	useEffect(() => {
 		if (!isMobile) return;
@@ -527,92 +476,6 @@ export function ControlConsole({
 			return;
 		}
 		setMobilePane("list");
-	};
-
-	const selectNode = (nodeID: string) => {
-		setSelectedNodeID(nodeID);
-		setSelectedSessionID(null);
-		setSessionDirectory(initialDirectory ?? "");
-		setMessages([]);
-		setPermissions([]);
-		setForms([]);
-		setMobilePane("list");
-	};
-
-	const selectSession = (sessionID: string) => {
-		openSessionPane(sessionID);
-	};
-
-	const create = async (directory: string, engine?: Engine) => {
-		if (!selectedNodeID) throw new Error("Select a connected node first");
-		const session = await client.createSession(selectedNodeID, directory, engine);
-		// 清空过滤器，确保刚创建的会话出现在列表中。
-		setSessionDirectory("");
-		openSessionPane(session.id);
-		setSessionsRefresh((value) => value + 1);
-	};
-
-	// 新建项目 = 在节点 workspace root 下建目录；建成后把会话列表过滤到该目录。
-	const createProject = async (name: string) => {
-		if (!selectedNodeID) throw new Error("Select a connected node first");
-		const result = await client.createProject(selectedNodeID, name);
-		setSessionDirectory(result.canonical);
-		setSessionsRefresh((value) => value + 1);
-	};
-
-	const rename = async (sessionID: string, title: string) => {
-		if (!selectedNodeID) throw new Error("Select a connected node first");
-		await client.renameSession(selectedNodeID, sessionID, title);
-		setSessions((current) =>
-			current.map((session) => (session.id === sessionID ? { ...session, title } : session)),
-		);
-		setSessionsRefresh((value) => value + 1);
-	};
-
-	// 节点展示名是每个账号自己的别名，服务端返回的就是最终生效的名字
-	//（空名已被替换回 agent 主机名），直接覆盖本地视图即可。
-	const renameNode = async (nodeID: string, name: string) => {
-		const updated = await client.renameNode(nodeID, name);
-		setNodes((current) =>
-			current.map((node) => (node.id === nodeID ? { ...node, name: updated.name } : node)),
-		);
-	};
-
-	// 颜色是每账号自己的显示偏好：先本地生效，失败再回滚，避免等待往返。
-	const setNodeColor = async (nodeID: string, color: string) => {
-		const request = nodeColorRequests.current.begin(nodeID);
-		const previous = nodes.find((node) => node.id === nodeID)?.color ?? "";
-		setNodes((current) => current.map((node) => (node.id === nodeID ? { ...node, color } : node)));
-		try {
-			const updated = await client.setNodeColor(nodeID, color);
-			if (!nodeColorRequests.current.isCurrent(nodeID, request)) return;
-			setNodes((current) =>
-				current.map((node) =>
-					node.id === nodeID ? { ...node, color: updated.color ?? "" } : node,
-				),
-			);
-		} catch (error) {
-			// 过期请求的失败不再回滚：用户已经选了更新的颜色，服务端也已接受它。
-			if (!nodeColorRequests.current.isCurrent(nodeID, request)) return;
-			setNodes((current) =>
-				current.map((node) => (node.id === nodeID ? { ...node, color: previous } : node)),
-			);
-			throw error;
-		}
-	};
-
-	const remove = async (sessionID: string) => {
-		if (!selectedNodeID) throw new Error("Select a connected node first");
-		await client.deleteSession(selectedNodeID, sessionID);
-		setSessions((current) => current.filter((session) => session.id !== sessionID));
-		if (selectedSessionID === sessionID) {
-			setSelectedSessionID(null);
-			setMessages([]);
-			setPermissions([]);
-			setForms([]);
-			setMobilePane("list");
-		}
-		setSessionsRefresh((value) => value + 1);
 	};
 
 	const send = async (text: string, files: File[]) => {
@@ -659,7 +522,6 @@ export function ControlConsole({
 		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
 		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
-		setPendingBySession((current) => removePending(current, permission.id));
 		setMessagesRefresh((value) => value + 1);
 	};
 
@@ -673,7 +535,6 @@ export function ControlConsole({
 			throw caught;
 		}
 		setForms((current) => current.filter((item) => item.id !== form.id));
-		setPendingFormsBySession((current) => removePending(current, form.id));
 		setMessagesRefresh((value) => value + 1);
 	};
 
@@ -686,85 +547,45 @@ export function ControlConsole({
 			throw caught;
 		}
 		setForms((current) => current.filter((item) => item.id !== form.id));
-		setPendingFormsBySession((current) => removePending(current, form.id));
 		setMessagesRefresh((value) => value + 1);
-	};
-
-	const runLifecycle = async (action: LifecycleAction) => {
-		if (!selectedNodeID) return;
-		setLifecycleBusy(action);
-		setNodeHealthError(null);
-		try {
-			const call =
-				action === "start"
-					? client.startOpenCode
-					: action === "restart"
-						? client.restartOpenCode
-						: client.stopOpenCode;
-			await call(selectedNodeID);
-		} catch (error) {
-			setNodeHealthError(errorMessage(error, `Unable to ${action} OpenCode`));
-		} finally {
-			setLifecycleBusy(null);
-			await refreshHealth();
-			setSessionsRefresh((value) => value + 1);
-		}
 	};
 
 	const refresh = () => {
 		void refreshOverview();
+		workspaceRefresh();
 		setSessionsRefresh((value) => value + 1);
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
 	};
 
-	// 会话级待审批数量：列表徽标与手机端头部计数都从这里取。
-	const pendingCounts = useMemo(() => {
-		const counts: Record<string, number> = {};
-		for (const [sessionID, ids] of Object.entries(pendingBySession)) {
-			if (ids.length > 0) counts[sessionID] = ids.length;
-		}
-		for (const [sessionID, ids] of Object.entries(pendingFormsBySession)) {
-			if (ids.length > 0) counts[sessionID] = (counts[sessionID] ?? 0) + ids.length;
-		}
-		return counts;
-	}, [pendingBySession, pendingFormsBySession]);
-
 	const sessionStates = useMemo(() => overviewStatesByNode(overview), [overview]);
 
-	const topError = nodesError || sessionsError || messagesError;
+	const topError = nodesError || projectsError || sessionsError || messagesError || workspaceError;
 
 	const sidebar = (
-		<NodeSidebar
+		<SessionSidebar
+			projects={projects}
+			sessions={workspaceSessions}
 			nodes={nodes}
 			selectedNodeID={selectedNodeID}
-			onSelectNode={selectNode}
-			sessions={sessions}
 			selectedSessionID={selectedSessionID}
-			onSelectSession={selectSession}
-			onCreateSession={create}
+			onSelectSession={(nodeID, sessionID) => {
+				setSelectedNodeID(nodeID);
+				openSessionPane(sessionID);
+			}}
+			onNewTask={onNewTask}
+			onOpenProject={onOpenProject}
+			loading={workspaceLoading}
+			error={workspaceError}
+			stateOf={(nodeID, sessionID) => sessionStates[nodeID]?.[sessionID]}
+			pendingOf={(nodeID, sessionID) => {
+				const row = overview
+					.find((node) => node.node_id === nodeID)
+					?.sessions.find((session) => session.session_id === sessionID);
+				return row ? row.pending_permissions + (row.pending_forms ?? 0) : 0;
+			}}
 			onRefresh={refresh}
-			onCreateProject={createProject}
-			loadingSessions={sessionsLoading}
-			sessionDirectory={sessionDirectory}
-			onFilterSessions={setSessionDirectory}
-			onRenameNode={renameNode}
-			onSetNodeColor={setNodeColor}
-			onRenameSession={rename}
-			onDeleteSession={remove}
-			nodeHealth={nodeHealth}
-			nodeHealthError={nodeHealthError}
-			lifecycleBusy={lifecycleBusy}
-			onStartOpenCode={() => runLifecycle("start")}
-			onRestartOpenCode={() => runLifecycle("restart")}
-			onStopOpenCode={() => runLifecycle("stop")}
-			pendingCounts={pendingCounts}
-			sessionStates={
-				selectedNodeID
-					? (sessionStates[selectedNodeID] ?? EMPTY_SESSION_STATES)
-					: EMPTY_SESSION_STATES
-			}
 		/>
 	);
 
