@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -216,15 +214,6 @@ func normalizeScheduleDays(days []int) ([]int, error) {
 	return out, nil
 }
 
-// newScheduleID 生成 sch_ 前缀的随机 ID，与 store 的规则保持一致。
-func newScheduleID() (string, error) {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate schedule id: %w", err)
-	}
-	return "sch_" + hex.EncodeToString(buf), nil
-}
-
 // projectVisible 判断项目 key 是否出现在当前身份可见节点的项目索引里。
 //
 // 索引不按账号分区，可见性必须在读取时施加；不可见的节点整行跳过，否则别人
@@ -328,12 +317,6 @@ func (a *API) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := newScheduleID()
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
-		return
-	}
-	sch.ID = id
 	next, err := schedule.NextOccurrence(sch, time.Now())
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")

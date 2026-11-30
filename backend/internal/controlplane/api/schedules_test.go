@@ -4,21 +4,30 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
-// fakeScheduleRunner 是本文件的测试桩：RunNow 直接返回配置好的 run。
+// fakeScheduleRunner 是本文件的测试桩：RunNow 返回配置好的 run 或错误。
+//
+// owner 非空时模拟执行器的归属校验：调用者不是 owner 就当作计划不存在，
+// 这样「别人的计划回 404」测的是 API 转发的身份，而不是假的错误映射。
 type fakeScheduleRunner struct {
-	run store.ScheduleRun
-	err error
+	run   store.ScheduleRun
+	err   error
+	owner string
 }
 
-func (f fakeScheduleRunner) RunNow(context.Context, string, string) (store.ScheduleRun, error) {
+func (f fakeScheduleRunner) RunNow(_ context.Context, userID, _ string) (store.ScheduleRun, error) {
+	if f.owner != "" && f.owner != userID {
+		return store.ScheduleRun{}, schedule.ErrScheduleNotFound
+	}
 	return f.run, f.err
 }
 
@@ -99,14 +108,36 @@ func TestRunScheduleReturnsRun(t *testing.T) {
 
 func TestScheduleOwnershipHidesOtherUsers(t *testing.T) {
 	env := newTestEnv(t, time.Second)
-	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
+	ctx := context.Background()
+	if _, err := env.store.CreateSchedule(ctx, store.Schedule{
 		ID: "sch_1", UserID: "u1", Name: "x", Instruction: "x", Cadence: store.ScheduleCadenceDaily,
 		Timezone: "Asia/Shanghai", Hour: 9, Enabled: true,
-	})
-	resp := env.doAs(authz.Principal{Kind: authz.KindUser, UserID: "u2"}, "PATCH", "/api/schedules/sch_1", `{"enabled":false}`)
-	if resp.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", resp.Code)
+	}); err != nil {
+		t.Fatalf("seed schedule: %v", err)
 	}
+	u2 := authz.Principal{Kind: authz.KindUser, UserID: "u2"}
+
+	resp := env.doAs(u2, "PATCH", "/api/schedules/sch_1", `{"enabled":false}`)
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("patch status = %d, want 404", resp.Code)
+	}
+
+	list := env.doAs(u2, "GET", "/api/schedules", "")
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "sch_1") {
+		t.Fatalf("list = %d: %s, want no sch_1", list.Code, list.Body.String())
+	}
+
+	del := env.doAs(u2, "DELETE", "/api/schedules/sch_1", "")
+	if del.Code != http.StatusNotFound {
+		t.Fatalf("delete status = %d, want 404", del.Code)
+	}
+	if _, ok, err := env.store.GetScheduleFor(ctx, "u1", "sch_1"); err != nil || !ok {
+		t.Fatalf("schedule gone after foreign delete: ok=%v err=%v", ok, err)
+	}
+
+	env.api.schedules = fakeScheduleRunner{owner: "u1"}
+	run := env.doAs(u2, "POST", "/api/schedules/sch_1/run", "")
+	requireErrorCode(t, run, http.StatusNotFound, "not_found")
 }
 
 // TestListSchedulesEmptyArray 固化空列表写成 []，前端才能无条件遍历。
@@ -150,9 +181,49 @@ func TestPatchScheduleValidation(t *testing.T) {
 	ok := env.do("PATCH", "/api/schedules/sch_1", `{"cadence":"weekly","days_of_week":[6,0,6],"hour":23,"minute":59,"timezone":"","notify_mode":"keyword","notify_keyword":"done"}`)
 	requireStatus(t, ok, http.StatusOK)
 	view := decodeBody[scheduleView](t, ok)
-	if view.Hour != 23 || view.Minute != 59 || view.Timezone != "Asia/Shanghai" || len(view.DaysOfWeek) != 2 {
+	if view.Hour != 23 || view.Minute != 59 || view.Timezone != "Asia/Shanghai" ||
+		!slices.Equal(view.DaysOfWeek, []int{0, 6}) {
 		t.Fatalf("view = %+v", view)
 	}
+}
+
+// TestRunScheduleUnknownReturnsNotFound 覆盖执行器报告「计划不存在」时的 404。
+func TestRunScheduleUnknownReturnsNotFound(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	if _, err := env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_1", Name: "x", Instruction: "x", Cadence: store.ScheduleCadenceDaily,
+		Timezone: "Asia/Shanghai", Hour: 9, Enabled: true,
+	}); err != nil {
+		t.Fatalf("seed schedule: %v", err)
+	}
+	env.api.schedules = fakeScheduleRunner{err: schedule.ErrScheduleNotFound}
+	resp := env.do("POST", "/api/schedules/sch_1/run", "")
+	requireErrorCode(t, resp, http.StatusNotFound, "not_found")
+}
+
+// TestCreateScheduleHidesInvisibleProject 固化项目索引不按账号分区：非成员
+// 节点上的项目对当前身份不存在，创建计划必须回 404 而不是 200。
+func TestCreateScheduleHidesInvisibleProject(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	ctx := context.Background()
+	own, _, _ := env.addNode("a")
+	foreign, _, _ := env.addNode("b")
+	if err := env.store.UpsertProjectIndex(ctx, []store.ProjectIndex{{
+		ProjectKey: "p_foreign", NodeID: foreign.ID, ProjectID: "p_foreign",
+		Canonical: "/w/foreign", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatalf("upsert project index: %v", err)
+	}
+	principal := authz.Principal{Kind: authz.KindUser, UserID: "u1"}
+	if err := env.store.AddNodeMember(ctx, store.NodeMember{
+		NodeID: own.ID, UserID: principal.UserID, Role: store.NodeRoleMember,
+	}); err != nil {
+		t.Fatalf("add node member: %v", err)
+	}
+
+	resp := env.doAs(principal, "POST", "/api/schedules",
+		`{"project_key":"p_foreign","name":"x","instruction":"x","cadence":"daily","hour":9}`)
+	requireErrorCode(t, resp, http.StatusNotFound, "not_found")
 }
 
 // TestRunScheduleWithoutRunner 固化「调度器未装配」的明确 503，而不是 500 或 panic。
