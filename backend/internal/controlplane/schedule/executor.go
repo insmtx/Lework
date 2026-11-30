@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ygpkg/yg-go/logs"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
@@ -238,4 +241,347 @@ func (e *Executor) listProjects(ctx context.Context, nodeID string) ([]projectEn
 		return nil, fmt.Errorf("decode project.list on node %q: %w", nodeID, err)
 	}
 	return rows, nil
+}
+
+// 触发来源。手动执行不推进计划的 next_run_at / last_run_at，也不受过期窗口限制。
+const (
+	triggerScheduled = "scheduled"
+	triggerManual    = "manual"
+)
+
+// 触发记录里的错误码。skipped 的两种会展示给用户，其余用于定位失败环节。
+const (
+	errCodeNoTarget = "no_target"
+	errCodeOverdue  = "overdue"
+	errCodeSession  = "session"
+	errCodePrompt   = "prompt"
+)
+
+// failureMessageLimit 是推送摘要的字符上限，够放下错误原因又不会撑爆通知。
+const failureMessageLimit = 160
+
+// ErrScheduleNotFound 表示按账号查不到这条计划。
+var ErrScheduleNotFound = errors.New("schedule: not found")
+
+// Run 在每个 tick 处理一次到期计划，直到 ctx 结束。
+//
+// 单轮失败只记录不退出：一过性存储故障下一轮还能补上，调度器不该因此停机。
+func (e *Executor) Run(ctx context.Context) {
+	ticker := time.NewTicker(e.cfg.Tick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := e.RunDue(ctx); err != nil {
+				logs.Warnf("schedule: run due: %v", err)
+			}
+		}
+	}
+}
+
+// RunDue 处理当前全部到期计划。
+//
+// 每条计划先抢租约再执行，抢不到说明别的实例在处理，直接跳过。返回错误只
+// 代表存储或基础设施故障；单次触发的失败已经写进 run，不影响其他计划。
+func (e *Executor) RunDue(ctx context.Context) error {
+	now := e.cfg.Now()
+	due, err := e.st.ListDueSchedules(ctx, now)
+	if err != nil {
+		return fmt.Errorf("list due schedules: %w", err)
+	}
+	for _, sch := range due {
+		if sch.NextRunAt == nil {
+			continue
+		}
+		scheduledAt := *sch.NextRunAt
+		// 同一次到点的唯一键就是它的 Unix 秒：重复 tick 与崩溃接手都落回同一行。
+		key := strconv.FormatInt(scheduledAt.Unix(), 10)
+
+		claimed, err := e.st.ClaimSchedule(ctx, sch.ID, e.cfg.Owner, now.Add(e.cfg.LeaseTTL))
+		if err != nil {
+			return fmt.Errorf("claim schedule %q: %w", sch.ID, err)
+		}
+		if !claimed {
+			continue
+		}
+		_, procErr := e.process(ctx, sch, key, triggerScheduled, scheduledAt)
+		// 提前返回（例如存储错误）时租约仍在自己手里，必须显式归还，否则计划要
+		// 等 LeaseTTL 过期；AdvanceSchedule 已清空租约时这是一次空操作。
+		if relErr := e.st.ReleaseScheduleLease(ctx, sch.ID, e.cfg.Owner); relErr != nil && procErr == nil {
+			procErr = relErr
+		}
+		if procErr != nil {
+			return fmt.Errorf("process schedule %q: %w", sch.ID, procErr)
+		}
+	}
+	return nil
+}
+
+// RunNow 立即执行一次计划，不改变它的下一次触发时间。
+func (e *Executor) RunNow(ctx context.Context, userID, id string) (store.ScheduleRun, error) {
+	sch, ok, err := e.st.GetScheduleFor(ctx, userID, id)
+	if err != nil {
+		return store.ScheduleRun{}, err
+	}
+	if !ok {
+		return store.ScheduleRun{}, ErrScheduleNotFound
+	}
+	key, err := newOccurrenceKey()
+	if err != nil {
+		return store.ScheduleRun{}, err
+	}
+	return e.process(ctx, sch, key, triggerManual, e.cfg.Now())
+}
+
+// newOccurrenceKey 给手动触发做唯一键：用随机值而不是时钟，注入固定时钟的
+// 场景里连点两次也不会撞到同一行。
+func newOccurrenceKey() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate occurrence key: %w", err)
+	}
+	return "manual-" + hex.EncodeToString(b[:]), nil
+}
+
+// runResult 是一次触发的结论，字段直接落进 ScheduleRun。
+type runResult struct {
+	Status string
+	Code   string
+	Msg    string
+}
+
+// process 执行一次触发并把结果写进 run。
+//
+// 返回的 error 只表示存储故障；会话与 prompt 失败会记成 failed 并返回 nil，
+// 由调用方渲染状态。同一个 occurrenceKey 重复进来只会复用已有 run。
+func (e *Executor) process(ctx context.Context, sch store.Schedule, occurrenceKey, trigger string, scheduledAt time.Time) (store.ScheduleRun, error) {
+	now := e.cfg.Now()
+	run, err := e.st.UpsertScheduleRun(ctx, store.ScheduleRun{
+		ScheduleID:    sch.ID,
+		OccurrenceKey: occurrenceKey,
+		Trigger:       trigger,
+		UserID:        sch.UserID,
+		ProjectKey:    sch.ProjectKey,
+		Status:        store.ScheduleRunPending,
+		ScheduledAt:   scheduledAt,
+	})
+	if err != nil {
+		return store.ScheduleRun{}, err
+	}
+	// 已经下发过（或已判失败/跳过）的同一次触发只复用记录，不重发 prompt。
+	if run.Status != store.ScheduleRunPending {
+		if err := e.advance(ctx, sch, trigger, scheduledAt); err != nil {
+			return store.ScheduleRun{}, err
+		}
+		return run, nil
+	}
+
+	// 过期判断必须早于选节点：错过窗口的触发不该因为恰好没在线节点被记成 no_target。
+	if trigger == triggerScheduled && now.Sub(scheduledAt) > e.cfg.Grace {
+		return e.finish(ctx, sch, run, trigger, scheduledAt, runResult{Status: store.ScheduleRunSkipped, Code: errCodeOverdue})
+	}
+
+	if run.NodeID == "" {
+		t, err := e.resolveTarget(ctx, sch)
+		if errors.Is(err, ErrNoTarget) {
+			return e.finish(ctx, sch, run, trigger, scheduledAt, runResult{Status: store.ScheduleRunSkipped, Code: errCodeNoTarget})
+		}
+		if err != nil {
+			return store.ScheduleRun{}, err
+		}
+		run.NodeID, run.Directory = t.NodeID, t.Directory
+		// 计划上次复用的会话只在同一节点上才有意义。
+		if sch.NodeID == run.NodeID {
+			run.SessionID = sch.SessionID
+		}
+	}
+
+	run, err = e.ensureSession(ctx, sch, run)
+	if err != nil {
+		return e.fail(ctx, sch, run, trigger, scheduledAt, errCodeSession, err)
+	}
+
+	if err := e.sendPrompt(ctx, sch, run, occurrenceKey); err != nil {
+		return e.fail(ctx, sch, run, trigger, scheduledAt, errCodePrompt, err)
+	}
+	return e.finish(ctx, sch, run, trigger, scheduledAt, runResult{Status: store.ScheduleRunSent})
+}
+
+// finish 记录结论并推进计划；推进失败才返回错误。
+func (e *Executor) finish(ctx context.Context, sch store.Schedule, run store.ScheduleRun, trigger string, scheduledAt time.Time, res runResult) (store.ScheduleRun, error) {
+	if err := e.st.MarkScheduleRun(ctx, run.ID, res.Status, res.Code, res.Msg); err != nil {
+		return store.ScheduleRun{}, err
+	}
+	run.Status, run.ErrorCode, run.ErrorMsg = res.Status, res.Code, res.Msg
+	if err := e.advance(ctx, sch, trigger, scheduledAt); err != nil {
+		return store.ScheduleRun{}, err
+	}
+	return run, nil
+}
+
+// fail 把一次执行失败写进 run 并推送通知，不拼 instruction 也不带回复内容。
+func (e *Executor) fail(ctx context.Context, sch store.Schedule, run store.ScheduleRun, trigger string, scheduledAt time.Time, code string, cause error) (store.ScheduleRun, error) {
+	msg := truncateRunes(code+": "+cause.Error(), failureMessageLimit)
+	if e.cfg.Failures != nil {
+		e.cfg.Failures.NotifyScheduleFailure(ctx, run.NodeID, sch.Name, msg)
+	}
+	return e.finish(ctx, sch, run, trigger, scheduledAt, runResult{
+		Status: store.ScheduleRunFailed,
+		Code:   code,
+		Msg:    msg,
+	})
+}
+
+// advance 推进下一次触发时间；手动运行不改计划时间。
+func (e *Executor) advance(ctx context.Context, sch store.Schedule, trigger string, scheduledAt time.Time) error {
+	if trigger != triggerScheduled {
+		return nil
+	}
+	now := e.cfg.Now()
+	// 从「本次到点之后」再往未来看：这次执行已经晚了，下一次不能还是它。
+	after := scheduledAt.Add(time.Second)
+	if after.Before(now) {
+		after = now
+	}
+	next, err := NextOccurrence(sch, after)
+	if err != nil {
+		next = now.Add(24 * time.Hour)
+	}
+	// 返回 false 表示租约已被别的实例接手，推进交给它，这里忽略即可。
+	if _, err := e.st.AdvanceSchedule(ctx, sch.ID, e.cfg.Owner, next, now); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ensureSession 选出一个能下发 prompt 的会话：空闲则复用，忙或已删除则新建。
+//
+// 总是先列会话是为了确认它还在、而且当前没有任务在跑；列表失败说明节点不可
+// 达，当作这次触发失败，而不是盲目新建会话。
+func (e *Executor) ensureSession(ctx context.Context, sch store.Schedule, run store.ScheduleRun) (store.ScheduleRun, error) {
+	sessions, err := e.listSessions(ctx, run.NodeID, run.Directory)
+	if err != nil {
+		return run, err
+	}
+
+	reusable := ""
+	if run.SessionID != "" {
+		for _, s := range sessions {
+			if s.ID == run.SessionID && !s.Running {
+				reusable = run.SessionID
+				break
+			}
+		}
+	}
+	if reusable == "" {
+		id, err := e.createSession(ctx, run.NodeID, run.Directory)
+		if err != nil {
+			return run, err
+		}
+		if err := e.renameSession(ctx, run.NodeID, id, sch.Name); err != nil {
+			// 改名只影响会话列表里的可读性，失败不阻断下发。
+			logs.Warnf("schedule: rename session %q on node %q: %v", id, run.NodeID, err)
+		}
+		run.SessionID = id
+		if err := e.st.SetScheduleSession(ctx, sch.ID, run.NodeID, id); err != nil {
+			return run, err
+		}
+	} else {
+		run.SessionID = reusable
+	}
+
+	if err := e.st.SetScheduleRunSession(ctx, run.ID, run.NodeID, run.SessionID, run.Directory); err != nil {
+		return run, err
+	}
+	return run, nil
+}
+
+// agentSession 是 session.list 返回项里调度器关心的字段。
+type agentSession struct {
+	ID      string `json:"id"`
+	Running bool   `json:"running"`
+}
+
+// directoryParams 是 session.list / session.create 的公共参数。
+type directoryParams struct {
+	Directory string `json:"directory"`
+}
+
+// call 向节点发一次请求并统一套上请求超时。
+func (e *Executor) call(ctx context.Context, nodeID, method string, params any) (json.RawMessage, error) {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s params: %w", method, err)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, e.cfg.RequestTimeout)
+	defer cancel()
+	out, err := e.router.Request(reqCtx, nodeID, method, raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s on node %q: %w", method, nodeID, err)
+	}
+	return out, nil
+}
+
+func (e *Executor) listSessions(ctx context.Context, nodeID, directory string) ([]agentSession, error) {
+	raw, err := e.call(ctx, nodeID, "session.list", directoryParams{Directory: directory})
+	if err != nil {
+		return nil, err
+	}
+	var rows []agentSession
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, fmt.Errorf("decode session.list on node %q: %w", nodeID, err)
+	}
+	return rows, nil
+}
+
+func (e *Executor) createSession(ctx context.Context, nodeID, directory string) (string, error) {
+	raw, err := e.call(ctx, nodeID, "session.create", directoryParams{Directory: directory})
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("decode session.create on node %q: %w", nodeID, err)
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("session.create on node %q: empty session id", nodeID)
+	}
+	return out.ID, nil
+}
+
+func (e *Executor) renameSession(ctx context.Context, nodeID, sessionID, title string) error {
+	_, err := e.call(ctx, nodeID, "session.rename", struct {
+		SessionID string `json:"session_id"`
+		Title     string `json:"title"`
+	}{SessionID: sessionID, Title: title})
+	return err
+}
+
+// sendPrompt 把 instruction 作为 prompt 投递到会话。
+//
+// 幂等键由计划与到点唯一确定：同一到点重复调用时节点只会入队一次。
+func (e *Executor) sendPrompt(ctx context.Context, sch store.Schedule, run store.ScheduleRun, occurrenceKey string) error {
+	_, err := e.call(ctx, run.NodeID, "session.prompt", struct {
+		SessionID      string `json:"session_id"`
+		Text           string `json:"text"`
+		IdempotencyKey string `json:"idempotency_key"`
+	}{
+		SessionID:      run.SessionID,
+		Text:           sch.Instruction,
+		IdempotencyKey: sch.ID + "/" + occurrenceKey,
+	})
+	return err
+}
+
+// truncateRunes 按字符截断摘要，避免切断多字节字符。
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
