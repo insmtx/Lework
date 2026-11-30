@@ -43,6 +43,11 @@ function newIdempotencyKey(): string {
 		: `${Date.now()}-${Math.random()}`;
 }
 
+/** loadErrorMessage 把单个请求的失败折叠成可展示的一行中文。 */
+function loadErrorMessage(reason: unknown, fallback: string): string {
+	return reason instanceof Error ? reason.message : fallback;
+}
+
 /**
  * NewTaskView 是任务优先的首页：选一台电脑与目录，写下任务就发送。
  *
@@ -54,6 +59,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [projects, setProjects] = useState<ProjectSummary[]>([]);
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
+	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
 	// projectKey 为空串表示「我的目录」；"__new__" 表示新建项目弹窗。
@@ -70,19 +76,33 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 	useEffect(() => {
 		let cancelled = false;
-		Promise.all([client.listNodes(), client.listProjects(), client.getOverview()])
-			.then(([nodeList, projectList, overviewList]) => {
+		Promise.allSettled([client.listNodes(), client.listProjects(), client.getOverview()])
+			.then(([nodeResult, projectResult, overviewResult]) => {
 				if (cancelled) return;
-				setNodes(nodeList);
-				setProjects(projectList);
-				setOverview(overviewList);
-				const creatable = nodeList.find((node) => node.connected && nodeCanCreateSession(node));
-				const connected = nodeList.find((node) => node.connected);
-				setSelectedNodeID((creatable ?? connected ?? nodeList[0])?.id ?? null);
+				const errors: string[] = [];
+				if (nodeResult.status === "fulfilled") {
+					const nodeList = nodeResult.value;
+					setNodes(nodeList);
+					const creatable = nodeList.find((node) => node.connected && nodeCanCreateSession(node));
+					const connected = nodeList.find((node) => node.connected);
+					setSelectedNodeID((creatable ?? connected ?? nodeList[0])?.id ?? null);
+				} else {
+					errors.push(loadErrorMessage(nodeResult.reason, "无法加载电脑"));
+				}
+				if (projectResult.status === "fulfilled") {
+					setProjects(projectResult.value);
+				} else {
+					errors.push(loadErrorMessage(projectResult.reason, "无法加载项目"));
+				}
+				if (overviewResult.status === "fulfilled") {
+					setOverview(overviewResult.value);
+				} else {
+					errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
+				}
+				setLoadError(errors.length > 0 ? errors.join("；") : null);
 			})
-			.catch((caught) => {
-				if (cancelled) return;
-				setLoadError(caught instanceof Error ? caught.message : "无法加载电脑与项目");
+			.finally(() => {
+				if (!cancelled) setLoading(false);
 			});
 		return () => {
 			cancelled = true;
@@ -113,7 +133,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const usableNode = Boolean(selectedNode?.connected && nodeCanCreateSession(selectedNode));
 	const hasUsableNode = nodes.some((node) => node.connected && nodeCanCreateSession(node));
 	const canSend = usableNode && Boolean(directory);
-	const disabledReason = usableNode && !directory ? "这台电脑没有可写的工作目录" : undefined;
+	const disabledReason = !usableNode
+		? "这台电脑当前不可用"
+		: !directory
+			? "这台电脑没有可写的工作目录"
+			: undefined;
+	const projectSelectValue = pendingProject ? "__pending__" : projectKey;
 
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
 	const { sessions } = useWorkspaceSessions(client, onlineNodeIDs);
@@ -161,6 +186,11 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			setPendingProject({ name: draftName.trim(), directory: result.canonical });
 			setProjectKey("");
 			setDraftName("");
+			// 项目在 agent 侧登记后才能从列表读到；刷新失败不影响本次发送。
+			void client
+				.listProjects()
+				.then(setProjects)
+				.catch(() => undefined);
 		} catch (caught) {
 			setCreateError(caught instanceof Error ? caught.message : "无法创建项目");
 		} finally {
@@ -196,11 +226,11 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				</p>
 			) : null}
 
-			{hasUsableNode ? null : (
+			{!loading && !hasUsableNode ? (
 				<p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
 					没有可用的电脑，先在「我的电脑」里添加节点
 				</p>
-			)}
+			) : null}
 
 			<div className="flex flex-wrap items-center gap-2 text-xs">
 				<label className="flex items-center gap-1.5">
@@ -228,7 +258,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					<select
 						aria-label="选择项目"
 						className="h-8 max-w-48 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-						value={projectKey}
+						value={projectSelectValue}
 						onChange={(event) => {
 							setProjectKey(event.target.value);
 							setPendingProject(null);
@@ -236,6 +266,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 						}}
 					>
 						<option value="">我的目录{root ? ` · ${root}` : ""}</option>
+						{pendingProject ? <option value="__pending__">{pendingProject.name}</option> : null}
 						{nodeProjects.map((project) => (
 							<option key={project.key} value={project.key}>
 								{projectDisplayName(project)}

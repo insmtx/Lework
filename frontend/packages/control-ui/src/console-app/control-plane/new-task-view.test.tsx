@@ -97,6 +97,56 @@ describe("NewTaskView", () => {
 		);
 	});
 
+	it("单个请求失败不阻塞发送", async () => {
+		mockClient.listProjects.mockRejectedValue(new Error("projects down"));
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		expect(await screen.findByText("projects down")).toBeTruthy();
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "x" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() =>
+			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/work/demo", undefined),
+		);
+	});
+
+	it("我的目录升级到最深项目", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{
+				id: "n1",
+				name: "本机",
+				connected: true,
+				capabilities: [],
+				workspace_roots: ["/work/demo/sub"],
+			},
+		]);
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "outer",
+				id: "outer",
+				canonical: "/work",
+				nodes: [{ node_id: "n1", online: true, last_seen: "" }],
+				last_seen: "",
+			},
+			{
+				key: "inner",
+				id: "inner",
+				canonical: "/work/demo",
+				nodes: [{ node_id: "n1", online: true, last_seen: "" }],
+				last_seen: "",
+			},
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "本机" });
+		await screen.findByRole("option", { name: "demo" });
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "x" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() =>
+			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/work/demo", undefined),
+		);
+	});
+
 	it("离线节点不可选，发送禁用", async () => {
 		mockClient.listNodes.mockResolvedValue([
 			{ id: "n1", name: "本机", connected: false, capabilities: [] },
@@ -106,5 +156,6 @@ describe("NewTaskView", () => {
 		await screen.findByRole("option", { name: "本机" });
 		expect(screen.getByLabelText("发送任务")).toBeDisabled();
 		expect(screen.getByText(/没有可用的电脑/)).toBeTruthy();
+		expect(mockClient.createSession).not.toHaveBeenCalled();
 	});
 });
