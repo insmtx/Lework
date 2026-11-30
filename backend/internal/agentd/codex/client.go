@@ -85,6 +85,18 @@ type capabilities struct {
 	ExperimentalAPI bool `json:"experimentalApi"`
 }
 
+// connState is one WebSocket connection. Requests other than initialize may
+// only be written after ready is closed; done is closed when the supervisor
+// retires the connection.
+type connState struct {
+	conn  *websocket.Conn
+	ready chan struct{}
+	done  chan struct{}
+
+	// readyDone is guarded by Client.mu so only one handshake closes ready.
+	readyDone bool
+}
+
 // Client is a long-lived JSON-RPC connection to codex app-server.
 //
 // One read loop owns every inbound frame; writes are serialized by writeMu.
@@ -99,9 +111,10 @@ type Client struct {
 	reconnectInitial atomic.Int64
 
 	writeMu sync.Mutex
+	initMu  sync.Mutex
 
 	mu              sync.Mutex
-	conn            *websocket.Conn
+	state           *connState
 	closed          bool
 	pending         map[int64]chan rpcOutcome
 	nextID          int64
@@ -109,6 +122,9 @@ type Client struct {
 	onServerRequest func(ServerRequest)
 	subs            map[uint64]chan Notification
 	nextSub         uint64
+	// changed is closed and replaced on every connection state change so
+	// callers waiting for a connection can wake up.
+	changed chan struct{}
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -117,7 +133,8 @@ type Client struct {
 }
 
 // Dial opens the WebSocket and starts the read/supervise goroutines. It does
-// not send initialize; the owner calls Initialize once the connection is up.
+// not send initialize; the owner calls Initialize once it has registered its
+// subscribers and callbacks.
 func Dial(ctx context.Context, url, token string) (*Client, error) {
 	c := &Client{
 		url:       url,
@@ -125,6 +142,7 @@ func Dial(ctx context.Context, url, token string) (*Client, error) {
 		pending:   make(map[int64]chan rpcOutcome),
 		serverIDs: make(map[string]json.RawMessage),
 		subs:      make(map[uint64]chan Notification),
+		changed:   make(chan struct{}),
 		done:      make(chan struct{}),
 	}
 	c.reconnectInitial.Store(int64(200 * time.Millisecond))
@@ -133,69 +151,55 @@ func Dial(ctx context.Context, url, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.conn = conn
+	state, ok := c.setConn(conn)
+	if !ok {
+		_ = conn.Close()
+		return nil, errClientClosed
+	}
 	c.wg.Add(1)
-	go c.supervise(conn)
+	go c.supervise(state)
 	return c, nil
 }
 
-// Initialize performs the app-server handshake. After a reconnect the
-// supervisor re-sends it automatically.
+// Initialize completes the app-server handshake on the current connection.
+// Exactly one handshake is sent per connection: concurrent callers (including
+// the supervisor's post-reconnect handshake) share it. On a transport failure
+// it waits for the next connection and retries; a JSON-RPC rejection is
+// returned as-is.
 func (c *Client) Initialize(ctx context.Context) error {
-	return c.Call(ctx, "initialize", initializeParams{
-		ClientInfo: clientInfo{Name: "lework-agent", Version: "0.1.0"},
-		Capabilities: capabilities{
-			ExperimentalAPI: false,
-		},
-	}, nil)
+	for {
+		state, err := c.waitState(ctx)
+		if err != nil {
+			return err
+		}
+
+		err = c.initializeState(ctx, state)
+		if err == nil {
+			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("codex initialize: %w", ctxErr)
+		}
+		var rpcErr *rpcError
+		if errors.As(err, &rpcErr) {
+			return err
+		}
+
+		select {
+		case <-state.done:
+		case <-ctx.Done():
+			return fmt.Errorf("codex initialize: %w", ctx.Err())
+		case <-c.done:
+			return errClientClosed
+		}
+	}
 }
 
 // Call sends a request and waits for the matching response. It is safe for
-// concurrent callers; pending calls are removed when ctx is canceled.
+// concurrent callers; pending calls are removed when ctx is canceled. A Call
+// made while a connection is handshaking waits for initialize to complete.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
-	var rawParams json.RawMessage
-	if params != nil {
-		encoded, err := json.Marshal(params)
-		if err != nil {
-			return fmt.Errorf("codex %s: marshal params: %w", method, err)
-		}
-		rawParams = encoded
-	}
-
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return errClientClosed
-	}
-	id := c.nextID
-	c.nextID++
-	outcome := make(chan rpcOutcome, 1)
-	c.pending[id] = outcome
-	c.mu.Unlock()
-	defer c.removePending(id)
-
-	req := rpcRequest{ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: rawParams}
-	if err := c.writeJSON(ctx, req); err != nil {
-		return err
-	}
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("codex %s: %w", method, ctx.Err())
-	case out := <-outcome:
-		if out.err != nil {
-			return fmt.Errorf("codex %s: %w", method, out.err)
-		}
-		if out.resp.Error != nil {
-			return fmt.Errorf("codex %s: %w", method, out.resp.Error)
-		}
-		if result != nil && len(out.resp.Result) > 0 {
-			if err := json.Unmarshal(out.resp.Result, result); err != nil {
-				return fmt.Errorf("codex %s: decode result: %w", method, err)
-			}
-		}
-		return nil
-	}
+	return c.call(ctx, method, params, result, nil)
 }
 
 // Subscribe returns a buffered notification channel. Cancel ctx to drop the
@@ -257,13 +261,15 @@ func (c *Client) Close() error {
 			delete(c.subs, gen)
 			close(ch)
 		}
-		conn := c.conn
+		state := c.state
+		c.state = nil
+		c.notifyLocked()
 		c.mu.Unlock()
 
 		close(c.done)
 		c.failPending(errClientClosed)
-		if conn != nil {
-			c.closeErr = conn.Close()
+		if state != nil {
+			c.closeErr = state.conn.Close()
 		}
 	})
 	c.wg.Wait()
@@ -289,12 +295,14 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, error) {
 }
 
 // supervise owns one connection's lifetime: a read goroutine, then reconnect
-// with exponential backoff. On every reconnect it sends initialize again.
-func (c *Client) supervise(conn *websocket.Conn) {
+// with exponential backoff. On every reconnect it sends initialize again,
+// before publishing readiness so ordinary calls cannot overtake it.
+func (c *Client) supervise(state *connState) {
 	defer c.wg.Done()
 
 	first := true
 	for {
+		conn := state.conn
 		var readErr error
 		done := make(chan struct{})
 		go func() {
@@ -304,16 +312,18 @@ func (c *Client) supervise(conn *websocket.Conn) {
 
 		if !first {
 			ctx, cancel := context.WithTimeout(context.Background(), initializeTimeout)
-			if err := c.Initialize(ctx); err != nil {
+			err := c.initializeState(ctx, state)
+			cancel()
+			if err != nil {
 				// Unblock the read loop so the outer loop can reconnect.
 				_ = conn.Close()
 			}
-			cancel()
 		}
 		first = false
 
 		<-done
 		_ = conn.Close()
+		c.retire(state)
 		if c.isClosed() {
 			return
 		}
@@ -324,13 +334,14 @@ func (c *Client) supervise(conn *websocket.Conn) {
 			c.failPending(err)
 			return
 		}
-		if !c.setConn(next) {
+		nextState, ok := c.setConn(next)
+		if !ok {
 			// Close won the race; do not install or leak the fresh socket.
 			_ = next.Close()
 			c.failPending(errClientClosed)
 			return
 		}
-		conn = next
+		state = nextState
 	}
 }
 
@@ -420,13 +431,189 @@ func normalizeRequestID(raw json.RawMessage) string {
 	return string(raw)
 }
 
-func (c *Client) writeJSON(ctx context.Context, v any) error {
-	if err := ctx.Err(); err != nil {
+func (c *Client) call(ctx context.Context, method string, params, result any, state *connState) error {
+	var rawParams json.RawMessage
+	if params != nil {
+		encoded, err := json.Marshal(params)
+		if err != nil {
+			return fmt.Errorf("codex %s: marshal params: %w", method, err)
+		}
+		rawParams = encoded
+	}
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return errClientClosed
+	}
+	id := c.nextID
+	c.nextID++
+	outcome := make(chan rpcOutcome, 1)
+	c.pending[id] = outcome
+	c.mu.Unlock()
+	defer c.removePending(id)
+
+	req := rpcRequest{ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: rawParams}
+	var err error
+	if state != nil {
+		// Handshake path: write straight to the chosen connection, bypassing
+		// the readiness gate this same handshake is going to open.
+		data, marshalErr := json.Marshal(req)
+		if marshalErr != nil {
+			return fmt.Errorf("codex %s: marshal frame: %w", method, marshalErr)
+		}
+		err = c.writeOn(ctx, state.conn, data)
+	} else {
+		err = c.writeJSON(ctx, req)
+	}
+	if err != nil {
 		return err
 	}
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("codex %s: %w", method, ctx.Err())
+	case out := <-outcome:
+		if out.err != nil {
+			return fmt.Errorf("codex %s: %w", method, out.err)
+		}
+		if out.resp.Error != nil {
+			return fmt.Errorf("codex %s: %w", method, out.resp.Error)
+		}
+		if result != nil && len(out.resp.Result) > 0 {
+			if err := json.Unmarshal(out.resp.Result, result); err != nil {
+				return fmt.Errorf("codex %s: decode result: %w", method, err)
+			}
+		}
+		return nil
+	}
+}
+
+// initializeState sends the handshake at most once per connection. initMu
+// makes the owner's explicit Initialize and the supervisor's reconnect
+// handshake share a single writer.
+func (c *Client) initializeState(ctx context.Context, state *connState) error {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
+
+	c.mu.Lock()
+	current := c.state == state
+	ready := current && state.readyDone
+	c.mu.Unlock()
+	if ready {
+		return nil
+	}
+	if !current {
+		return errNotConnected
+	}
+
+	if err := c.call(ctx, "initialize", initializeParams{
+		ClientInfo: clientInfo{Name: "lework-agent", Version: "0.1.0"},
+		Capabilities: capabilities{
+			ExperimentalAPI: false,
+		},
+	}, nil, state); err != nil {
+		return err
+	}
+	c.markReady(state)
+	return nil
+}
+
+func (c *Client) markReady(state *connState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != state || state.readyDone {
+		return
+	}
+	state.readyDone = true
+	close(state.ready)
+}
+
+// waitState waits until a connection exists. It is used by Initialize when the
+// owner races a reconnect that has not finished dialing yet.
+func (c *Client) waitState(ctx context.Context) (*connState, error) {
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return nil, errClientClosed
+		}
+		state := c.state
+		changed := c.changed
+		c.mu.Unlock()
+
+		if state != nil {
+			return state, nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-c.done:
+			return nil, errClientClosed
+		}
+	}
+}
+
+// waitReady blocks until the current connection has completed its handshake
+// and returns that connection. Ordinary requests must never overtake it.
+func (c *Client) waitReady(ctx context.Context) (*websocket.Conn, error) {
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return nil, errClientClosed
+		}
+		state := c.state
+		changed := c.changed
+		c.mu.Unlock()
+
+		if state == nil {
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-c.done:
+				return nil, errClientClosed
+			}
+		}
+
+		select {
+		case <-state.ready:
+			c.mu.Lock()
+			current := c.state == state
+			c.mu.Unlock()
+			if current {
+				return state.conn, nil
+			}
+			// The handshake completed but the connection was retired; wait
+			// for the replacement instead of writing to a dead socket.
+		case <-state.done:
+			// Retired before it became ready; pick up the next connection.
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-c.done:
+			return nil, errClientClosed
+		}
+	}
+}
+
+func (c *Client) writeJSON(ctx context.Context, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("codex: marshal frame: %w", err)
+	}
+	conn, err := c.waitReady(ctx)
+	if err != nil {
+		return err
+	}
+	return c.writeOn(ctx, conn, data)
+}
+
+func (c *Client) writeOn(ctx context.Context, conn *websocket.Conn, data []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	deadline := time.Now().Add(writeTimeout)
@@ -436,10 +623,6 @@ func (c *Client) writeJSON(ctx context.Context, v any) error {
 
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	conn := c.currentConn()
-	if conn == nil {
-		return errNotConnected
-	}
 	if err := conn.SetWriteDeadline(deadline); err != nil {
 		return fmt.Errorf("codex: set write deadline: %w", err)
 	}
@@ -517,20 +700,38 @@ func (c *Client) removeSubscription(gen uint64, ch chan Notification) {
 	}
 }
 
-func (c *Client) currentConn() *websocket.Conn {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.conn
-}
-
-func (c *Client) setConn(conn *websocket.Conn) bool {
+// setConn publishes a new connection before it is ready. The returned state is
+// used by the supervisor to send the handshake; ordinary writes wait on it.
+func (c *Client) setConn(conn *websocket.Conn) (*connState, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return false
+		return nil, false
 	}
-	c.conn = conn
-	return true
+	state := &connState{
+		conn:  conn,
+		ready: make(chan struct{}),
+		done:  make(chan struct{}),
+	}
+	c.state = state
+	c.notifyLocked()
+	return state, true
+}
+
+// retire drops a dead connection and wakes anyone waiting on it.
+func (c *Client) retire(state *connState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state == state {
+		c.state = nil
+	}
+	close(state.done)
+	c.notifyLocked()
+}
+
+func (c *Client) notifyLocked() {
+	close(c.changed)
+	c.changed = make(chan struct{})
 }
 
 func (c *Client) isClosed() bool {

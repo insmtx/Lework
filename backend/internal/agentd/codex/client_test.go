@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,13 +22,19 @@ type fakeCodexServer struct {
 	token string
 	srv   *httptest.Server
 
-	initCh  chan json.RawMessage
-	replyCh chan fakeReply
+	connectedCh chan int
+	initCh      chan json.RawMessage
+	replyCh     chan fakeReply
 
-	mu     sync.Mutex
-	active *websocket.Conn
-	conns  map[*websocket.Conn]struct{}
-	writeM sync.Mutex
+	mu         sync.Mutex
+	nextConnID int
+	active     *websocket.Conn
+	conns      map[*websocket.Conn]struct{}
+	initDelay  time.Duration
+	initCounts map[int]int
+	initDone   map[int]bool
+	violations []string
+	writeM     sync.Mutex
 }
 
 type fakeReply struct {
@@ -44,11 +51,14 @@ type testFrame struct {
 
 func newFakeCodexServer(t *testing.T, token string) *fakeCodexServer {
 	fs := &fakeCodexServer{
-		t:       t,
-		token:   token,
-		initCh:  make(chan json.RawMessage, 16),
-		replyCh: make(chan fakeReply, 16),
-		conns:   make(map[*websocket.Conn]struct{}),
+		t:           t,
+		token:       token,
+		connectedCh: make(chan int, 16),
+		initCh:      make(chan json.RawMessage, 16),
+		replyCh:     make(chan fakeReply, 16),
+		conns:       make(map[*websocket.Conn]struct{}),
+		initCounts:  make(map[int]int),
+		initDone:    make(map[int]bool),
 	}
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	fs.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -61,10 +71,16 @@ func newFakeCodexServer(t *testing.T, token string) *fakeCodexServer {
 			return
 		}
 		fs.mu.Lock()
+		fs.nextConnID++
+		id := fs.nextConnID
 		fs.active = conn
 		fs.conns[conn] = struct{}{}
 		fs.mu.Unlock()
-		go fs.serve(conn)
+		select {
+		case fs.connectedCh <- id:
+		default:
+		}
+		go fs.serve(conn, id)
 	}))
 	t.Cleanup(func() {
 		fs.mu.Lock()
@@ -81,7 +97,28 @@ func (fs *fakeCodexServer) URL() string {
 	return "ws" + strings.TrimPrefix(fs.srv.URL, "http")
 }
 
-func (fs *fakeCodexServer) serve(conn *websocket.Conn) {
+func (fs *fakeCodexServer) setInitDelay(d time.Duration) {
+	fs.mu.Lock()
+	fs.initDelay = d
+	fs.mu.Unlock()
+}
+
+func (fs *fakeCodexServer) initCount(connID int) int {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.initCounts[connID]
+}
+
+func (fs *fakeCodexServer) firstViolation() string {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if len(fs.violations) == 0 {
+		return ""
+	}
+	return fs.violations[0]
+}
+
+func (fs *fakeCodexServer) serve(conn *websocket.Conn, connID int) {
 	defer func() {
 		fs.mu.Lock()
 		delete(fs.conns, conn)
@@ -107,9 +144,20 @@ func (fs *fakeCodexServer) serve(conn *websocket.Conn) {
 		}
 		switch msg.Method {
 		case "initialize":
-			fs.initCh <- msg.ID
-			fs.write(conn, testFrame{ID: msg.ID, Result: struct{}{}})
+			fs.mu.Lock()
+			fs.initCounts[connID]++
+			delay := fs.initDelay
+			fs.mu.Unlock()
+			select {
+			case fs.initCh <- msg.ID:
+			default:
+			}
+			// Respond asynchronously so the read loop keeps processing frames
+			// while the handshake is still pending; that is what lets a test
+			// detect a request that overtakes initialize.
+			go fs.completeInitialize(conn, connID, msg.ID, delay)
 		case "echo":
+			fs.noteRequest(connID, msg.Method)
 			var params struct {
 				Value string `json:"value"`
 			}
@@ -117,7 +165,32 @@ func (fs *fakeCodexServer) serve(conn *websocket.Conn) {
 			fs.write(conn, testFrame{ID: msg.ID, Result: params})
 		case "":
 			fs.replyCh <- fakeReply{ID: msg.ID, Result: msg.Result}
+		default:
+			fs.noteRequest(connID, msg.Method)
 		}
+	}
+}
+
+func (fs *fakeCodexServer) completeInitialize(
+	conn *websocket.Conn, connID int, id json.RawMessage, delay time.Duration,
+) {
+	if delay > 0 {
+		time.Sleep(delay)
+	}
+	// Mark the handshake complete before the response is readable: anything
+	// the client sends after receiving it is legitimate.
+	fs.mu.Lock()
+	fs.initDone[connID] = true
+	fs.mu.Unlock()
+	fs.write(conn, testFrame{ID: id, Result: struct{}{}})
+}
+
+func (fs *fakeCodexServer) noteRequest(connID int, method string) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if !fs.initDone[connID] {
+		fs.violations = append(fs.violations,
+			fmt.Sprintf("%s on conn %d before initialize response", method, connID))
 	}
 }
 
@@ -241,6 +314,105 @@ func TestClientRPCNotifyApproveReconnect(t *testing.T) {
 	}
 }
 
+// TestClientRequestsWaitForInitializeAfterReconnect proves that a Call issued
+// right after the socket is re-established is not written until initialize has
+// completed. The fake delays the initialize response, so an ungated request
+// would be processed (and recorded as a violation) during that window.
+func TestClientRequestsWaitForInitializeAfterReconnect(t *testing.T) {
+	fs := newFakeCodexServer(t, "")
+	fs.setInitDelay(150 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	c, err := Dial(ctx, fs.URL(), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+	c.reconnectInitial.Store(int64(10 * time.Millisecond))
+
+	if err := c.Initialize(ctx); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	// Dial and Initialize each complete one connection; drain its id.
+	select {
+	case <-fs.connectedCh:
+	case <-time.After(time.Second):
+		t.Fatal("no initial connection")
+	}
+
+	fs.dropActive()
+	select {
+	case <-fs.connectedCh:
+	case <-time.After(time.Second):
+		t.Fatal("client did not reconnect")
+	}
+
+	var echo struct {
+		Value string `json:"value"`
+	}
+	if err := c.Call(ctx, "echo", struct {
+		Value string `json:"value"`
+	}{Value: "gated"}, &echo); err != nil {
+		t.Fatalf("call after reconnect: %v", err)
+	}
+	if echo.Value != "gated" {
+		t.Fatalf("echo after reconnect = %q, want gated", echo.Value)
+	}
+	if violation := fs.firstViolation(); violation != "" {
+		t.Fatalf("request overtook initialize: %s", violation)
+	}
+}
+
+// TestClientInitializeOncePerConnection covers the startup race: the first
+// socket dies before the owner calls Initialize, so the supervisor handshakes
+// on the replacement while the owner's late Initialize also arrives. Exactly
+// one initialize must reach the new connection.
+func TestClientInitializeOncePerConnection(t *testing.T) {
+	fs := newFakeCodexServer(t, "")
+	fs.setInitDelay(100 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	c, err := Dial(ctx, fs.URL(), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+	c.reconnectInitial.Store(int64(10 * time.Millisecond))
+
+	select {
+	case <-fs.connectedCh:
+	case <-time.After(time.Second):
+		t.Fatal("no initial connection")
+	}
+
+	// Drop before the owner ever calls Initialize.
+	fs.dropActive()
+
+	// This races the supervisor's automatic handshake on the new socket.
+	if err := c.Initialize(ctx); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+
+	var connID int
+	select {
+	case connID = <-fs.connectedCh:
+	case <-time.After(time.Second):
+		t.Fatal("client did not reconnect")
+	}
+	if got := fs.initCount(connID); got != 1 {
+		t.Fatalf("initialize count on reconnected conn = %d, want 1", got)
+	}
+
+	if err := c.Initialize(ctx); err != nil {
+		t.Fatalf("second initialize: %v", err)
+	}
+	if got := fs.initCount(connID); got != 1 {
+		t.Fatalf("initialize count after repeat Initialize = %d, want 1", got)
+	}
+}
+
 func TestClientConcurrentCalls(t *testing.T) {
 	fs := newFakeCodexServer(t, "")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -251,6 +423,9 @@ func TestClientConcurrentCalls(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 	defer c.Close()
+	if err := c.Initialize(ctx); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
 
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
