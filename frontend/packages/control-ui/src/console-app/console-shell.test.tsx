@@ -5,18 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const me = vi.fn();
 let captured: { onUnauthorized?: () => void } = {};
+let delegateToReal = false;
 
-vi.mock("@lework/api", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@lework/api")>()),
-	createApiClient: (ctx: { onUnauthorized?: () => void }) => {
-		captured = ctx;
-		return {
-			me,
-			logout: vi.fn(),
-			getAuthMethods: vi.fn().mockResolvedValue({ initialized: true, registration_mode: "closed" }),
-		};
-	},
-}));
+vi.mock("@lework/api", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@lework/api")>();
+	return {
+		...actual,
+		createApiClient: (ctx: { onUnauthorized?: () => void }) => {
+			captured = ctx;
+			if (delegateToReal) return actual.createApiClient(ctx);
+			return {
+				me,
+				logout: vi.fn(),
+				getAuthMethods: vi
+					.fn()
+					.mockResolvedValue({ initialized: true, registration_mode: "closed" }),
+			};
+		},
+	};
+});
 
 vi.mock("@lework/app-ui", () => ({
 	Shell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -39,6 +46,8 @@ describe("ConsoleShell", () => {
 	afterEach(() => {
 		act(() => root.unmount());
 		container.remove();
+		delegateToReal = false;
+		vi.unstubAllGlobals();
 		vi.clearAllMocks();
 	});
 
@@ -74,5 +83,34 @@ describe("ConsoleShell", () => {
 
 		expect(container.textContent).toContain("连接不上控制面");
 		expect(container.textContent).toContain("修改服务地址");
+
+		await act(async () => {
+			[...container.querySelectorAll("button")]
+				.find((button) => button.textContent?.includes("修改服务地址"))
+				?.click();
+		});
+
+		expect(document.body.textContent).toContain("填写控制面地址");
+	});
+
+	it("me() 自身 401 时停在登录表单，不会无限重挂", async () => {
+		delegateToReal = true;
+		const fetchMock = vi.fn((_url: string) =>
+			Promise.resolve(new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 })),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+
+		await act(async () => {
+			root.render(<ConsoleShell>content</ConsoleShell>);
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(container.textContent).toContain("登录控制面");
+		// /api/me 只探测一次：401 不再触发 onUnauthorized，避免重挂循环。
+		const meCalls = fetchMock.mock.calls.filter(([url]) => String(url) === "/api/me");
+		expect(meCalls).toHaveLength(1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 });

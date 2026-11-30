@@ -12,7 +12,7 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { Loader2, Server } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 /**
  * ControlServerAddressDialog 让用户在控制面连不上时改服务地址。
@@ -32,6 +32,13 @@ export function ControlServerAddressDialog({
 	const [serverURL, setServerURL] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+
+	// 每次重新打开都从空白开始：上次失败的地址和错误不该留在输入框里。
+	useEffect(() => {
+		if (!open) return;
+		setServerURL("");
+		setError(null);
+	}, [open]);
 
 	const submit = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();

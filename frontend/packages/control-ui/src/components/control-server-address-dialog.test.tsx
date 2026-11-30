@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const storeMocks = vi.hoisted(() => ({
+	testServerConnection: vi.fn(),
+	saveServerBaseURL: vi.fn(),
+}));
+
+vi.mock("@lework/store", () => storeMocks);
+
+import { ControlServerAddressDialog } from "./control-server-address-dialog";
+
+const reload = vi.fn();
+
+describe("ControlServerAddressDialog", () => {
+	let container: HTMLDivElement;
+	let root: Root;
+
+	beforeEach(() => {
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		vi.stubGlobal("location", { reload });
+		reload.mockClear();
+		storeMocks.testServerConnection.mockReset();
+		storeMocks.saveServerBaseURL.mockReset();
+		container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+	});
+
+	afterEach(() => {
+		act(() => root.unmount());
+		container.remove();
+		vi.unstubAllGlobals();
+	});
+
+	async function openDialog(onOpenChange: (open: boolean) => void, onSaved?: () => void) {
+		await act(async () => {
+			root.render(
+				<ControlServerAddressDialog open onOpenChange={onOpenChange} onSaved={onSaved} />,
+			);
+		});
+	}
+
+	async function submit(address: string) {
+		const input = document.querySelector<HTMLInputElement>("#control-server-address");
+		if (!input) throw new Error("address input was not rendered");
+		const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+		setter?.call(input, address);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+
+		const form = document.querySelector("form");
+		if (!form) throw new Error("dialog form was not rendered");
+		await act(async () => {
+			form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+		});
+	}
+
+	it("测试通过后保存、关闭并回调 onSaved", async () => {
+		storeMocks.testServerConnection.mockResolvedValue("https://cp.example.com/v1");
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		await submit("https://cp.example.com");
+
+		expect(storeMocks.testServerConnection).toHaveBeenCalledWith("https://cp.example.com");
+		expect(storeMocks.saveServerBaseURL).toHaveBeenCalledWith("https://cp.example.com/v1");
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(onSaved).toHaveBeenCalledTimes(1);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it("没有 onSaved 时整页重新加载", async () => {
+		storeMocks.testServerConnection.mockResolvedValue("https://cp.example.com/v1");
+		const onOpenChange = vi.fn();
+		await openDialog(onOpenChange);
+
+		await submit("https://cp.example.com");
+
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
+	it("连接失败时展示 store 的中文错误并保持打开", async () => {
+		storeMocks.testServerConnection.mockRejectedValue(new Error("连接超时，请检查服务地址和网络"));
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		await submit("https://broken.example.com");
+
+		expect(document.body.textContent).toContain("连接超时，请检查服务地址和网络");
+		expect(storeMocks.saveServerBaseURL).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it("重新打开时清空上次的地址与错误", async () => {
+		storeMocks.testServerConnection.mockRejectedValue(new Error("服务返回异常状态（HTTP 502）"));
+		const onOpenChange = vi.fn();
+		await openDialog(onOpenChange);
+
+		await submit("https://broken.example.com");
+		expect(document.body.textContent).toContain("服务返回异常状态（HTTP 502）");
+
+		await act(async () => {
+			root.render(<ControlServerAddressDialog open={false} onOpenChange={onOpenChange} />);
+		});
+		await openDialog(onOpenChange);
+
+		const input = document.querySelector<HTMLInputElement>("#control-server-address");
+		expect(input?.value).toBe("");
+		expect(document.body.textContent).not.toContain("服务返回异常状态（HTTP 502）");
+	});
+});
