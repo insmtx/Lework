@@ -20,6 +20,7 @@ import { formatRelativeTime, RECENT_SESSION_LIMIT, type SidebarGroup } from "../
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
+import { confirmArchiveToggle } from "./archive-action";
 import { BrandMark } from "./brand";
 import { RowSweep } from "./row-sweep";
 import { BellButton } from "./top-bar";
@@ -76,17 +77,16 @@ function ProjectGroup({
 						<RowSweep state={state} color={nodeColorSwatch(nodeColors[row.nodeID])} />
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel={archived ? "取消归档" : "归档会话"}
-							accessibilityState={{ selected: archived }}
-							hitSlop={8}
-							style={styles.sessionToggleButton}
-							onPress={() => onToggleArchived(row.nodeID, row.session.id)}
-						>
-							<Text style={styles.sessionToggle}>{archived ? "✓" : "○"}</Text>
-						</Pressable>
-						<Pressable
+							accessibilityHint="长按归档会话"
 							style={styles.sessionOpen}
 							onPress={() => onOpenSession(row.nodeID, row.session.id)}
+							onLongPress={() =>
+								confirmArchiveToggle({
+									title: row.session.title || row.session.id,
+									archived,
+									onToggle: () => onToggleArchived(row.nodeID, row.session.id),
+								})
+							}
 						>
 							<Text
 								style={[styles.sessionTitle, archived && styles.sessionTitleArchived]}
@@ -376,13 +376,6 @@ function createStyles(theme: Theme) {
 			overflow: "hidden",
 		},
 		sessionOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-		sessionToggleButton: {
-			minWidth: 36,
-			minHeight: 36,
-			alignItems: "center",
-			justifyContent: "center",
-		},
-		sessionToggle: { textAlign: "center", fontSize: 13, color: colors.textMuted },
 		sessionTitle: { flex: 1, fontSize: 14, color: colors.textStrong },
 		sessionTitleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		sessionTime: { fontSize: 11, color: colors.textMuted },
