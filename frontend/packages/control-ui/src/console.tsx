@@ -7,6 +7,7 @@ import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
 import { affectsOverview, overviewStatesByNode } from "./session-state";
+import { useSessionArchive } from "./sessions/use-session-archive";
 import { useWorkspaceSessions } from "./sessions/use-workspace-sessions";
 import type {
 	ControlEvent,
@@ -76,6 +77,7 @@ export function ControlConsole({
 	onOpenProject,
 }: ControlConsoleProps = {}) {
 	const { client } = useControlApi();
+	const { isArchived, setArchived, reload } = useSessionArchive(client);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [nodesLoading, setNodesLoading] = useState(true);
 	const [nodesError, setNodesError] = useState<string | null>(null);
@@ -415,7 +417,8 @@ export function ControlConsole({
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
-	}, [refreshNodes, refreshOverview, refreshProjects, workspaceRefresh]);
+		reload();
+	}, [refreshNodes, refreshOverview, refreshProjects, workspaceRefresh, reload]);
 
 	const { connected } = useControlEvents(handleEvent, resync);
 
@@ -489,6 +492,9 @@ export function ControlConsole({
 				: `${Date.now()}-${Math.random()}`,
 			files,
 		);
+		if (isArchived(selectedNodeID, selectedSessionID)) {
+			await setArchived(selectedNodeID, selectedSessionID, false);
+		}
 		setMessagesRefresh((value) => value + 1);
 		setSessionsRefresh((value) => value + 1);
 	};
@@ -578,6 +584,10 @@ export function ControlConsole({
 					?.sessions.find((session) => session.session_id === sessionID);
 				return row ? row.pending_permissions + (row.pending_forms ?? 0) : 0;
 			}}
+			archivedOf={isArchived}
+			onToggleArchived={(nodeID, sessionID) =>
+				void setArchived(nodeID, sessionID, !isArchived(nodeID, sessionID))
+			}
 			onRefresh={refresh}
 		/>
 	);

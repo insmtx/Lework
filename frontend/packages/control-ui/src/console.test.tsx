@@ -12,6 +12,9 @@ const { mockClient } = vi.hoisted(() => ({
 		listPermissions: vi.fn(),
 		listPendingForms: vi.fn(),
 		getOverview: vi.fn(),
+		getPreferences: vi.fn(),
+		setPreference: vi.fn(),
+		sendPrompt: vi.fn(),
 	},
 }));
 
@@ -56,6 +59,9 @@ beforeEach(() => {
 	mockClient.listPermissions.mockResolvedValue([]);
 	mockClient.listPendingForms.mockResolvedValue([]);
 	mockClient.getOverview.mockResolvedValue([]);
+	mockClient.getPreferences.mockResolvedValue({});
+	mockClient.setPreference.mockResolvedValue(undefined);
+	mockClient.sendPrompt.mockResolvedValue("ok");
 });
 
 afterEach(() => {
@@ -159,5 +165,36 @@ describe("ControlConsole", () => {
 		fireEvent.click(screen.getByText("写文档"));
 
 		await waitFor(() => expect(screen.queryByText("需要执行命令")).toBeNull());
+	});
+
+	it("侧栏归档按钮写入偏好", async () => {
+		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		fireEvent.click(await screen.findByLabelText("归档会话"));
+		await waitFor(() =>
+			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1"),
+		);
+	});
+
+	it("已归档会话发送成功后取消归档", async () => {
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		mockClient.sendPrompt.mockResolvedValue("ok");
+		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		const input = await screen.findByPlaceholderText(/Ask OpenCode/);
+		fireEvent.change(input, { target: { value: "继续验证" } });
+		fireEvent.click(screen.getByLabelText("Send prompt"));
+		await waitFor(() =>
+			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", ""),
+		);
+	});
+
+	it("发送失败不取消归档", async () => {
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		mockClient.sendPrompt.mockRejectedValue(new Error("boom"));
+		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		const input = await screen.findByPlaceholderText(/Ask OpenCode/);
+		fireEvent.change(input, { target: { value: "继续验证" } });
+		fireEvent.click(screen.getByLabelText("Send prompt"));
+		await waitFor(() => expect(mockClient.sendPrompt).toHaveBeenCalled());
+		expect(mockClient.setPreference).not.toHaveBeenCalledWith("session.archived.n1.s1", "");
 	});
 });
