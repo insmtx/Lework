@@ -509,4 +509,77 @@ func TestRunNowManualDoesNotAdvanceNextRun(t *testing.T) {
 	if sch.NextRunAt == nil || !sch.NextRunAt.Equal(next) {
 		t.Fatalf("next_run_at = %v, want unchanged %v", sch.NextRunAt, next)
 	}
+	if sch.LastRunAt != nil {
+		t.Fatalf("last_run_at = %v, want untouched", sch.LastRunAt)
+	}
+}
+
+func TestRunDueSkipsTerminalOccurrence(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	_, _ = st.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", ProjectKey: "p1", Name: "检查", Instruction: "跑一下",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21,
+		Enabled: true, NextRunAt: ptrTime(now.Add(-time.Minute)),
+	})
+	occurrence := strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)
+	if _, err := st.UpsertScheduleRun(ctx, store.ScheduleRun{
+		ScheduleID: "sch_1", OccurrenceKey: occurrence, Trigger: "scheduled",
+		Status: store.ScheduleRunSent,
+	}); err != nil {
+		t.Fatalf("seed sent run: %v", err)
+	}
+	router := newFakeRouter()
+	e := NewExecutor(st, router, Config{Now: func() time.Time { return now }, HeartbeatTimeout: time.Minute})
+	if err := e.RunDue(ctx); err != nil {
+		t.Fatalf("run due: %v", err)
+	}
+	if got := router.count("session.prompt"); got != 0 {
+		t.Fatalf("prompt calls = %d, want 0", got)
+	}
+	if run := lastRunFor(t, st, "sch_1"); run.Status != store.ScheduleRunSent {
+		t.Fatalf("run status = %q, want sent", run.Status)
+	}
+}
+
+func TestRunDueSkipsScheduleWithActiveLease(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	_, _ = st.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", ProjectKey: "p1", Name: "检查", Instruction: "跑一下",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21,
+		Enabled: true, NextRunAt: ptrTime(now.Add(-time.Minute)),
+		LeaseOwner: "other", LeaseUntil: ptrTime(now.Add(time.Minute)),
+	})
+	router := newFakeRouter()
+	e := NewExecutor(st, router, Config{Now: func() time.Time { return now }, HeartbeatTimeout: time.Minute})
+	if err := e.RunDue(ctx); err != nil {
+		t.Fatalf("run due: %v", err)
+	}
+	if calls := router.called(); len(calls) != 0 {
+		t.Fatalf("router calls = %+v, want none", calls)
+	}
+	runs, err := st.ListLastRunsFor(ctx, []string{"sch_1"})
+	if err != nil {
+		t.Fatalf("list last runs: %v", err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("runs = %+v, want none", runs)
+	}
+}
+
+// TestStoreFailureWrapsCause 固化 process 识别存储故障的方式：errors.As 必须
+// 认得出 wrapper，errors.Is 也必须能穿透到原始原因。
+func TestStoreFailureWrapsCause(t *testing.T) {
+	cause := errors.New("db down")
+	var err error = storeFailure{err: cause}
+	var sf storeFailure
+	if !errors.As(err, &sf) {
+		t.Fatalf("errors.As(%v, storeFailure) = false", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("errors.Is(%v, cause) = false", err)
+	}
 }

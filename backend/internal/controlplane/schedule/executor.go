@@ -232,9 +232,9 @@ func (e *Executor) discoverTargets(ctx context.Context, nodes []store.Node, key 
 
 // listProjects 读取一台节点上的全部项目。
 func (e *Executor) listProjects(ctx context.Context, nodeID string) ([]projectEntry, error) {
-	raw, err := e.router.Request(ctx, nodeID, "project.list", nil)
+	raw, err := e.call(ctx, nodeID, "project.list", nil)
 	if err != nil {
-		return nil, fmt.Errorf("project.list on node %q: %w", nodeID, err)
+		return nil, err
 	}
 	var rows []projectEntry
 	if err := json.Unmarshal(raw, &rows); err != nil {
@@ -345,6 +345,14 @@ func newOccurrenceKey() (string, error) {
 	return "manual-" + hex.EncodeToString(b[:]), nil
 }
 
+// storeFailure 包住一次存储写入失败，用来把它和节点/会话故障区分开：前者让
+// 这次触发留在 pending，下一个 tick 重试；后者才记成终态并通知用户。
+type storeFailure struct{ err error }
+
+func (f storeFailure) Error() string { return f.err.Error() }
+
+func (f storeFailure) Unwrap() error { return f.err }
+
 // runResult 是一次触发的结论，字段直接落进 ScheduleRun。
 type runResult struct {
 	Status string
@@ -396,10 +404,19 @@ func (e *Executor) process(ctx context.Context, sch store.Schedule, occurrenceKe
 		if sch.NodeID == run.NodeID {
 			run.SessionID = sch.SessionID
 		}
+		// 立刻落盘：即使随后会话列表失败，run 仍留着选中的节点与目录。
+		if err := e.st.SetScheduleRunSession(ctx, run.ID, run.NodeID, run.SessionID, run.Directory); err != nil {
+			return store.ScheduleRun{}, err
+		}
 	}
 
 	run, err = e.ensureSession(ctx, sch, run)
 	if err != nil {
+		// 存储写入失败不是这次触发的结论：保持 pending，下个 tick 重试。
+		var sf storeFailure
+		if errors.As(err, &sf) {
+			return run, sf.err
+		}
 		return e.fail(ctx, sch, run, trigger, scheduledAt, errCodeSession, err)
 	}
 
@@ -486,14 +503,14 @@ func (e *Executor) ensureSession(ctx context.Context, sch store.Schedule, run st
 		}
 		run.SessionID = id
 		if err := e.st.SetScheduleSession(ctx, sch.ID, run.NodeID, id); err != nil {
-			return run, err
+			return run, storeFailure{err}
 		}
 	} else {
 		run.SessionID = reusable
 	}
 
 	if err := e.st.SetScheduleRunSession(ctx, run.ID, run.NodeID, run.SessionID, run.Directory); err != nil {
-		return run, err
+		return run, storeFailure{err}
 	}
 	return run, nil
 }
@@ -511,9 +528,13 @@ type directoryParams struct {
 
 // call 向节点发一次请求并统一套上请求超时。
 func (e *Executor) call(ctx context.Context, nodeID, method string, params any) (json.RawMessage, error) {
-	raw, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("encode %s params: %w", method, err)
+	var raw json.RawMessage
+	if params != nil {
+		encoded, err := json.Marshal(params)
+		if err != nil {
+			return nil, fmt.Errorf("encode %s params: %w", method, err)
+		}
+		raw = encoded
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, e.cfg.RequestTimeout)
 	defer cancel()
