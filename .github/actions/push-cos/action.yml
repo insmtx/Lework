@@ -1,0 +1,37 @@
+name: Push to COS
+description: 把单个已构建的包立即上传到 COS，只有 update-latest-file=1 时才推进 LATEST.txt。
+
+# 供 release.yml 的各个构建 job 复用：每个包构建完就能直接上传，不必等全部包。
+inputs:
+  version:
+    description: 发布版本号（不含 v）
+    required: true
+  directory:
+    description: 待上传目录，相对路径落到 application/<version>/ 下
+    required: true
+  root-installer-dir:
+    description: 需要平铺到 application/ 根目录的安装包目录
+    required: false
+    default: ""
+  update-latest-file:
+    description: "1 表示按稳定版本规则推进 LATEST.txt"
+    required: false
+    default: "0"
+
+runs:
+  using: composite
+  steps:
+    - name: Upload to COS
+      shell: bash
+      env:
+        COS_VERSION: ${{ inputs.version }}
+        COS_DIRECTORY: ${{ inputs.directory }}
+        ROOT_INSTALLER_DIR: ${{ inputs['root-installer-dir'] }}
+        UPDATE_LATEST_FILE: ${{ inputs['update-latest-file'] }}
+      run: |
+        set -euo pipefail
+        python3 -m venv "${RUNNER_TEMP}/coscmd-venv"
+        "${RUNNER_TEMP}/coscmd-venv/bin/pip" install --quiet coscmd
+        export PATH="${RUNNER_TEMP}/coscmd-venv/bin:$PATH"
+        cd "${GITHUB_WORKSPACE}"
+        bash scripts/release/publish-cos.sh "$COS_DIRECTORY" "$COS_VERSION"

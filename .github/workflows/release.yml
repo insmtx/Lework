@@ -1,8 +1,8 @@
 name: Release
 
-# tag 推送时一次性产出内嵌控制面界面的 lework 二进制与 Android APK（另附 zip 供 COS 分发），
-# 再统一挂到同一个 GitHub Release。桌面端仍由 desktop-release.yml 负责，
-# 后续合并进本工作流时把它的 build job 加进来即可。
+# tag 推送时产出内嵌控制面界面的 lework 二进制与 Android APK（另附 zip 供 COS 分发），
+# 各包构建完立即推 COS；全部就绪后再推进 LATEST.txt 并统一挂到同一个 GitHub Release。
+# 桌面端仍由 desktop-release.yml 负责，后续合并进本工作流时把它的 build job 加进来即可。
 on:
   push:
     tags:
@@ -19,6 +19,15 @@ concurrency:
 env:
   NODE_VERSION: "22"
   PNPM_VERSION: "10.28.2"
+  COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+  COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+  COS_BUCKET: ${{ vars.COS_BUCKET || 'leros-1395325824' }}
+  COS_REGION: ${{ vars.COS_REGION || 'ap-beijing' }}
+  # 海外 runner 直连 ap-beijing 常超时，默认走 COS 全球加速（需 bucket 已开启）。
+  COS_ENDPOINT: ${{ vars.COS_ENDPOINT || 'cos.accelerate.myqcloud.com' }}
+  COS_RETRY: "5"
+  COS_TIMEOUT: "120"
+  RELEASE_PREFIX: application
 
 jobs:
   prepare:
@@ -214,6 +223,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # 每个平台/架构构建完就单独上传，不用等其它包。
+      - name: Stage COS package
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p cos-upload/server
+          cp "${RUNNER_TEMP}"/package/* cos-upload/server/
+
+      - name: Push to COS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: ./.github/actions/push-cos
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          directory: cos-upload
+
   android:
     name: Build Android APK
     needs: prepare
@@ -364,6 +389,23 @@ jobs:
           path: ${{ runner.temp }}/package/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Stage COS package
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p cos-upload/android
+          # COS 不允许下载 apk，只传 zip。
+          cp "${RUNNER_TEMP}"/package/*.zip cos-upload/android/
+
+      - name: Push to COS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: ./.github/actions/push-cos
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          directory: cos-upload
 
   desktop:
     name: Build desktop ${{ matrix.name }}
@@ -575,6 +617,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Stage COS package
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.name }}" in
+            mac-arm64) target="darwin/arm64" ;;
+            mac-x64) target="darwin/x64" ;;
+            win-x64) target="win32/x64" ;;
+            linux-x64) target="linux/x64" ;;
+            *) echo "::error::未知桌面目标：${{ matrix.name }}"; exit 1 ;;
+          esac
+          mkdir -p "cos-upload/${target}" cos-root
+          cp "${RUNNER_TEMP}/desktop-release/${{ matrix.name }}"/* "cos-upload/${target}/"
+          # 根目录安装包兼容旧下载页；Linux deb 额外补 amd64 别名。
+          find cos-upload -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' \) -exec cp {} cos-root/ \;
+          for deb in cos-root/*-linux-x64.deb; do
+            [ -e "$deb" ] || continue
+            cp "$deb" "${deb%-linux-x64.deb}-linux-amd64.deb"
+          done
+
+      - name: Push to COS
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: ./.github/actions/push-cos
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          directory: cos-upload
+          root-installer-dir: cos-root
+
   publish:
     name: Publish release
     needs:
@@ -623,9 +694,10 @@ jobs:
             | xargs -0 sha256sum > SHA256SUMS-release.txt
           cat SHA256SUMS-release.txt
 
+      # 各构建 job 已完成即传 COS；这里只汇总校验和，并在全部包就绪后推进 LATEST.txt。
       # 客户端从 COS 发现新版本，所以先写 COS 再创建 GitHub Release，避免指针
       # 指向一个还没传完的版本。
-      - name: Stage COS layout
+      - name: Stage COS checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -657,49 +729,19 @@ jobs:
             exit 1
           fi
 
-          # 根目录安装包兼容旧下载页；Linux deb 额外补 amd64 别名。
-          mkdir -p cos-root
-          find cos-upload -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' \) -exec cp {} cos-root/ \;
-          for deb in cos-root/*-linux-x64.deb; do
-            [ -e "$deb" ] || continue
-            cp "$deb" "${deb%-linux-x64.deb}-linux-amd64.deb"
-          done
-
           ( cd cos-upload && find . -type f ! -name 'SHA256SUMS.txt' -print0 \
               | sort -z | xargs -0 sha256sum > SHA256SUMS.txt )
-          find cos-upload cos-root -type f | sort
-
-      - name: Setup coscmd
-        shell: bash
-        run: |
-          # 用 venv 安装，避免 runner 的 PEP 668 externally-managed 限制。
-          python3 -m venv "${RUNNER_TEMP}/coscmd-venv"
-          "${RUNNER_TEMP}/coscmd-venv/bin/pip" install --quiet coscmd
-          echo "${RUNNER_TEMP}/coscmd-venv/bin" >> "$GITHUB_PATH"
+          mkdir -p cos-final
+          cp cos-upload/SHA256SUMS.txt cos-final/
+          cat cos-final/SHA256SUMS.txt
 
       # LATEST.txt 是唯一指针：稳定 tag 且版本更大时 publish-cos.sh 才会推进。
-      - name: Upload to COS
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
-          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
-          COS_BUCKET: ${{ vars.COS_BUCKET || 'leros-1395325824' }}
-          COS_REGION: ${{ vars.COS_REGION || 'ap-beijing' }}
-          # 海外 runner 直连 ap-beijing 常超时，默认走 COS 全球加速（需 bucket 已开启）。
-          COS_ENDPOINT: ${{ vars.COS_ENDPOINT || 'cos.accelerate.myqcloud.com' }}
-          COS_RETRY: "5"
-          COS_TIMEOUT: "120"
-          RELEASE_PREFIX: application
-          UPDATE_LATEST_FILE: "1"
-          ROOT_INSTALLER_DIR: cos-root
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${COS_SECRET_ID}" ] || [ -z "${COS_SECRET_KEY}" ]; then
-            echo "::error::缺少 COS_SECRET_ID / COS_SECRET_KEY，请在仓库或组织 secrets 中配置"
-            exit 1
-          fi
-          bash scripts/release/publish-cos.sh cos-upload "${VERSION}"
+      - name: Upload checksums and advance LATEST
+        uses: ./.github/actions/push-cos
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          directory: cos-final
+          update-latest-file: "1"
 
       - name: Publish release assets
         env:
