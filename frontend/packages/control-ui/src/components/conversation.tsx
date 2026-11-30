@@ -36,18 +36,18 @@ interface ConversationProps {
 }
 
 function roleLabel(role: string): string {
-	if (role === "user") return "You";
-	if (role === "assistant") return "Assistant";
-	if (role === "idle") return "Run";
+	if (role === "user") return "你";
+	if (role === "assistant") return "助手";
+	if (role === "idle") return "执行";
 	return role;
 }
 
 function MessageTurn({ message }: { message: Message }) {
 	if (message.role === "user") {
 		return (
-			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-3 text-[15px] text-primary-foreground shadow-sm md:text-sm">
-				<div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-primary-foreground/60">
-					You
+			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
+				<div className="mb-1 text-[10px] font-medium tracking-wider text-[var(--lework-text-muted)]">
+					你
 				</div>
 				<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
 			</div>
@@ -66,7 +66,7 @@ function MessageTurn({ message }: { message: Message }) {
 				<span
 					className={cn("size-1.5 rounded-full", failed ? "bg-destructive" : "bg-emerald-500")}
 				/>
-				{failed ? message.error?.message || "Run failed" : "Run finished"}
+				{failed ? message.error?.message || "执行失败" : "执行完成"}
 				{message.outcome && !failed ? <span className="font-mono">{message.outcome}</span> : null}
 			</div>
 		);
@@ -75,7 +75,7 @@ function MessageTurn({ message }: { message: Message }) {
 	return (
 		<div className="max-w-[92%] space-y-2">
 			<div className="flex items-center gap-2">
-				<span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+				<span className="text-[11px] font-medium tracking-wider text-muted-foreground">
 					{roleLabel(message.role)}
 				</span>
 				{message.finish ? (
@@ -143,16 +143,16 @@ export function Conversation({
 			>
 				{loading && messages.length === 0 ? (
 					<div className="flex items-center gap-2 text-sm text-muted-foreground">
-						<Loader2 className="size-4 animate-spin" /> Loading conversation
+						<Loader2 className="size-4 animate-spin" /> 正在加载对话
 					</div>
 				) : messages.length === 0 ? (
 					<div className="mx-auto mt-16 max-w-md text-center">
 						<div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-muted">
 							<MessageSquare className="size-5 text-muted-foreground" />
 						</div>
-						<h3 className="text-sm font-medium">No turns yet</h3>
+						<h3 className="text-sm font-medium">还没有对话</h3>
 						<p className="mt-1 text-xs text-muted-foreground">
-							Describe the task. Lework sends it to OpenCode in this session's directory.
+							描述任务，Lework 会把它发到该会话的目录里。
 						</p>
 					</div>
 				) : (
@@ -170,7 +170,7 @@ export function Conversation({
 									) : (
 										<ChevronUp className="size-3.5" />
 									)}
-									Load earlier messages
+									加载更早的消息
 								</Button>
 							</div>
 						) : null}

@@ -65,7 +65,7 @@ describe("Conversation attachments", () => {
 		render(conversationNode("s1", [], onSend));
 		const file = new File(["abc"], "a.txt");
 		fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [file] } });
-		fireEvent.click(screen.getByLabelText("Send prompt"));
+		fireEvent.click(screen.getByLabelText("发送"));
 		await Promise.resolve();
 		expect(onSend).toHaveBeenCalledWith("", [file]);
 	});

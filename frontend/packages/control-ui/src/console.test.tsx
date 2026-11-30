@@ -179,9 +179,9 @@ describe("ControlConsole", () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockResolvedValue("ok");
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
-		const input = await screen.findByPlaceholderText(/Ask OpenCode/);
+		const input = await screen.findByPlaceholderText(/让 OpenCode/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
-		fireEvent.click(screen.getByLabelText("Send prompt"));
+		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() =>
 			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", ""),
 		);
@@ -191,9 +191,9 @@ describe("ControlConsole", () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockRejectedValue(new Error("boom"));
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
-		const input = await screen.findByPlaceholderText(/Ask OpenCode/);
+		const input = await screen.findByPlaceholderText(/让 OpenCode/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
-		fireEvent.click(screen.getByLabelText("Send prompt"));
+		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() => expect(mockClient.sendPrompt).toHaveBeenCalled());
 		expect(mockClient.setPreference).not.toHaveBeenCalledWith("session.archived.n1.s1", "");
 		const toggle = await screen.findByLabelText("取消归档");

@@ -54,21 +54,21 @@ describe("SessionPanel 引擎入口", () => {
 	it("codex 会话不渲染终端页签，并显示引擎徽标", () => {
 		renderPanel({ id: "thr_1", engine: "codex" });
 
-		expect(screen.queryByRole("button", { name: /terminal/i })).toBeNull();
+		expect(screen.queryByRole("button", { name: /终端/ })).toBeNull();
 		expect(screen.getByText("Codex")).toBeTruthy();
-		expect(screen.getByLabelText("Send prompt")).toBeTruthy();
+		expect(screen.getByLabelText("发送")).toBeTruthy();
 	});
 
 	it("opencode 会话保留终端页签", () => {
 		renderPanel({ id: "ses_1", engine: "opencode" });
 
-		expect(screen.getByRole("button", { name: /terminal/i })).toBeTruthy();
+		expect(screen.getByRole("button", { name: /终端/ })).toBeTruthy();
 		expect(screen.getByText("OpenCode")).toBeTruthy();
 	});
 
 	it("离线时禁用输入", () => {
 		renderPanel({ id: "ses_1", engine: "opencode" }, true);
 
-		expect(screen.getByLabelText("Send prompt")).toBeDisabled();
+		expect(screen.getByLabelText("发送")).toBeDisabled();
 	});
 });

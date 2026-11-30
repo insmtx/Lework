@@ -46,7 +46,7 @@ export function ToolCard({ part }: { part: ContentPart }) {
 					type="button"
 					onClick={toggle}
 					disabled={!expandable}
-					aria-label={detail ? "Open subagent detail" : "Toggle tool call details"}
+					aria-label={detail ? "打开子任务详情" : "展开或收起工具调用详情"}
 					className="flex w-full items-center gap-2 px-3 py-2 text-left disabled:cursor-default"
 				>
 					<span className="w-3 shrink-0 font-mono text-muted-foreground">

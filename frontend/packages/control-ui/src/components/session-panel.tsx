@@ -60,10 +60,10 @@ interface SessionPanelProps {
 }
 
 const tabs: Array<{ key: Tab; label: string; short: string; icon: typeof MessageSquare }> = [
-	{ key: "conversation", label: "Conversation", short: "Chat", icon: MessageSquare },
+	{ key: "conversation", label: "对话", short: "对话", icon: MessageSquare },
 	{ key: "diff", label: "Diff", short: "Diff", icon: FileDiff },
-	{ key: "files", label: "Files", short: "Files", icon: FolderTree },
-	{ key: "terminal", label: "Terminal", short: "Terminal", icon: SquareTerminal },
+	{ key: "files", label: "文件", short: "文件", icon: FolderTree },
+	{ key: "terminal", label: "终端", short: "终端", icon: SquareTerminal },
 ];
 
 export function SessionPanel({
@@ -99,17 +99,16 @@ export function SessionPanel({
 			<div className="flex h-full flex-col">
 				<div className="flex h-14 items-center border-b px-4">
 					<div className="flex items-center gap-2 text-sm text-muted-foreground">
-						<Workflow className="size-4" /> Select or create a session
+						<Workflow className="size-4" /> 选择或新建一个会话
 					</div>
 				</div>
 				<div className="m-auto max-w-md p-6 text-center">
 					<div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-muted">
 						<MessageSquare className="size-5 text-muted-foreground" />
 					</div>
-					<h2 className="text-sm font-medium">No session selected</h2>
+					<h2 className="text-sm font-medium">未选择会话</h2>
 					<p className="mt-1 text-xs text-muted-foreground">
-						Pick a session from the list, or create one with an absolute directory on a connected
-						node.
+						从左侧列表选择一个会话，或在在线节点上用绝对目录新建一个。
 					</p>
 				</div>
 			</div>
@@ -137,7 +136,7 @@ export function SessionPanel({
 							size="icon-sm"
 							className="-ml-1 mt-0.5 shrink-0"
 							onClick={onBack}
-							aria-label="Back to sessions"
+							aria-label="返回会话列表"
 						>
 							<ChevronLeft className="size-4" />
 						</Button>
@@ -157,7 +156,7 @@ export function SessionPanel({
 										className={cn("size-1.5 shrink-0 rounded-full", nodeStyle.dot)}
 									/>
 								) : null}
-								<span className="truncate">{node?.name ?? "unknown node"}</span>
+								<span className="truncate">{node?.name ?? "未知节点"}</span>
 							</Badge>
 							<Badge
 								variant={engine === "codex" ? "outline" : "secondary"}
@@ -167,13 +166,13 @@ export function SessionPanel({
 							</Badge>
 						</div>
 						<div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
-							<code className="truncate font-mono">{directory || "directory unavailable"}</code>
+							<code className="truncate font-mono">{directory || "目录不可用"}</code>
 							<span className="shrink-0">·</span>
 							<code className="hidden shrink-0 font-mono sm:inline">{session.id}</code>
 						</div>
 						{!node?.connected ? (
 							<p className="mt-1 text-[11px] font-medium text-destructive">
-								Node offline — sending and approvals will fail until it reconnects.
+								节点离线，发送与审批会在它重新连接前失败。
 							</p>
 						) : null}
 					</div>
@@ -183,11 +182,7 @@ export function SessionPanel({
 								"mr-0.5 size-1.5 shrink-0 rounded-full md:mr-1",
 								streamConnected ? "bg-emerald-500" : "bg-amber-500",
 							)}
-							title={
-								streamConnected
-									? "Live updates connected"
-									: "Live updates reconnecting — sending still works"
-							}
+							title={streamConnected ? "实时连接已建立" : "实时连接重连中 — 仍可发送"}
 						/>
 						<Button
 							variant="outline"
@@ -195,7 +190,7 @@ export function SessionPanel({
 							className="md:hidden"
 							onClick={() => void onInterrupt()}
 							disabled={interrupting || !node?.connected || offline}
-							aria-label="Interrupt run"
+							aria-label="中断执行"
 						>
 							{interrupting ? (
 								<Loader2 className="size-3.5 animate-spin" />
@@ -210,9 +205,9 @@ export function SessionPanel({
 							onClick={() => void onInterrupt()}
 							disabled={interrupting || !node?.connected || offline}
 						>
-							{interrupting ? "Stopping…" : "Interrupt"}
+							{interrupting ? "停止中…" : "中断"}
 						</Button>
-						<Button variant="ghost" size="icon-sm" onClick={onRefresh} aria-label="Refresh session">
+						<Button variant="ghost" size="icon-sm" onClick={onRefresh} aria-label="刷新会话">
 							<RefreshCw className="size-3.5" />
 						</Button>
 					</div>
@@ -228,7 +223,7 @@ export function SessionPanel({
 								className={cn(
 									"inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors md:px-2.5 md:py-1.5",
 									activeTab === item.key
-										? "bg-muted text-foreground"
+										? "bg-[var(--lework-primary-softer)] text-[var(--lework-primary)]"
 										: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 								)}
 							>
@@ -243,8 +238,7 @@ export function SessionPanel({
 
 			{activeTab !== "conversation" && directoryMissing ? (
 				<div className="m-4 rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-					This session has no directory. Diff, files, and terminal require a session working
-					directory.
+					这个会话没有工作目录。Diff、文件和终端需要会话目录。
 				</div>
 			) : activeTab === "conversation" ? (
 				<Conversation

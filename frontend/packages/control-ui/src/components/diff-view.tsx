@@ -139,7 +139,7 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 				return result[0]?.file ?? null;
 			});
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "Unable to load diff");
+			setError(caught instanceof Error ? caught.message : "无法加载 Diff");
 		} finally {
 			setLoading(false);
 		}
@@ -159,9 +159,9 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b px-4 py-2">
 				<FileDiff className="size-4 text-muted-foreground" />
-				<span className="text-xs font-medium">Working tree changes</span>
+				<span className="text-xs font-medium">工作区改动</span>
 				<Badge variant="outline" className="ml-1">
-					{diffs.length} files
+					{diffs.length} 个文件
 				</Badge>
 				<Button
 					variant="ghost"
@@ -169,7 +169,7 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 					className="ml-auto"
 					onClick={() => void load()}
 					disabled={loading}
-					aria-label="Refresh diff"
+					aria-label="刷新 Diff"
 				>
 					<RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
 				</Button>
@@ -181,14 +181,14 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 				</div>
 			) : loading && diffs.length === 0 ? (
 				<div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-					<Loader2 className="size-4 animate-spin" /> Loading diff
+					<Loader2 className="size-4 animate-spin" /> 正在加载 Diff
 				</div>
 			) : diffs.length === 0 ? (
 				<div className="m-auto max-w-sm p-6 text-center">
 					<FileDiff className="mx-auto mb-3 size-8 text-muted-foreground/50" />
-					<h3 className="text-sm font-medium">No changes in this turn</h3>
+					<h3 className="text-sm font-medium">本轮没有改动</h3>
 					<p className="mt-1 text-xs text-muted-foreground">
-						OpenCode reports file changes per user turn. Ask it to edit a file and refresh.
+						OpenCode 按每轮对话上报文件改动。让它修改文件后刷新即可。
 					</p>
 				</div>
 			) : (

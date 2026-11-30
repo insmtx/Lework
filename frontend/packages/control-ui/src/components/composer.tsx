@@ -25,7 +25,7 @@ export function Composer({
 	onSend,
 	disabled,
 	disabledReason,
-	placeholder = "Ask OpenCode to build, explain, or fix something…",
+	placeholder = "让 OpenCode 构建、解释或修复…",
 	sendLabel,
 	textareaLabel,
 	resetKey,
@@ -55,7 +55,7 @@ export function Composer({
 			setText("");
 			setFiles([]);
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "Unable to send prompt");
+			setError(caught instanceof Error ? caught.message : "无法发送消息");
 		} finally {
 			setSending(false);
 		}
@@ -90,7 +90,7 @@ export function Composer({
 								<span className="max-w-40 truncate">{file.name}</span>
 								<button
 									type="button"
-									aria-label={`Remove ${file.name}`}
+									aria-label={`移除 ${file.name}`}
 									onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
 								>
 									<X className="size-3" />
@@ -121,7 +121,7 @@ export function Composer({
 							size="icon-sm"
 							onClick={() => fileInputRef.current?.click()}
 							disabled={blocked}
-							aria-label="Attach files"
+							aria-label="添加附件"
 						>
 							<Paperclip className="size-4" />
 						</Button>
@@ -129,13 +129,13 @@ export function Composer({
 							{disabledReason ? (
 								disabledReason
 							) : nodeConnected === false ? (
-								"Node offline — cannot send"
+								"节点离线，无法发送"
 							) : streamConnected === false ? (
-								"Live updates paused · sending still works"
+								"实时更新已暂停 · 仍可发送"
 							) : disabled ? (
-								"Cannot send right now"
+								"当前无法发送"
 							) : (
-								<span className="hidden md:inline">Enter to send · Shift+Enter for newline</span>
+								<span className="hidden md:inline">Enter 发送 · Shift+Enter 换行</span>
 							)}
 						</span>
 					</div>
@@ -146,14 +146,14 @@ export function Composer({
 								size="sm"
 								onClick={() => void onInterrupt()}
 								disabled={interrupting || blocked}
-								title="Interrupt the current run"
+								title="中断当前执行"
 							>
 								{interrupting ? (
 									<Loader2 className="size-3.5 animate-spin" />
 								) : (
 									<Square className="size-3 fill-current" />
 								)}
-								<span className="hidden md:inline">Interrupt</span>
+								<span className="hidden md:inline">中断</span>
 							</Button>
 						) : null}
 						<Button
@@ -161,7 +161,7 @@ export function Composer({
 							className="size-9 md:size-8"
 							onClick={() => void submit()}
 							disabled={sending || (!text.trim() && files.length === 0) || blocked}
-							aria-label={sendLabel ?? "Send prompt"}
+							aria-label={sendLabel ?? "发送"}
 						>
 							{sending ? (
 								<Loader2 className="size-4 animate-spin" />
