@@ -4,8 +4,6 @@ import { ControlConsole } from "@lework/control-ui";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-import { ControlPlaneProvider } from "@/components/ControlPlaneProvider";
-
 function ConsoleWithQuery() {
 	const search = useSearchParams();
 	return (
@@ -15,10 +13,8 @@ function ConsoleWithQuery() {
 
 export default function WorkspaceConsolePage() {
 	return (
-		<ControlPlaneProvider>
-			<Suspense fallback={null}>
-				<ConsoleWithQuery />
-			</Suspense>
-		</ControlPlaneProvider>
+		<Suspense fallback={null}>
+			<ConsoleWithQuery />
+		</Suspense>
 	);
 }

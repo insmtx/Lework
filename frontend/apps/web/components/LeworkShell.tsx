@@ -5,8 +5,21 @@ import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
+// PTY 走 WebSocket，Next rewrite 不保证代理 Upgrade；跨机/反代部署时设置
+// NEXT_PUBLIC_LEWORK_CONTROL_PLANE_WS_URL（如 wss://control.example.com）。
+const wsBaseUrl = process.env.NEXT_PUBLIC_LEWORK_CONTROL_PLANE_WS_URL?.replace(/\/$/, "");
+
+const ptyUrl = wsBaseUrl
+	? ({ nodeID, sessionID, ptyID }: { nodeID: string; sessionID: string; ptyID: string }) =>
+			`${wsBaseUrl}/api/pty/${encodeURIComponent(nodeID)}/${encodeURIComponent(sessionID)}/${encodeURIComponent(ptyID)}/ws`
+	: undefined;
+
 export function LeworkShell({ children }: { children: ReactNode }) {
-	return <ConsoleShell navigation={useWebNavigation()}>{children}</ConsoleShell>;
+	return (
+		<ConsoleShell navigation={useWebNavigation()} ptyUrl={ptyUrl}>
+			{children}
+		</ConsoleShell>
+	);
 }
 
 export function useWebNavigation(): AppNavigation {

@@ -3,10 +3,11 @@
  *
  * apps/control-plane（同源内嵌）与 apps/web（Next rewrite 代理）都通过
  * `ControlApiProvider` 注入自己的 API 客户端、SSE 地址与 PTY 地址，组件本身
- * 不依赖任何宿主环境。
+ * 不依赖任何宿主环境。`ConsoleShell` 负责组合这两层。
  */
 
 export { ControlAuthGate } from "./components/control-auth-gate";
+export { ControlServerAddressDialog } from "./components/control-server-address-dialog";
 export { ConsoleShell } from "./console-app/console-shell";
 export { NodesView } from "./console-app/control-plane/nodes-view";
 export { PendingView } from "./console-app/control-plane/pending-view";

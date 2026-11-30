@@ -60,10 +60,6 @@ vi.mock("@lework/control-ui", async (importOriginal) => {
 	};
 });
 
-vi.mock("../components/ControlPlaneProvider", () => ({
-	ControlPlaneProvider: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
 vi.mock("../components/DesktopSettingsPage", () => ({
 	DesktopSettingsPage: () => <div>settings</div>,
 }));

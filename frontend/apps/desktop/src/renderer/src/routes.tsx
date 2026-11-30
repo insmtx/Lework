@@ -35,7 +35,6 @@ import {
 	useSearchParams,
 } from "react-router-dom";
 
-import { ControlPlaneProvider } from "./components/ControlPlaneProvider";
 import { DesktopSettingsPage } from "./components/DesktopSettingsPage";
 
 export function AppRoutes() {
@@ -113,22 +112,8 @@ export function AppRoutes() {
 				path={consoleRoutes.workspaces + "/:key"}
 				element={<WorkspaceConsoleRoute />}
 			/>
-			<Route
-				path={consoleRoutes.workspacesConsole}
-				element={
-					<ControlPlaneProvider>
-						<ConsoleRoute />
-					</ControlPlaneProvider>
-				}
-			/>
-			<Route
-				path={consoleRoutes.nodes}
-				element={
-					<ControlPlaneProvider>
-						<NodesView />
-					</ControlPlaneProvider>
-				}
-			/>
+			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
+			<Route path={consoleRoutes.nodes} element={<NodesView />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
 
 			<Route path={consoleRoutes.settings} element={<DesktopSettingsPage />} />
@@ -194,13 +179,11 @@ function WorkspacesRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<ControlPlaneProvider>
-			<WorkspacesView
-				onOpenWorkspace={(key) => navigate(workspacePath(key))}
-				onOpenNodes={() => navigate(consoleRoutes.nodes)}
-				onBrowseWorkspace={(key) => navigate(workspaceFilesPath(key))}
-			/>
-		</ControlPlaneProvider>
+		<WorkspacesView
+			onOpenWorkspace={(key) => navigate(workspacePath(key))}
+			onOpenNodes={() => navigate(consoleRoutes.nodes)}
+			onBrowseWorkspace={(key) => navigate(workspaceFilesPath(key))}
+		/>
 	);
 }
 
@@ -209,9 +192,7 @@ function ProjectFilesRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<ControlPlaneProvider>
-			<ProjectFilesView projectKey={key} onBack={() => navigate(consoleRoutes.workspaces)} />
-		</ControlPlaneProvider>
+		<ProjectFilesView projectKey={key} onBack={() => navigate(consoleRoutes.workspaces)} />
 	);
 }
 
@@ -221,13 +202,11 @@ function WorkspaceConsoleRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<ControlPlaneProvider>
-			<WorkspaceConsole
-				projectKey={key}
-				initialSessionID={search.get("session")}
-				onBack={() => navigate(consoleRoutes.workspaces)}
-			/>
-		</ControlPlaneProvider>
+		<WorkspaceConsole
+			projectKey={key}
+			initialSessionID={search.get("session")}
+			onBack={() => navigate(consoleRoutes.workspaces)}
+		/>
 	);
 }
 
@@ -246,12 +225,8 @@ function PendingRoute() {
 	const navigate = useNavigate();
 
 	return (
-		<ControlPlaneProvider>
-			<PendingView
-				onOpenSession={(nodeID, sessionID) =>
-					navigate(consoleSessionPath(nodeID, sessionID))
-				}
-			/>
-		</ControlPlaneProvider>
+		<PendingView
+			onOpenSession={(nodeID, sessionID) => navigate(consoleSessionPath(nodeID, sessionID))}
+		/>
 	);
 }
