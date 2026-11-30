@@ -132,6 +132,8 @@ export function Composer({
 								"Node offline — cannot send"
 							) : streamConnected === false ? (
 								"Live updates paused · sending still works"
+							) : disabled ? (
+								"Cannot send right now"
 							) : (
 								<span className="hidden md:inline">Enter to send · Shift+Enter for newline</span>
 							)}
