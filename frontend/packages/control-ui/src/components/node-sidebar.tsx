@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	Dialog,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useControlApi } from "../context";
+import { availableEngines, type Engine, engineLabel, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import { sessionStateClass } from "../session-state";
 import type { NodeHealth, NodeView, PendingForm, Session, SessionState } from "../types";
@@ -42,7 +44,7 @@ interface NodeSidebarProps {
 	sessions: Session[];
 	selectedSessionID: string | null;
 	onSelectSession: (sessionID: string) => void;
-	onCreateSession: (directory: string) => Promise<void>;
+	onCreateSession: (directory: string, engine?: Engine) => Promise<void>;
 	onRefresh: () => void;
 	loadingSessions: boolean;
 	sessionDirectory: string;
@@ -112,6 +114,7 @@ export function NodeSidebar({
 	sessionStates,
 }: NodeSidebarProps) {
 	const [directory, setDirectory] = useState(sessionDirectory);
+	const [engine, setEngine] = useState<Engine>("opencode");
 	const [creating, setCreating] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
 	const [filterDraft, setFilterDraft] = useState(sessionDirectory);
@@ -130,6 +133,9 @@ export function NodeSidebar({
 	const [globalError, setGlobalError] = useState<string | null>(null);
 	const { client } = useControlApi();
 	const selectedNode = nodes.find((node) => node.id === selectedNodeID);
+	// 切换节点后原选择可能已不可用，用推导值兜底，避免额外 effect。
+	const engines = availableEngines(selectedNode);
+	const effectiveEngine = engines.includes(engine) ? engine : "opencode";
 
 	const loadGlobalForms = async () => {
 		if (!selectedNodeID) return;
@@ -261,7 +267,7 @@ export function NodeSidebar({
 		setCreating(true);
 		setCreateError(null);
 		try {
-			await onCreateSession(value);
+			await onCreateSession(value, effectiveEngine);
 			setDirectory("");
 		} catch (error) {
 			setCreateError(error instanceof Error ? error.message : "Unable to create session");
@@ -574,6 +580,7 @@ export function NodeSidebar({
 						<div className="space-y-1">
 							{sessions.map((session) => {
 								const stateClass = sessionStateClass(sessionStates[session.id]);
+								const rowEngine = sessionEngine(session);
 								return (
 									<div
 										key={session.id}
@@ -642,6 +649,12 @@ export function NodeSidebar({
 															{shortTime(session.updatedAt)}
 														</span>
 													</span>
+													<Badge
+														variant={rowEngine === "codex" ? "outline" : "secondary"}
+														className="mt-0.5 h-4 shrink-0 px-1.5 text-[10px]"
+													>
+														{engineLabel(rowEngine)}
+													</Badge>
 													{pendingCounts[session.id] ? (
 														<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
 															<span className="size-1.5 rounded-full bg-amber-500" />
@@ -736,6 +749,26 @@ export function NodeSidebar({
 									)}
 								>
 									{shortenedPath(dir)}
+								</button>
+							))}
+						</div>
+					) : null}
+					{engines.length > 1 ? (
+						<div className="mb-2 flex gap-1.5">
+							{engines.map((option) => (
+								<button
+									type="button"
+									key={option}
+									onClick={() => setEngine(option)}
+									aria-pressed={effectiveEngine === option}
+									className={cn(
+										"shrink-0 rounded-full border px-2.5 py-1 text-[10px] transition-colors",
+										effectiveEngine === option
+											? "border-primary/40 bg-primary/10 text-foreground"
+											: "bg-card text-muted-foreground active:bg-muted",
+									)}
+								>
+									{engineLabel(option)}
 								</button>
 							))}
 						</div>
