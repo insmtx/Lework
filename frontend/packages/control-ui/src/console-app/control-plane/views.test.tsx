@@ -17,6 +17,7 @@ const { mockClient } = vi.hoisted(() => ({
 		claimConfirm: vi.fn(),
 		setNodeColor: vi.fn(),
 		renameNode: vi.fn(),
+		getNodeHealth: vi.fn(),
 	},
 }));
 
@@ -200,16 +201,16 @@ describe("NodesView", () => {
 				last_seen: "",
 			},
 		]);
-		mockClient.renameNode = vi.fn(async (_node: string, name: string) => ({
+		mockClient.renameNode.mockResolvedValue({
 			id: "node-1",
-			name,
+			name: "新名字",
 			connected: true,
 			capabilities: [],
 			os: "linux",
 			arch: "x64",
 			agent_version: "1",
 			last_seen: "",
-		}));
+		});
 		render(<NodesView />);
 		fireEvent.click(await screen.findByLabelText("重命名 旧名字"));
 		fireEvent.change(screen.getByLabelText("节点显示名"), { target: { value: "新名字" } });

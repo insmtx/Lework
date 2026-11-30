@@ -185,6 +185,8 @@ export function NodesView() {
 	};
 
 	const submitNodeRename = async (node: NodeView) => {
+		// 回车可能比 React 重渲染更早触发第二次提交，先挡住在途请求。
+		if (renaming) return;
 		const name = nameDraft.trim();
 		// 名字没变就不打扰服务端，直接收起编辑器。
 		if (name === node.name) {
