@@ -8,7 +8,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { useControlApi } from "../context";
 import { ControlServerAddressDialog } from "./control-server-address-dialog";
 
-type GateStatus = "checking" | "authenticated" | "anonymous" | "unreachable";
+type GateStatus = "checking" | "authenticated" | "anonymous" | "unreachable" | "offline";
 
 // 探测挂起超过这个时长就按「连不上」处理。丢包或代理挂住连接时 fetch 可能一直
 // 不返回，没有超时的话页面会永远停在转圈，连修改服务地址的入口都出不来。
@@ -31,7 +31,7 @@ export function ControlAuthGate({
 	canEditServerAddress?: boolean;
 	onReload?: () => void;
 }) {
-	const { client } = useControlApi();
+	const { client, cache } = useControlApi();
 	const [status, setStatus] = useState<GateStatus>("checking");
 	const [error, setError] = useState<string | null>(null);
 	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
@@ -54,18 +54,28 @@ export function ControlAuthGate({
 				setStatus("anonymous");
 				return;
 			}
+			// 没有 HTTP 响应（网络失败/超时）且登录过、有缓存时，进入只读离线控制台。
+			// 5xx/403 说明服务端有明确答复，不能拿旧数据掩盖故障。
+			if (!(caught instanceof ApiError)) {
+				const cached = await cache?.hasCache().catch(() => false);
+				if (cached) {
+					cache?.markOffline();
+					setStatus("offline");
+					return;
+				}
+			}
 			setStatus("unreachable");
 			setError(caught instanceof Error ? caught.message : "无法连接控制面");
 		} finally {
 			clearTimeout(timer);
 		}
-	}, [client.me]);
+	}, [client.me, cache]);
 
 	useEffect(() => {
 		void check();
 	}, [check]);
 
-	if (status === "authenticated") return children;
+	if (status === "authenticated" || status === "offline") return children;
 
 	if (status === "checking") {
 		return (
