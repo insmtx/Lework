@@ -30,8 +30,16 @@ runs:
         UPDATE_LATEST_FILE: ${{ inputs['update-latest-file'] }}
       run: |
         set -euo pipefail
-        python3 -m venv "${RUNNER_TEMP}/coscmd-venv"
-        "${RUNNER_TEMP}/coscmd-venv/bin/pip" install --quiet coscmd
-        export PATH="${RUNNER_TEMP}/coscmd-venv/bin:$PATH"
+        # windows-latest 没有 python3，且 venv 的脚本目录在 Windows 上是 Scripts/ 而不是 bin/；
+        # 写死 python3 + bin/ 会让桌面 win-x64 的推送在几秒内就失败。
+        if command -v python3 >/dev/null 2>&1; then python=python3; else python=python; fi
+        echo "python: $("$python" --version 2>&1)"
+        "$python" -m venv "${RUNNER_TEMP}/coscmd-venv"
+        venv_bin="${RUNNER_TEMP}/coscmd-venv/bin"
+        [ -d "$venv_bin" ] || venv_bin="${RUNNER_TEMP}/coscmd-venv/Scripts"
+        echo "venv bin: ${venv_bin}"
+        "${venv_bin}/pip" install --quiet coscmd
+        export PATH="${venv_bin}:$PATH"
+        echo "coscmd: $(coscmd --version 2>&1 || true)"
         cd "${GITHUB_WORKSPACE}"
         bash scripts/release/publish-cos.sh "$COS_DIRECTORY" "$COS_VERSION"
