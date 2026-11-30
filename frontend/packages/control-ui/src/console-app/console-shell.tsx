@@ -3,6 +3,7 @@
 import { createApiClient } from "@lework/api";
 import { type AppNavigation, Shell } from "@lework/app-ui";
 import { type ReactNode, useMemo, useState } from "react";
+import { ControlAccountMenu } from "../components/control-account-menu";
 import { ControlAuthGate } from "../components/control-auth-gate";
 import { type ControlApiContextValue, ControlApiProvider } from "../context";
 
@@ -43,7 +44,7 @@ export function ConsoleShell({
 				canEditServerAddress={canEditServerAddress}
 				onReload={onReload}
 			>
-				<Shell logoSrc={logoSrc} navigation={navigation}>
+				<Shell logoSrc={logoSrc} navigation={navigation} account={<ControlAccountMenu />}>
 					{children}
 				</Shell>
 			</ControlAuthGate>

@@ -29,6 +29,10 @@ vi.mock("@lework/app-ui", () => ({
 	Shell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
+vi.mock("../components/control-account-menu", () => ({
+	ControlAccountMenu: () => <div>account</div>,
+}));
+
 import { ConsoleShell } from "./console-shell";
 import { createConsoleNavigation } from "./navigation";
 
@@ -52,7 +56,7 @@ describe("ConsoleShell", () => {
 	});
 
 	it("re-checks the gate when the shared client reports a 401", async () => {
-		const navigation = createConsoleNavigation({ pathname: "/chat", push: () => {} });
+		const navigation = createConsoleNavigation({ pathname: "/chat", push: () => undefined });
 
 		await act(async () => {
 			root.render(<ConsoleShell navigation={navigation}>content</ConsoleShell>);
@@ -75,7 +79,7 @@ describe("ConsoleShell", () => {
 
 		await act(async () => {
 			root.render(
-				<ConsoleShell navigation={undefined} canEditServerAddress onReload={() => {}}>
+				<ConsoleShell navigation={undefined} canEditServerAddress onReload={() => undefined}>
 					content
 				</ConsoleShell>,
 			);

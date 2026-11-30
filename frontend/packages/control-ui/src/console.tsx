@@ -551,6 +551,14 @@ export function ControlConsole({
 		setSessionsRefresh((value) => value + 1);
 	};
 
+	// 新建项目 = 在节点 workspace root 下建目录；建成后把会话列表过滤到该目录。
+	const createProject = async (name: string) => {
+		if (!selectedNodeID) throw new Error("Select a connected node first");
+		const result = await client.createProject(selectedNodeID, name);
+		setSessionDirectory(result.canonical);
+		setSessionsRefresh((value) => value + 1);
+	};
+
 	const rename = async (sessionID: string, title: string) => {
 		if (!selectedNodeID) throw new Error("Select a connected node first");
 		await client.renameSession(selectedNodeID, sessionID, title);
@@ -736,6 +744,7 @@ export function ControlConsole({
 			onSelectSession={selectSession}
 			onCreateSession={create}
 			onRefresh={refresh}
+			onCreateProject={createProject}
 			loadingSessions={sessionsLoading}
 			sessionDirectory={sessionDirectory}
 			onFilterSessions={setSessionDirectory}

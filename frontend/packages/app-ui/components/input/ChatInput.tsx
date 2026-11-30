@@ -390,14 +390,6 @@ export function ChatInput({
 						{ connectorIds: projectConnectorsDisabled ? [] : selectedConnectorIds },
 					);
 					submitted = taskEntry;
-					if (taskEntry?.project_id && taskEntry?.task_id && taskEntry.session_id) {
-						// 中文注释：项目首页创建出真实任务后，立即跳到任务详情页，避免仍停留在项目首页的新建任务视图。
-						navigation?.goToTaskDetail(
-							taskEntry.project_id,
-							taskEntry.task_id,
-							taskEntry.session_id,
-						);
-					}
 				} catch (err) {
 					console.error("ChatInput createInitialMessage error:", err);
 					toast.error(`创建任务失败：${getRequestErrorMessage(err) ?? "请稍后重试"}`);
@@ -661,7 +653,9 @@ export function ChatInput({
 					<div
 						className={cn(
 							"flex items-center justify-between",
-							isProjectVariant ? "border-t border-[var(--lework-chat-ai-border)] pt-3" : "px-4 pb-3",
+							isProjectVariant
+								? "border-t border-[var(--lework-chat-ai-border)] pt-3"
+								: "px-4 pb-3",
 						)}
 					>
 						<div className="flex items-center gap-1">
