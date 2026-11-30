@@ -32,6 +32,7 @@ type fakeOpenCode struct {
 	listCalls     int
 	listDirectory string
 	sessions      []opencode.Session
+	listErr       error
 
 	childrenCalls     int
 	childrenParentID  string
@@ -140,7 +141,7 @@ type fakeOpenCode struct {
 func (f *fakeOpenCode) ListSessions(_ context.Context, directory string) ([]opencode.Session, error) {
 	f.listCalls++
 	f.listDirectory = directory
-	return f.sessions, nil
+	return f.sessions, f.listErr
 }
 
 func (f *fakeOpenCode) ListChildSessions(
