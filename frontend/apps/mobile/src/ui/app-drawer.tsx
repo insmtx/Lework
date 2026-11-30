@@ -20,11 +20,7 @@ import { formatRelativeTime, RECENT_SESSION_LIMIT, type SidebarGroup } from "../
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
-import {
-	archiveAccessibilityAction,
-	confirmArchiveToggle,
-	handleArchiveAccessibilityAction,
-} from "./archive-action";
+import { ArchiveMark } from "./archive-mark";
 import { BrandMark } from "./brand";
 import { RowSweep } from "./row-sweep";
 import { BellButton } from "./top-bar";
@@ -81,22 +77,18 @@ function ProjectGroup({
 						<RowSweep state={state} color={nodeColorSwatch(nodeColors[row.nodeID])} />
 						<Pressable
 							accessibilityRole="button"
-							accessibilityHint={archived ? "长按可取消归档" : "长按可归档"}
-							accessibilityActions={[archiveAccessibilityAction(archived)]}
-							onAccessibilityAction={(event) =>
-								handleArchiveAccessibilityAction(archived, event.nativeEvent.actionName, () =>
-									onToggleArchived(row.nodeID, row.session.id),
-								)
-							}
+							accessibilityLabel={archived ? "取消归档" : "归档会话"}
+							accessibilityState={{ selected: archived }}
+							hitSlop={4}
+							style={styles.sessionArchive}
+							onPress={() => onToggleArchived(row.nodeID, row.session.id)}
+						>
+							<ArchiveMark archived={archived} size={15} />
+						</Pressable>
+						<Pressable
+							accessibilityRole="button"
 							style={styles.sessionOpen}
 							onPress={() => onOpenSession(row.nodeID, row.session.id)}
-							onLongPress={() =>
-								confirmArchiveToggle({
-									title: row.session.title || row.session.id,
-									archived,
-									onToggle: () => onToggleArchived(row.nodeID, row.session.id),
-								})
-							}
 						>
 							<Text
 								style={[styles.sessionTitle, archived && styles.sessionTitleArchived]}
@@ -375,17 +367,24 @@ function createStyles(theme: Theme) {
 		sessionRow: {
 			flexDirection: "row",
 			alignItems: "center",
-			gap: 8,
+			gap: 6,
 			// 左侧 3px 固定留白，节点色缺省时也不让文字左右跳。
 			borderLeftWidth: 3,
-			paddingLeft: 13,
+			paddingLeft: 6,
 			paddingRight: 4,
-			paddingVertical: 7,
+			paddingVertical: 4,
 			borderRadius: radii.sm,
 			// 扫光只铺在行内，不溢到相邻会话。
 			overflow: "hidden",
 		},
-		sessionOpen: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+		sessionArchive: { minWidth: 32, minHeight: 32, alignItems: "center", justifyContent: "center" },
+		sessionOpen: {
+			flex: 1,
+			flexDirection: "row",
+			alignItems: "center",
+			gap: 8,
+			paddingVertical: 3,
+		},
 		sessionTitle: { flex: 1, fontSize: 14, color: colors.textStrong },
 		sessionTitleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		sessionTime: { fontSize: 11, color: colors.textMuted },

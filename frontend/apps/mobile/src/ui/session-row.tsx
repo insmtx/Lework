@@ -8,18 +8,14 @@ import { formatRelativeTime } from "../sidebar/model";
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
-import {
-	archiveAccessibilityAction,
-	confirmArchiveToggle,
-	handleArchiveAccessibilityAction,
-} from "./archive-action";
+import { ArchiveMark } from "./archive-mark";
 import { RowSweep } from "./row-sweep";
 import { UnreadDot } from "./unread-dot";
 
 /**
  * SessionRow 渲染一条会话；标题缺失时退回 id，保证永远可点。
  *
- * 整行点按打开会话；传了 onToggleArchived 时长按弹操作单归档，不在行首放常驻按钮。
+ * 传了 onToggleArchived 时行首是一个 44px 的归档按钮，点标题区打开会话。
  *
  * 整行底色来自 overview 投影：在跑扫光、等人处理时同一条光带停在行尾、
  * 出错停在行中间呼吸；时间右侧的未读点来自本机水位。两个轴分开，一行就能回答
@@ -54,46 +50,36 @@ export function SessionRow({
 		.join(" · ");
 
 	return (
-		<Pressable
-			accessibilityRole="button"
-			accessibilityHint={
-				onToggleArchived ? (archived ? "长按可取消归档" : "长按可归档") : undefined
-			}
-			accessibilityActions={onToggleArchived ? [archiveAccessibilityAction(archived)] : undefined}
-			onAccessibilityAction={
-				onToggleArchived
-					? (event) =>
-							handleArchiveAccessibilityAction(
-								archived,
-								event.nativeEvent.actionName,
-								onToggleArchived,
-							)
-					: undefined
-			}
-			style={[styles.row, { borderLeftColor: nodeColorSwatch(nodeColor) ?? "transparent" }]}
-			onPress={() => router.push(sessionRoute(nodeID, session.id))}
-			onLongPress={
-				onToggleArchived
-					? () =>
-							confirmArchiveToggle({
-								title: session.title || session.id,
-								archived,
-								onToggle: onToggleArchived,
-							})
-					: undefined
-			}
-		>
+		<View style={[styles.row, { borderLeftColor: nodeColorSwatch(nodeColor) ?? "transparent" }]}>
 			<RowSweep state={state} color={nodeColorSwatch(nodeColor)} />
-			<Text style={[styles.title, archived && styles.titleArchived]} numberOfLines={1}>
-				{session.title || session.id}
-			</Text>
-			<View style={styles.metaRow}>
-				<Text style={styles.meta} numberOfLines={1}>
-					{meta}
+			{onToggleArchived ? (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={archived ? "取消归档" : "归档会话"}
+					accessibilityState={{ selected: archived }}
+					hitSlop={4}
+					style={styles.toggle}
+					onPress={onToggleArchived}
+				>
+					<ArchiveMark archived={archived} />
+				</Pressable>
+			) : null}
+			<Pressable
+				accessibilityRole="button"
+				style={styles.body}
+				onPress={() => router.push(sessionRoute(nodeID, session.id))}
+			>
+				<Text style={[styles.title, archived && styles.titleArchived]} numberOfLines={1}>
+					{session.title || session.id}
 				</Text>
-				{unread ? <UnreadDot /> : null}
-			</View>
-		</Pressable>
+				<View style={styles.metaRow}>
+					<Text style={styles.meta} numberOfLines={1}>
+						{meta}
+					</Text>
+					{unread ? <UnreadDot /> : null}
+				</View>
+			</Pressable>
+		</View>
 	);
 }
 
@@ -101,16 +87,18 @@ function createStyles(theme: Theme) {
 	const { colors } = theme;
 	return StyleSheet.create({
 		row: {
-			paddingVertical: 10,
+			flexDirection: "row",
+			alignItems: "center",
 			// 始终留出 3px：有颜色时是识别条，没有时也不让文字左右跳。
 			borderLeftWidth: 3,
 			paddingLeft: 8,
 			borderBottomWidth: 1,
 			borderBottomColor: colors.borderSubtle,
-			gap: 2,
 			// 扫光只铺在行内，不溢到相邻会话。
 			overflow: "hidden",
 		},
+		toggle: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+		body: { flex: 1, gap: 2, paddingVertical: 10, paddingRight: 4 },
 		title: { fontSize: 15, color: colors.text },
 		titleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
