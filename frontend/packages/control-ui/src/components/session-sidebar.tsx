@@ -86,7 +86,7 @@ export function SessionSidebar({
 							: "hover:bg-muted",
 					)}
 				>
-					<div className="flex w-full min-w-0 items-start gap-1 px-2 py-1.5">
+					<div className="flex w-full min-w-0 items-start gap-1 px-2">
 						{onToggleArchived ? (
 							<button
 								type="button"
@@ -105,7 +105,7 @@ export function SessionSidebar({
 						<button
 							type="button"
 							onClick={() => onSelectSession(ref.nodeID, ref.session.id)}
-							className="flex min-w-0 flex-1 items-start gap-2 rounded-lg text-left"
+							className="flex min-w-0 flex-1 items-start gap-2 rounded-lg py-1.5 text-left"
 						>
 							<span className="min-w-0 flex-1">
 								<span

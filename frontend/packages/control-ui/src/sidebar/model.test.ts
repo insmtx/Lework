@@ -143,6 +143,21 @@ describe("buildSidebarGroups", () => {
 		).toEqual(["b", "a"]);
 	});
 
+	it("全组已归档时按最新归档活动排序", () => {
+		const rows = [
+			ref("node-1", "older", "2026-11-01T00:00:00Z"),
+			ref("node-1", "newer", "2026-11-30T00:00:00Z"),
+		];
+		const result = buildSidebarGroups(
+			[project("proj-a", "/work/a")],
+			rows,
+			["node-1"],
+			() => "idle",
+			() => true,
+		);
+		expect(result.groups[0]!.lastActivityAt).toBe(Date.parse("2026-11-30T00:00:00Z"));
+	});
+
 	it("相对时间覆盖刚刚/分钟/小时/天", () => {
 		const now = Date.parse("2026-11-30T12:00:00Z");
 		expect(formatRelativeTime("2026-11-30T11:59:30Z", now)).toBe("刚刚");
