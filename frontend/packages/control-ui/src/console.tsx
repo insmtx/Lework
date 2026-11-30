@@ -65,7 +65,7 @@ export interface ControlConsoleProps {
 /**
  * ControlConsole 是 OpenCode 控制台的完整会话界面。
  *
- * 控制面内嵌页与 PC 工作区详情页共用它：节点、会话、消息、审批、Diff、文件、
+ * 控制面内嵌页与 PC 的会话深链共用它：节点、会话、消息、审批、Diff、文件、
  * 终端的行为只有这一份实现，宿主只通过 `ControlApiProvider` 提供客户端与
  * 传输地址。页面级差异（深链选中、侧栏跳转）通过 props 注入。
  */

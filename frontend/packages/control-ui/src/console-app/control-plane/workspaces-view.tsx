@@ -1,13 +1,13 @@
 "use client";
 
-import { nodeColorStyle } from "../../node-colors";
-import { type NodeView, type ProjectSummary } from "../../types";
-import { useControlApi } from "../../context";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { CloudOff, FolderGit2, FolderTree, Loader2, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useControlApi } from "../../context";
+import { nodeColorStyle } from "../../node-colors";
+import type { NodeView, ProjectSummary } from "../../types";
 
 function baseName(path: string): string {
 	const parts = path.split("/").filter(Boolean);
@@ -26,8 +26,8 @@ function nodeName(nodes: NodeView[], nodeID: string): string {
  * WorkspacesView 是 PC 的 OpenCode 工作区入口。
  *
  * 「项目」在这里就是 OpenCode workspace：展示 canonical 路径、出现过的节点
- * 和主节点。进入详情复用 ControlConsole，因此会话/审批/Diff/文件/终端不需要
- * 在 PC 侧再实现一套。
+ * 和主节点。进入详情用 ProjectView 展示项目概览，会话本身仍在 ControlConsole，
+ * 因此审批/Diff/文件/终端不需要在 PC 侧再实现一套。
  */
 export function WorkspacesView({
 	onOpenWorkspace,

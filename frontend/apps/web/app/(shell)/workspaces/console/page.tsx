@@ -17,7 +17,7 @@ function ConsoleWithQuery() {
 	);
 }
 
-export default function WorkspaceConsolePage() {
+export default function ConsolePage() {
 	return (
 		<Suspense fallback={null}>
 			<ConsoleWithQuery />
