@@ -154,6 +154,36 @@ func TestResolveTargetFallsBackToProjectList(t *testing.T) {
 	}
 }
 
+// TestResolveTargetHonorsNodeVisibility 固化「计划必须遵守节点可见性」：不可见
+// 节点即使在线、即使被设为主节点，也不能成为目标。
+func TestResolveTargetHonorsNodeVisibility(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	n1 := addOnlineNode(t, st, "a", now)
+	n2 := addOnlineNode(t, st, "b", now)
+	addProjectIndex(t, st, "p1", n1.ID, "/work/a")
+	addProjectIndex(t, st, "p1", n2.ID, "/work/b")
+	if err := st.AddNodeMember(ctx, store.NodeMember{NodeID: n1.ID, UserID: "u1", Role: store.NodeRoleOwner}); err != nil {
+		t.Fatalf("add member of n1: %v", err)
+	}
+	if err := st.AddNodeMember(ctx, store.NodeMember{NodeID: n2.ID, UserID: "u2", Role: store.NodeRoleOwner}); err != nil {
+		t.Fatalf("add member of n2: %v", err)
+	}
+	// 主节点指向 u1 不可见的 n2：可见性必须压过主节点偏好。
+	if err := st.SetProjectPrimaryNodeFor(ctx, "u1", "p1", n2.ID); err != nil {
+		t.Fatalf("set primary: %v", err)
+	}
+	e := NewExecutor(st, &fakeRouter{}, Config{Now: func() time.Time { return now }, HeartbeatTimeout: time.Minute})
+	got, err := e.resolveTarget(ctx, store.Schedule{ProjectKey: "p1", UserID: "u1"})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if got.NodeID != n1.ID || got.Directory != "/work/a" {
+		t.Fatalf("target = %+v, want visible node %q", got, n1.ID)
+	}
+}
+
 func TestResolveTargetNoOnlineNode(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now()
