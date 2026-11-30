@@ -97,6 +97,7 @@ describe("SessionSidebar", () => {
 		expect(screen.getByText("demo")).toBeTruthy();
 		expect(screen.getByText("未分组")).toBeTruthy();
 		expect(screen.getByText("临时会话")).toBeTruthy();
+		expect(screen.queryByText(/还没有会话/)).toBeNull();
 	});
 
 	it("点击会话带上节点，避免同名会话串台", () => {

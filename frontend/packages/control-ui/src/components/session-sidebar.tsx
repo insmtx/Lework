@@ -155,12 +155,12 @@ export function SessionSidebar({
 							<span className="shrink-0 text-[10px] text-muted-foreground">{group.total}</span>
 						</div>
 						<div className="space-y-1">{renderRecent(group.recent)}</div>
-						{group.total > group.recent.length ? (
+						{onOpenProject && group.total > group.recent.length ? (
 							<Button
 								variant="ghost"
 								size="xs"
 								className="mt-1 w-full justify-start text-xs text-muted-foreground"
-								onClick={() => onOpenProject?.(group.project.key)}
+								onClick={() => onOpenProject(group.project.key)}
 							>
 								查看全部
 							</Button>
