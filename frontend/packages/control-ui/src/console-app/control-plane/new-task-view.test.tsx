@@ -14,6 +14,8 @@ const { mockClient } = vi.hoisted(() => ({
 		sendPrompt: vi.fn(),
 		uploadFile: vi.fn(),
 		createProject: vi.fn(),
+		getPreferences: vi.fn(),
+		setPreference: vi.fn(),
 	},
 }));
 
@@ -37,6 +39,8 @@ beforeEach(() => {
 	mockClient.getOverview.mockResolvedValue([]);
 	mockClient.createSession.mockResolvedValue({ id: "s1", directory: "/work/demo" });
 	mockClient.sendPrompt.mockResolvedValue("ok");
+	mockClient.getPreferences.mockResolvedValue({});
+	mockClient.setPreference.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -78,6 +82,40 @@ describe("NewTaskView", () => {
 		await waitFor(() =>
 			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/box/demo", undefined),
 		);
+	});
+
+	it("进入时定位到已设为默认的项目", async () => {
+		mockClient.getPreferences.mockResolvedValue({ "newtask.project": "p1" });
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "p1",
+				id: "p1",
+				canonical: "/work/demo",
+				nodes: [{ node_id: "n1", online: true, last_seen: "", canonical: "/box/demo" }],
+				last_seen: "",
+			},
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "demo" });
+		await waitFor(() => expect(screen.getByLabelText("选择项目")).toHaveValue("p1"));
+		fireEvent.change(screen.getByLabelText("任务内容"), { target: { value: "x" } });
+		fireEvent.click(screen.getByLabelText("发送任务"));
+		await waitFor(() =>
+			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/box/demo", undefined),
+		);
+	});
+
+	it("设为默认后写入偏好并显示已设置", async () => {
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新任务");
+		await screen.findByRole("option", { name: "演示" });
+		fireEvent.change(screen.getByLabelText("选择项目"), { target: { value: "p1" } });
+		fireEvent.click(screen.getByText("设为默认"));
+		await waitFor(() =>
+			expect(mockClient.setPreference).toHaveBeenCalledWith("newtask.project", "p1"),
+		);
+		expect(await screen.findByText("已设为默认")).toBeTruthy();
 	});
 
 	it("新建项目后用返回的 canonical 发送", async () => {

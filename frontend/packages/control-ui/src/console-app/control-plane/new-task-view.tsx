@@ -36,6 +36,9 @@ export interface NewTaskViewProps {
 	onOpenSession: (nodeID: string, sessionID: string) => void;
 }
 
+/** DEFAULT_PROJECT_PREFERENCE 是「进入新任务页时定位的项目」，存控制面账号偏好。 */
+const DEFAULT_PROJECT_PREFERENCE = "newtask.project";
+
 /** newIdempotencyKey 生成首条 prompt 的重试键，成功后轮换避免重复发送。 */
 function newIdempotencyKey(): string {
 	return typeof crypto !== "undefined" && crypto.randomUUID
@@ -64,6 +67,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
 	// projectKey 为空串表示「我的目录」；"__new__" 表示新建项目弹窗。
 	const [projectKey, setProjectKey] = useState("");
+	const [defaultProjectKey, setDefaultProjectKey] = useState("");
+	const [savingDefault, setSavingDefault] = useState(false);
+	const [defaultError, setDefaultError] = useState<string | null>(null);
 	const [pendingProject, setPendingProject] = useState<{
 		name: string;
 		directory: string;
@@ -76,8 +82,13 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 	useEffect(() => {
 		let cancelled = false;
-		Promise.allSettled([client.listNodes(), client.listProjects(), client.getOverview()])
-			.then(([nodeResult, projectResult, overviewResult]) => {
+		Promise.allSettled([
+			client.listNodes(),
+			client.listProjects(),
+			client.getOverview(),
+			client.getPreferences(),
+		])
+			.then(([nodeResult, projectResult, overviewResult, prefResult]) => {
 				if (cancelled) return;
 				const errors: string[] = [];
 				if (nodeResult.status === "fulfilled") {
@@ -98,6 +109,11 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					setOverview(overviewResult.value);
 				} else {
 					errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
+				}
+				if (prefResult.status === "fulfilled") {
+					setDefaultProjectKey(prefResult.value[DEFAULT_PROJECT_PREFERENCE] ?? "");
+				} else {
+					errors.push(loadErrorMessage(prefResult.reason, "无法加载默认项目"));
 				}
 				setLoadError(errors.length > 0 ? errors.join("；") : null);
 			})
@@ -153,6 +169,18 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		setPendingProject(null);
 	}, [pendingProject, projects, selectedNodeID]);
 
+	// 偏好只决定首次进入时的项目；用户随后手动选择不应被刷新覆盖。
+	const defaultApplied = useRef(false);
+	useEffect(() => {
+		if (loading || defaultApplied.current) return;
+		defaultApplied.current = true;
+		if (!defaultProjectKey) return;
+		const available = projectsOnNode(projects, selectedNodeID ?? "").some(
+			(project) => project.key === defaultProjectKey,
+		);
+		if (available) setProjectKey(defaultProjectKey);
+	}, [loading, defaultProjectKey, projects, selectedNodeID]);
+
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
 	const { sessions } = useWorkspaceSessions(client, onlineNodeIDs);
 
@@ -188,6 +216,21 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		setProjectKey("");
 		setDraftName("");
 		setCreateError(null);
+	};
+
+	const isDefaultProject = Boolean(selectedProject && selectedProject.key === defaultProjectKey);
+	const setAsDefault = async () => {
+		if (!selectedProject || savingDefault) return;
+		setSavingDefault(true);
+		setDefaultError(null);
+		try {
+			await client.setPreference(DEFAULT_PROJECT_PREFERENCE, selectedProject.key);
+			setDefaultProjectKey(selectedProject.key);
+		} catch (caught) {
+			setDefaultError(loadErrorMessage(caught, "无法设为默认项目"));
+		} finally {
+			setSavingDefault(false);
+		}
 	};
 
 	const createProject = async () => {
@@ -276,6 +319,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 							setProjectKey(event.target.value);
 							setPendingProject(null);
 							setCreateError(null);
+							setDefaultError(null);
 						}}
 					>
 						<option value="">我的目录{root ? ` · ${root}` : ""}</option>
@@ -288,6 +332,19 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 						<option value="__new__">＋ 新建项目</option>
 					</select>
 				</label>
+
+				{selectedProject ? (
+					<Button
+						type="button"
+						size="sm"
+						variant={isDefaultProject ? "ghost" : "outline"}
+						className="h-8"
+						disabled={isDefaultProject || savingDefault}
+						onClick={() => void setAsDefault()}
+					>
+						{isDefaultProject ? "已设为默认" : savingDefault ? "保存中…" : "设为默认"}
+					</Button>
+				) : null}
 
 				{engines.length > 1 ? (
 					<div className="ml-auto flex items-center gap-1">
@@ -305,6 +362,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					</div>
 				) : null}
 			</div>
+
+			{defaultError ? (
+				<p role="alert" className="text-xs text-destructive">
+					{defaultError}
+				</p>
+			) : null}
 
 			<Composer
 				onSend={send}
