@@ -24,9 +24,11 @@ export interface ProjectsState {
 	/** 每个节点的「我的目录」：用户偏好优先，缺省取 workspace root。 */
 	dirByNode: Record<string, string>;
 	inbox: InboxResolution;
-	/** 已归档会话的完整键，随偏好刷新。 */
+	/** 已归档会话的完整键，只在偏好重新加载后更新，供排序/筛选。 */
 	archived: ReadonlySet<string>;
 	isArchived: (nodeID: string, sessionID: string) => boolean;
+	/** 点击后的乐观归档标记，供行样式/图标。 */
+	isMarkedArchived: (nodeID: string, sessionID: string) => boolean;
 	/** setArchived 乐观写偏好；失败按原值回滚，不向页面抛错。 */
 	setArchived: (nodeID: string, sessionID: string, archived: boolean) => Promise<void>;
 	loading: boolean;
@@ -49,6 +51,7 @@ export function useProjects(settings: Settings | null): ProjectsState {
 	const [projects, setProjects] = useState<ProjectSummary[]>([]);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [preferences, setPreferences] = useState<Record<string, string>>({});
+	const [settled, setSettled] = useState<Record<string, string>>({});
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,6 +66,7 @@ export function useProjects(settings: Settings | null): ProjectsState {
 				setProjects(nextProjects);
 				setNodes(nextNodes);
 				setPreferences(nextPreferences);
+				setSettled(nextPreferences);
 			})
 			.catch((caught: unknown) => {
 				setError(caught instanceof Error ? caught.message : "failed to load projects");
@@ -113,19 +117,32 @@ export function useProjects(settings: Settings | null): ProjectsState {
 
 	// 偏好对象每次控制面事件刷新都会换引用；按内容签名重建 Set，内容不变时复用
 	// 同一引用，否则下游依赖 isArchived 的 effect 会跟着每次刷新重跑。
-	const archivedSignature = useMemo(
+	const settledSignature = useMemo(
+		() => [...archivedSessionKeys(settled)].sort().join("\n"),
+		[settled],
+	);
+	const markedSignature = useMemo(
 		() => [...archivedSessionKeys(preferences)].sort().join("\n"),
 		[preferences],
 	);
 
 	const archived = useMemo(
-		() => new Set(archivedSignature ? archivedSignature.split("\n") : []),
-		[archivedSignature],
+		() => new Set(settledSignature ? settledSignature.split("\n") : []),
+		[settledSignature],
+	);
+	const marked = useMemo(
+		() => new Set(markedSignature ? markedSignature.split("\n") : []),
+		[markedSignature],
 	);
 
 	const isArchived = useCallback(
 		(nodeID: string, sessionID: string) => isSessionArchived(archived, nodeID, sessionID),
 		[archived],
+	);
+
+	const isMarkedArchived = useCallback(
+		(nodeID: string, sessionID: string) => isSessionArchived(marked, nodeID, sessionID),
+		[marked],
 	);
 
 	const setArchived = useCallback(
@@ -186,6 +203,7 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		inbox,
 		archived,
 		isArchived,
+		isMarkedArchived,
 		setArchived,
 		loading,
 		error,

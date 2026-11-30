@@ -544,7 +544,7 @@ export default function HomeScreen() {
 							</View>
 							{visibleRecentRows.length > 0 ? (
 								visibleRecentRows.map(({ key, ref, projectName }) => {
-									const archived = projects.isArchived(ref.nodeID, ref.session.id);
+									const archived = projects.isMarkedArchived(ref.nodeID, ref.session.id);
 									return (
 										<SessionRow
 											key={key}

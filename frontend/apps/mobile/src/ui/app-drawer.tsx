@@ -259,7 +259,7 @@ export function AppDrawer() {
 									group={group}
 									nodeColors={nodeColors}
 									stateOf={sessionState}
-									archivedOf={projects.isArchived}
+									archivedOf={projects.isMarkedArchived}
 									onOpenProject={() => openProject(group.project.key)}
 									onBrowseFiles={() => {
 										closeDrawer();
@@ -270,7 +270,7 @@ export function AppDrawer() {
 										void projects.setArchived(
 											nodeID,
 											sessionID,
-											!projects.isArchived(nodeID, sessionID),
+											!projects.isMarkedArchived(nodeID, sessionID),
 										)
 									}
 								/>

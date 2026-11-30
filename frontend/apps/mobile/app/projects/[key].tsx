@@ -38,8 +38,17 @@ export default function ProjectScreen() {
 	const projectKey = Array.isArray(params.key) ? (params.key[0] ?? "") : (params.key ?? "");
 
 	const { settings, settingsLoading, projects: projectsState, sessionState } = useAppShell();
-	const { projects, nodes, loading, error, refresh, setPrimaryNode, isArchived, setArchived } =
-		projectsState;
+	const {
+		projects,
+		nodes,
+		loading,
+		error,
+		refresh,
+		setPrimaryNode,
+		isArchived,
+		isMarkedArchived,
+		setArchived,
+	} = projectsState;
 	const store = useMemo(() => createSecureDraftStore(), []);
 
 	const project = useMemo(
@@ -255,7 +264,7 @@ export default function ProjectScreen() {
 					</View>
 				}
 				renderItem={({ item }) => {
-					const archived = isArchived(item.nodeID, item.session.id);
+					const archived = isMarkedArchived(item.nodeID, item.session.id);
 					return (
 						<SessionRow
 							nodeID={item.nodeID}

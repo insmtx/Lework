@@ -399,7 +399,7 @@ export default function SessionScreen() {
 				},
 			);
 			// 主动发言说明会话还活着，发送成功后才取消归档；发送失败会在上面抛错。
-			if (projects.isArchived(nodeID, sessionID)) {
+			if (projects.isMarkedArchived(nodeID, sessionID)) {
 				await projects.setArchived(nodeID, sessionID, false);
 			}
 		} catch (caught) {
@@ -599,7 +599,7 @@ export default function SessionScreen() {
 				<SessionSwitcher
 					sessions={siblings}
 					currentID={sessionID}
-					archivedOf={(session) => projects.isArchived(nodeID, session.id)}
+					archivedOf={(session) => projects.isMarkedArchived(nodeID, session.id)}
 					loading={nodeSessions.loading}
 					onPick={(id) => {
 						setSwitcherOpen(false);
