@@ -5,6 +5,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { CloudOff, FolderGit2, FolderTree, Loader2, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { nodeColorStyle } from "../../node-colors";
 import type { NodeView, ProjectSummary } from "../../types";
@@ -90,45 +91,48 @@ export function WorkspacesView({
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--lework-app-bg)]">
-			<header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--lework-control-border)] bg-white px-6 py-5">
-				<div>
-					<div className="flex items-center gap-2">
-						<FolderGit2 className="size-5 text-[var(--lework-primary)]" />
-						<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">工作区</h1>
-					</div>
-					<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-						OpenCode workspace 一览；进入后用会话、Diff、文件与终端处理实际工作。
-					</p>
-					<p className="mt-1 text-xs text-[var(--lework-text-subtle)]">
+		<div className="lework-page">
+			<PageHeader
+				icon={<FolderGit2 className="size-4" />}
+				title="工作区"
+				description="OpenCode workspace 一览；进入后用会话、Diff、文件与终端处理实际工作。"
+				meta={
+					<span>
 						{projects.length} 个工作区 · {onlineCount}/{nodes.length} 个节点在线
+					</span>
+				}
+				actions={
+					<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+						<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
+					</Button>
+				}
+			/>
+
+			<div className="lework-page-body">
+				{error ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+					>
+						{error}
 					</p>
-				</div>
-				<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-					<RefreshCw className={cn("size-3.5", loading && "animate-spin")} /> 刷新
-				</Button>
-			</header>
+				) : null}
 
-			{error ? (
-				<p className="border-b border-red-200 bg-red-50 px-6 py-2 text-sm text-red-700">{error}</p>
-			) : null}
-
-			<div className="min-h-0 flex-1 p-6">
 				{loading && projects.length === 0 ? (
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 						<Loader2 className="size-4 animate-spin" /> 正在加载工作区…
 					</div>
 				) : projects.length === 0 ? (
-					<div className="mx-auto max-w-lg rounded-2xl border border-dashed border-[var(--lework-control-border)] bg-white p-8 text-center">
-						<CloudOff className="mx-auto size-8 text-[var(--lework-text-subtle)]" />
-						<h2 className="mt-3 text-sm font-medium text-[var(--lework-text-strong)]">
-							还没有工作区
-						</h2>
-						<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
+					<div className="lework-empty">
+						<span className="lework-empty-icon">
+							<CloudOff className="size-7" />
+						</span>
+						<h2 className="lework-empty-title">还没有工作区</h2>
+						<p className="lework-empty-description">
 							先启动 <code className="rounded bg-slate-100 px-1">lework agent</code>，并在节点上打开
 							过至少一个 Git 仓库；OpenCode 上报后工作区会出现在这里。
 						</p>
-						<Button className="mt-4" variant="outline" onClick={onOpenNodes}>
+						<Button className="mt-2" variant="outline" onClick={onOpenNodes}>
 							<Server className="size-4" /> 管理节点
 						</Button>
 					</div>
@@ -144,7 +148,7 @@ export function WorkspacesView({
 							return (
 								<article
 									key={project.key}
-									className="flex flex-col gap-3 rounded-2xl border border-[var(--lework-control-border)] bg-white p-4 shadow-sm"
+									className="lework-card lework-card-interactive flex flex-col gap-3 p-4"
 								>
 									<div className="flex items-start justify-between gap-3">
 										<div className="min-w-0">

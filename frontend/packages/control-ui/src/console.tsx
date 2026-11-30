@@ -130,7 +130,7 @@ export function ControlConsole({
 			setProjects(await client.listProjects());
 			setProjectsError(null);
 		} catch (error) {
-			setProjectsError(errorMessage(error, "Unable to load projects"));
+			setProjectsError(errorMessage(error, "无法加载项目"));
 		}
 	}, [client.listProjects]);
 
@@ -162,7 +162,7 @@ export function ControlConsole({
 				return (result.find((node) => node.connected) ?? result[0])?.id ?? null;
 			});
 		} catch (error) {
-			setNodesError(errorMessage(error, "Unable to load nodes"));
+			setNodesError(errorMessage(error, "无法加载节点"));
 		} finally {
 			setNodesLoading(false);
 		}
@@ -213,7 +213,7 @@ export function ControlConsole({
 				});
 			})
 			.catch((error: unknown) => {
-				if (!cancelled) setSessionsError(errorMessage(error, "Unable to load sessions"));
+				if (!cancelled) setSessionsError(errorMessage(error, "无法加载会话"));
 			});
 		return () => {
 			cancelled = true;
@@ -306,7 +306,7 @@ export function ControlConsole({
 				setNextCursor(page.next ?? null);
 			})
 			.catch((error: unknown) => {
-				if (!cancelled) setMessagesError(errorMessage(error, "Unable to load messages"));
+				if (!cancelled) setMessagesError(errorMessage(error, "无法加载消息"));
 			})
 			.finally(() => {
 				if (!cancelled) setMessagesLoading(false);
@@ -329,7 +329,7 @@ export function ControlConsole({
 			});
 			setNextCursor(page.next ?? null);
 		} catch (error) {
-			setMessagesError(errorMessage(error, "Unable to load earlier messages"));
+			setMessagesError(errorMessage(error, "无法加载更早的消息"));
 		} finally {
 			setLoadingOlder(false);
 		}
@@ -480,9 +480,9 @@ export function ControlConsole({
 	};
 
 	const send = async (text: string, files: File[]) => {
-		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		const directory = selectedSession?.directory;
-		if (!directory) throw new Error("Session has no working directory");
+		if (!directory) throw new Error("会话没有工作目录");
 		await sendWithAttachments(
 			client,
 			selectedNodeID,
@@ -518,14 +518,14 @@ export function ControlConsole({
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
 	) => {
-		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
 		setMessagesRefresh((value) => value + 1);
 	};
 
 	const replyForm = async (form: PendingForm, answer: Record<string, FormAnswerValue>) => {
-		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		try {
 			await client.replyForm(selectedNodeID, selectedSessionID, form.id, answer);
 		} catch (caught) {
@@ -538,7 +538,7 @@ export function ControlConsole({
 	};
 
 	const cancelForm = async (form: PendingForm) => {
-		if (!selectedNodeID || !selectedSessionID) throw new Error("No session selected");
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		try {
 			await client.cancelForm(selectedNodeID, selectedSessionID, form.id);
 		} catch (caught) {
@@ -638,7 +638,7 @@ export function ControlConsole({
 			<main className="flex min-w-0 flex-1 flex-col">
 				{nodesLoading ? (
 					<div className="flex h-14 items-center border-b px-4 text-sm text-muted-foreground">
-						Loading control plane…
+						正在加载控制台…
 					</div>
 				) : null}
 				{topError ? (

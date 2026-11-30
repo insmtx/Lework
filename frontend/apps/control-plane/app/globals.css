@@ -2,3 +2,18 @@
 
 @source "./**/*.{ts,tsx}";
 @source "../../../packages/control-ui/src/**/*.{ts,tsx}";
+
+/* 控制面内容区与左侧栏共用一套靛蓝语义色；只作用于本应用，不影响旧 web/desktop。 */
+:root {
+	--primary: var(--lework-primary);
+	--primary-foreground: #ffffff;
+	--ring: var(--lework-focus-ring);
+	--accent: var(--lework-primary-softer);
+	--accent-foreground: var(--lework-text-strong);
+	--border: var(--lework-control-border);
+	--input: var(--lework-control-border);
+	--muted: #eef1f7;
+	--muted-foreground: var(--lework-text-muted);
+	--secondary: var(--lework-surface-soft);
+	--secondary-foreground: var(--lework-text);
+}

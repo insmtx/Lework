@@ -10,9 +10,10 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import { Archive, ArchiveRestore } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Archive, ArchiveRestore, MessageSquare } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
@@ -33,6 +34,7 @@ import { useSessionArchive } from "../../sessions/use-session-archive";
 import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
+import { homeStats } from "./home-stats";
 
 export interface NewTaskViewProps {
 	onOpenSession: (nodeID: string, sessionID: string) => void;
@@ -67,6 +69,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	// 单次总览请求失败时对应指标未知，显示 — 而不是假 0。
+	const [statsFailed, setStatsFailed] = useState({
+		nodes: false,
+		projects: false,
+		overview: false,
+	});
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
 	// projectKey 为空串表示「我的目录」；"__new__" 表示新建项目弹窗。
 	const [projectKey, setProjectKey] = useState("");
@@ -94,6 +102,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			.then(([nodeResult, projectResult, overviewResult, prefResult]) => {
 				if (cancelled) return;
 				const errors: string[] = [];
+				const failed = { nodes: false, projects: false, overview: false };
 				if (nodeResult.status === "fulfilled") {
 					const nodeList = nodeResult.value;
 					setNodes(nodeList);
@@ -101,16 +110,19 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					const connected = nodeList.find((node) => node.connected);
 					setSelectedNodeID((creatable ?? connected ?? nodeList[0])?.id ?? null);
 				} else {
+					failed.nodes = true;
 					errors.push(loadErrorMessage(nodeResult.reason, "无法加载电脑"));
 				}
 				if (projectResult.status === "fulfilled") {
 					setProjects(projectResult.value);
 				} else {
+					failed.projects = true;
 					errors.push(loadErrorMessage(projectResult.reason, "无法加载项目"));
 				}
 				if (overviewResult.status === "fulfilled") {
 					setOverview(overviewResult.value);
 				} else {
+					failed.overview = true;
 					errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
 				}
 				if (prefResult.status === "fulfilled") {
@@ -118,6 +130,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				} else {
 					errors.push(loadErrorMessage(prefResult.reason, "无法加载默认项目"));
 				}
+				setStatsFailed(failed);
 				setLoadError(errors.length > 0 ? errors.join("；") : null);
 			})
 			.finally(() => {
@@ -158,6 +171,10 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			? "这台电脑没有可写的工作目录"
 			: undefined;
 	const projectSelectValue = pendingProject ? "__pending__" : projectKey;
+	const stats = useMemo(() => homeStats(nodes, projects, overview), [nodes, projects, overview]);
+	const statsUnavailable = statsFailed.nodes || statsFailed.projects || statsFailed.overview;
+	const statValue = (value: string | number, unknown: boolean) =>
+		loading || unknown ? "—" : value;
 
 	// 新建项目登记到列表后切回真实项目，避免下拉里出现两个同名选项。
 	useEffect(() => {
@@ -275,183 +292,230 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	};
 
 	return (
-		<div className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-col gap-4 overflow-y-auto p-6">
-			<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">新任务</h1>
+		<div className="lework-page">
+			<PageHeader
+				icon={<MessageSquare className="size-4" />}
+				title="新任务"
+				description="选一台电脑和目录，把任务交给 OpenCode。"
+				meta={
+					<span>
+						{loading
+							? "正在读取节点与项目…"
+							: statsUnavailable
+								? "部分数据暂不可用"
+								: `${stats.online}/${stats.totalNodes} 台电脑在线 · ${stats.pending} 条待处理`}
+					</span>
+				}
+			/>
+			<div className="lework-page-body">
+				<section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+					<div className="lework-stat">
+						<span className="lework-stat-label">在线电脑</span>
+						<span className="lework-stat-value">
+							{statValue(`${stats.online}/${stats.totalNodes}`, statsFailed.nodes)}
+						</span>
+						<span className="lework-stat-hint">节点主动出站，无需开放端口</span>
+					</div>
+					<div className="lework-stat">
+						<span className="lework-stat-label">项目</span>
+						<span className="lework-stat-value">
+							{statValue(stats.projects, statsFailed.projects)}
+						</span>
+						<span className="lework-stat-hint">OpenCode workspace</span>
+					</div>
+					<div className="lework-stat">
+						<span className="lework-stat-label">待处理</span>
+						<span className="lework-stat-value">
+							{statValue(stats.pending, statsFailed.overview)}
+						</span>
+						<span className="lework-stat-hint">来自进行中的会话</span>
+					</div>
+					<div className="lework-stat">
+						<span className="lework-stat-label">运行中</span>
+						<span className="lework-stat-value">
+							{statValue(stats.running, statsFailed.overview)}
+						</span>
+						<span className="lework-stat-hint">正在执行的会话</span>
+					</div>
+				</section>
 
-			{loadError ? (
-				<p
-					role="alert"
-					className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-				>
-					{loadError}
-				</p>
-			) : null}
-
-			{!loading && !hasUsableNode ? (
-				<p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-					没有可用的电脑，先在「我的电脑」里添加节点
-				</p>
-			) : null}
-
-			<div className="flex flex-wrap items-center gap-2 text-xs">
-				<label className="flex items-center gap-1.5">
-					<span className="text-[var(--lework-text-muted)]">电脑</span>
-					<select
-						aria-label="选择电脑"
-						className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-						value={selectedNodeID ?? ""}
-						onChange={(event) => changeNode(event.target.value)}
+				{loadError ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
 					>
-						{nodes.map((node) => (
-							<option
-								key={node.id}
-								value={node.id}
-								disabled={!node.connected || !nodeCanCreateSession(node)}
-							>
-								{node.name}
-							</option>
-						))}
-					</select>
-				</label>
-
-				<label className="flex items-center gap-1.5">
-					<span className="text-[var(--lework-text-muted)]">项目</span>
-					<select
-						aria-label="选择项目"
-						className="h-8 max-w-48 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-						value={projectSelectValue}
-						onChange={(event) => {
-							setProjectKey(event.target.value);
-							setPendingProject(null);
-							setCreateError(null);
-							setDefaultError(null);
-						}}
-					>
-						<option value="">我的目录{root ? ` · ${root}` : ""}</option>
-						{pendingProject ? <option value="__pending__">{pendingProject.name}</option> : null}
-						{nodeProjects.map((project) => (
-							<option key={project.key} value={project.key}>
-								{projectDisplayName(project)}
-							</option>
-						))}
-						<option value="__new__">＋ 新建项目</option>
-					</select>
-				</label>
-
-				{selectedProject ? (
-					<Button
-						type="button"
-						size="sm"
-						variant={isDefaultProject ? "ghost" : "outline"}
-						className="h-8"
-						disabled={isDefaultProject || savingDefault}
-						onClick={() => void setAsDefault()}
-					>
-						{isDefaultProject ? "已设为默认" : savingDefault ? "保存中…" : "设为默认"}
-					</Button>
+						{loadError}
+					</p>
 				) : null}
 
-				{engines.length > 1 ? (
-					<div className="ml-auto flex items-center gap-1">
-						{engines.map((option) => (
+				{!loading && !hasUsableNode ? (
+					<p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+						没有可用的电脑，先在「我的电脑」里添加节点
+					</p>
+				) : null}
+
+				<section className="lework-card space-y-3 p-4 md:p-5">
+					<div className="flex flex-wrap items-center gap-2 text-xs">
+						<label className="flex items-center gap-1.5">
+							<span className="text-[var(--lework-text-muted)]">电脑</span>
+							<select
+								aria-label="选择电脑"
+								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+								value={selectedNodeID ?? ""}
+								onChange={(event) => changeNode(event.target.value)}
+							>
+								{nodes.map((node) => (
+									<option
+										key={node.id}
+										value={node.id}
+										disabled={!node.connected || !nodeCanCreateSession(node)}
+									>
+										{node.name}
+									</option>
+								))}
+							</select>
+						</label>
+
+						<label className="flex items-center gap-1.5">
+							<span className="text-[var(--lework-text-muted)]">项目</span>
+							<select
+								aria-label="选择项目"
+								className="h-8 max-w-48 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+								value={projectSelectValue}
+								onChange={(event) => {
+									setProjectKey(event.target.value);
+									setPendingProject(null);
+									setCreateError(null);
+									setDefaultError(null);
+								}}
+							>
+								<option value="">我的目录{root ? ` · ${root}` : ""}</option>
+								{pendingProject ? <option value="__pending__">{pendingProject.name}</option> : null}
+								{nodeProjects.map((project) => (
+									<option key={project.key} value={project.key}>
+										{projectDisplayName(project)}
+									</option>
+								))}
+								<option value="__new__">＋ 新建项目</option>
+							</select>
+						</label>
+
+						{selectedProject ? (
 							<Button
-								key={option}
 								type="button"
 								size="sm"
-								variant={engine === option ? "default" : "ghost"}
-								onClick={() => setEngine(option)}
+								variant={isDefaultProject ? "ghost" : "outline"}
+								className="h-8"
+								disabled={isDefaultProject || savingDefault}
+								onClick={() => void setAsDefault()}
 							>
-								{engineLabel(option)}
+								{isDefaultProject ? "已设为默认" : savingDefault ? "保存中…" : "设为默认"}
 							</Button>
-						))}
-					</div>
-				) : null}
-			</div>
+						) : null}
 
-			{defaultError ? (
-				<p role="alert" className="text-xs text-destructive">
-					{defaultError}
-				</p>
-			) : null}
-
-			<Composer
-				onSend={send}
-				nodeConnected={canSend}
-				disabledReason={disabledReason}
-				placeholder="描述你想让它完成的任务…"
-				sendLabel="发送任务"
-				textareaLabel="任务内容"
-			/>
-
-			<section className="space-y-2">
-				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">最近会话</h2>
-				{recent.length === 0 ? (
-					<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
-				) : (
-					<div className="overflow-hidden rounded-xl border bg-white">
-						{recent.map((ref) => {
-							const project = findProjectForSession(ref.session, projects);
-							const rowNode = nodes.find((node) => node.id === ref.nodeID);
-							const dot = nodeColorStyle(rowNode?.color)?.dot;
-							const pendingCount = pendingOf(ref.nodeID, ref.session.id);
-							const archived = isArchived(ref.nodeID, ref.session.id);
-							return (
-								<div
-									key={sessionKey(ref.nodeID, ref.session.id)}
-									className={cn(
-										"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
-										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
-									)}
-								>
-									<button
-										type="button"
-										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
-										className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
-									>
-										<span
-											className={cn(
-												"min-w-0 flex-1 truncate font-medium",
-												archived && "text-muted-foreground line-through",
-											)}
-										>
-											{ref.session.title?.trim() ||
-												(project ? projectDisplayName(project) : "未分组")}
-										</span>
-										<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
-											<span className={cn("size-2 rounded-full bg-muted", dot)} />
-											<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
-										</span>
-										<span className="shrink-0 text-[var(--lework-text-subtle)]">
-											{formatRelativeTime(ref.session.updatedAt)}
-										</span>
-										{pendingCount > 0 ? (
-											<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-												{pendingCount} 待处理
-											</span>
-										) : null}
-									</button>
+						{engines.length > 1 ? (
+							<div className="ml-auto flex items-center gap-1">
+								{engines.map((option) => (
 									<Button
-										size="icon-xs"
-										variant="ghost"
-										className="shrink-0"
-										aria-label={archived ? "取消归档" : "归档会话"}
-										aria-pressed={archived}
-										onClick={() => {
-											void setArchived(ref.nodeID, ref.session.id, !archived);
-										}}
+										key={option}
+										type="button"
+										size="sm"
+										variant={engine === option ? "default" : "ghost"}
+										onClick={() => setEngine(option)}
 									>
-										{archived ? (
-											<ArchiveRestore className="size-3.5" />
-										) : (
-											<Archive className="size-3.5" />
-										)}
+										{engineLabel(option)}
 									</Button>
-								</div>
-							);
-						})}
+								))}
+							</div>
+						) : null}
 					</div>
-				)}
-			</section>
+
+					{defaultError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{defaultError}
+						</p>
+					) : null}
+
+					<Composer
+						onSend={send}
+						nodeConnected={canSend}
+						disabledReason={disabledReason}
+						placeholder="描述你想让它完成的任务…"
+						sendLabel="发送任务"
+						textareaLabel="任务内容"
+					/>
+				</section>
+
+				<section className="space-y-3">
+					<h2 className="lework-section-title">最近会话</h2>
+					{recent.length === 0 ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
+					) : (
+						<div className="lework-card overflow-hidden">
+							{recent.map((ref) => {
+								const project = findProjectForSession(ref.session, projects);
+								const rowNode = nodes.find((node) => node.id === ref.nodeID);
+								const dot = nodeColorStyle(rowNode?.color)?.dot;
+								const pendingCount = pendingOf(ref.nodeID, ref.session.id);
+								const archived = isArchived(ref.nodeID, ref.session.id);
+								return (
+									<div
+										key={sessionKey(ref.nodeID, ref.session.id)}
+										className={cn(
+											"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
+											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
+										)}
+									>
+										<button
+											type="button"
+											onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
+											className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+										>
+											<span
+												className={cn(
+													"min-w-0 flex-1 truncate font-medium",
+													archived && "text-muted-foreground line-through",
+												)}
+											>
+												{ref.session.title?.trim() ||
+													(project ? projectDisplayName(project) : "未分组")}
+											</span>
+											<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
+												<span className={cn("size-2 rounded-full bg-muted", dot)} />
+												<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
+											</span>
+											<span className="shrink-0 text-[var(--lework-text-subtle)]">
+												{formatRelativeTime(ref.session.updatedAt)}
+											</span>
+											{pendingCount > 0 ? (
+												<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+													{pendingCount} 待处理
+												</span>
+											) : null}
+										</button>
+										<Button
+											size="icon-xs"
+											variant="ghost"
+											className="shrink-0"
+											aria-label={archived ? "取消归档" : "归档会话"}
+											aria-pressed={archived}
+											onClick={() => {
+												void setArchived(ref.nodeID, ref.session.id, !archived);
+											}}
+										>
+											{archived ? (
+												<ArchiveRestore className="size-3.5" />
+											) : (
+												<Archive className="size-3.5" />
+											)}
+										</Button>
+									</div>
+								);
+							})}
+						</div>
+					)}
+				</section>
+			</div>
 
 			<Dialog
 				open={projectKey === "__new__"}

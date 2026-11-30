@@ -89,6 +89,7 @@ describe("ProjectFilesView", () => {
 	it("previews a file when clicked", async () => {
 		render(<ProjectFilesView projectKey="proj-1" onBack={vi.fn()} />);
 
+		expect(await screen.findByLabelText("返回工作区")).toBeTruthy();
 		fireEvent.click(await screen.findByText("src"));
 		fireEvent.click(await screen.findByText("app.tsx"));
 

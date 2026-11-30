@@ -20,10 +20,11 @@ import { useEffect, useRef, useState } from "react";
 import { APP_LOGO_SRC } from "../../assets";
 import { ProtectedImage } from "../avatar/ProtectedImage";
 import { useBrandIdentity } from "../private-deployment/useBrandIdentity";
+import { type AppRoute, isRouteActive } from "./route-active";
 
 const LEFT_RAIL_COLLAPSED_WIDTH = 50;
 
-export type AppRoute = "chat" | "workspaces" | "nodes" | "pending" | "settings";
+export type { AppRoute } from "./route-active";
 
 export type AppNavigation = {
 	currentPath: string;
@@ -45,13 +46,6 @@ type PublicEnv = {
 
 const appVersion = getAppVersion();
 const brandVersionLabel = appVersion.startsWith("v") ? appVersion : `v${appVersion}`;
-
-/** 一级入口的激活判断：入口自身的路径及其子路由都算激活。 */
-function isRouteActive(currentPath: string | undefined, route: AppRoute): boolean {
-	if (!currentPath) return false;
-	const basePath = `/${route}`;
-	return currentPath === basePath || currentPath.startsWith(`${basePath}/`);
-}
 
 export function LeftRail({
 	logoSrc = APP_LOGO_SRC,
@@ -298,6 +292,7 @@ export function LeftRail({
 								key={item.route}
 								type="button"
 								onClick={() => navigation?.goToRoute(item.route)}
+								data-active={isRouteActive(navigation?.currentPath, item.route)}
 								aria-current={
 									isRouteActive(navigation?.currentPath, item.route) ? "page" : undefined
 								}
@@ -318,6 +313,7 @@ export function LeftRail({
 				<button
 					type="button"
 					onClick={() => navigation?.goToRoute("settings")}
+					data-active={isRouteActive(navigation?.currentPath, "settings")}
 					aria-current={isRouteActive(navigation?.currentPath, "settings") ? "page" : undefined}
 					className={cn("lework-nav-item", leftRailCollapsed && "justify-center")}
 					title={leftRailCollapsed ? "设置" : undefined}

@@ -78,6 +78,7 @@ describe("ProjectView", () => {
 		);
 		expect(await screen.findByRole("heading", { name: "演示" })).toBeTruthy();
 		expect(await screen.findByText("修复登录")).toBeTruthy();
+		expect(screen.getByLabelText("返回工作区列表")).toBeTruthy();
 		expect(screen.queryByLabelText("选择电脑")).toBeNull();
 	});
 

@@ -253,4 +253,30 @@ describe("PendingView", () => {
 
 		expect(onOpenSession).toHaveBeenCalledWith("node-1", "sess-1");
 	});
+
+	it("总数同时包含会话待处理与全局表单", async () => {
+		mockClient.getOverview.mockResolvedValue([
+			{
+				node_id: "node-1",
+				name: "本机",
+				connected: true,
+				sessions: [
+					{
+						session_id: "sess-1",
+						title: "修复登录",
+						state: "waiting_permission",
+						pending_permissions: 1,
+						last_activity: "2026-11-24T00:00:00Z",
+					},
+				],
+			},
+		]);
+		mockClient.listNodeForms.mockResolvedValue([
+			{ id: "form-1", session_id: "sess-1", title: "全局表单", fields: [] },
+		]);
+
+		render(<PendingView onOpenSession={vi.fn()} />);
+
+		expect(await screen.findByText("2 条待处理")).toBeTruthy();
+	});
 });

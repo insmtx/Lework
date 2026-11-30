@@ -12,7 +12,7 @@ describe("Composer", () => {
 		render(<Composer onSend={onSend} nodeConnected streamConnected />);
 		const file = new File(["abc"], "a.txt");
 		fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [file] } });
-		fireEvent.click(screen.getByLabelText("Send prompt"));
+		fireEvent.click(screen.getByLabelText("发送"));
 		await Promise.resolve();
 		expect(onSend).toHaveBeenCalledWith("", [file]);
 	});
@@ -31,15 +31,15 @@ describe("Composer", () => {
 	it("提供 Interrupt 时渲染按钮并回调", async () => {
 		const onInterrupt = vi.fn();
 		render(<Composer onSend={async () => undefined} onInterrupt={onInterrupt} nodeConnected />);
-		fireEvent.click(screen.getByText("Interrupt"));
+		fireEvent.click(screen.getByText("中断"));
 		await Promise.resolve();
 		expect(onInterrupt).toHaveBeenCalledOnce();
 	});
 
 	it("离线时显示原因并禁用发送", () => {
 		render(<Composer onSend={async () => undefined} nodeConnected={false} />);
-		expect(screen.getByText("Node offline — cannot send")).toBeTruthy();
-		expect(screen.getByLabelText("Send prompt")).toBeDisabled();
+		expect(screen.getByText("节点离线，无法发送")).toBeTruthy();
+		expect(screen.getByLabelText("发送")).toBeDisabled();
 	});
 
 	it("失败时保留输入并显示错误", async () => {
@@ -53,7 +53,7 @@ describe("Composer", () => {
 			/>,
 		);
 		fireEvent.change(screen.getByRole("textbox"), { target: { value: "x" } });
-		fireEvent.click(screen.getByLabelText("Send prompt"));
+		fireEvent.click(screen.getByLabelText("发送"));
 		await screen.findByText("boom");
 		expect(screen.getByRole("textbox")).toHaveValue("x");
 	});

@@ -44,14 +44,14 @@ export function SubagentDialog({
 		<div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
 			<button
 				type="button"
-				aria-label="Close subagent detail"
+				aria-label="关闭子任务详情"
 				onClick={onClose}
 				className="absolute inset-0 cursor-default bg-black/40"
 			/>
 			<div
 				role="dialog"
 				aria-modal="true"
-				aria-label="Subagent detail"
+				aria-label="子任务详情"
 				className="relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border bg-background shadow-xl sm:h-[85vh] sm:rounded-2xl"
 			>
 				<header className="flex items-center gap-3 border-b px-4 py-3">
@@ -61,7 +61,7 @@ export function SubagentDialog({
 							{detail.description || detail.agent || "agent"}
 						</p>
 					</div>
-					<Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+					<Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭">
 						<X className="size-4" />
 					</Button>
 				</header>

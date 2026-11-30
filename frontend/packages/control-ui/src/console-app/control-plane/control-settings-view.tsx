@@ -5,6 +5,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 
 type Status = "checking" | "connected" | "failed" | "offline";
@@ -101,19 +102,15 @@ export function ControlSettingsView({
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--lework-app-bg)]">
-			<header className="shrink-0 border-b border-[var(--lework-control-border)] bg-white px-6 py-5">
-				<div className="flex items-center gap-2">
-					<Server className="size-5 text-[var(--lework-primary)]" />
-					<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">设置</h1>
-				</div>
-				<p className="mt-1 text-sm text-[var(--lework-text-muted)]">
-					查看当前账号、服务地址与连接状态。
-				</p>
-			</header>
+		<div className="lework-page">
+			<PageHeader
+				icon={<Server className="size-4" />}
+				title="设置"
+				description="查看当前账号、服务地址与连接状态。"
+			/>
 
-			<div className="min-h-0 flex-1 p-6">
-				<section className="max-w-2xl space-y-5 rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
+			<div className="lework-page-body">
+				<section className="lework-card max-w-2xl space-y-5 p-5">
 					<div className="flex items-start justify-between gap-4">
 						<div className="min-w-0">
 							<p className="text-xs text-[var(--lework-text-muted)]">账号</p>
@@ -222,7 +219,7 @@ function DesktopUpdateSection() {
 			: state?.message || "尚未检查更新";
 
 	return (
-		<section className="mt-5 max-w-2xl space-y-4 rounded-2xl border border-[var(--lework-control-border)] bg-white p-5 shadow-sm">
+		<section className="lework-card max-w-2xl space-y-4 p-5">
 			<div className="flex items-start justify-between gap-4">
 				<div className="min-w-0">
 					<p className="text-xs text-[var(--lework-text-muted)]">应用版本</p>

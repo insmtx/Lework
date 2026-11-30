@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NodeView, Session } from "../types";
+import type { NodeView, PendingForm, PermissionRequest, Session } from "../types";
 import { SessionPanel } from "./session-panel";
 
 // xterm 需要真实终端环境，jsdom 里只验证它是否被渲染，用桩替代。
@@ -23,14 +23,18 @@ const node: NodeView = {
 	last_seen: "",
 };
 
-function renderPanel(session: Session, offline = false) {
+function renderPanel(
+	session: Session | null,
+	offline = false,
+	extra: { permissions?: PermissionRequest[]; forms?: PendingForm[] } = {},
+) {
 	render(
 		<SessionPanel
 			node={node}
 			session={session}
 			messages={[]}
-			permissions={[]}
-			forms={[]}
+			permissions={extra.permissions ?? []}
+			forms={extra.forms ?? []}
 			streamConnected
 			loadingMessages={false}
 			interrupting={false}
@@ -54,21 +58,43 @@ describe("SessionPanel 引擎入口", () => {
 	it("codex 会话不渲染终端页签，并显示引擎徽标", () => {
 		renderPanel({ id: "thr_1", engine: "codex" });
 
-		expect(screen.queryByRole("button", { name: /terminal/i })).toBeNull();
+		expect(screen.queryByRole("button", { name: /终端/ })).toBeNull();
 		expect(screen.getByText("Codex")).toBeTruthy();
-		expect(screen.getByLabelText("Send prompt")).toBeTruthy();
+		expect(screen.getByLabelText("发送")).toBeTruthy();
 	});
 
 	it("opencode 会话保留终端页签", () => {
 		renderPanel({ id: "ses_1", engine: "opencode" });
 
-		expect(screen.getByRole("button", { name: /terminal/i })).toBeTruthy();
+		expect(screen.getByRole("button", { name: /终端/ })).toBeTruthy();
 		expect(screen.getByText("OpenCode")).toBeTruthy();
 	});
 
 	it("离线时禁用输入", () => {
 		renderPanel({ id: "ses_1", engine: "opencode" }, true);
 
-		expect(screen.getByLabelText("Send prompt")).toBeDisabled();
+		expect(screen.getByLabelText("发送")).toBeDisabled();
+	});
+
+	it("未选择会话时显示中文空态", () => {
+		renderPanel(null);
+
+		expect(screen.getByText("未选择会话")).toBeTruthy();
+	});
+
+	it("离线时禁用审批与表单", () => {
+		const permissions: PermissionRequest[] = [
+			{ id: "perm-1", sessionID: "ses_1", action: "bash", resources: [] },
+		];
+		const forms: PendingForm[] = [{ id: "form-1", session_id: "ses_1", title: "问题", fields: [] }];
+
+		renderPanel({ id: "ses_1", engine: "opencode", directory: "/work" }, true, {
+			permissions,
+			forms,
+		});
+
+		expect(screen.getByText("允许一次").closest("button")).toBeDisabled();
+		expect(screen.getByText("拒绝").closest("button")).toBeDisabled();
+		expect(screen.getByText("提交").closest("button")).toBeDisabled();
 	});
 });

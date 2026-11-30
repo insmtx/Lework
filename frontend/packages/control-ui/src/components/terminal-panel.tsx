@@ -10,6 +10,15 @@ import { defaultPtyUrl, useControlApi } from "../context";
 
 type TerminalStatus = "creating" | "connecting" | "ready" | "disconnected" | "exited" | "error";
 
+const statusLabel: Record<TerminalStatus, string> = {
+	creating: "创建中",
+	connecting: "连接中",
+	ready: "已连接",
+	disconnected: "已断开",
+	exited: "已退出",
+	error: "出错",
+};
+
 interface TerminalPanelProps {
 	nodeID: string;
 	sessionID: string;
@@ -105,7 +114,7 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 				connectTimer = setTimeout(() => {
 					if (disposed || opened) return;
 					setStatus("error");
-					setError("Terminal did not connect within 12s");
+					setError("终端在 12 秒内没有连接");
 					socket?.close();
 				}, 12_000);
 				socket.onopen = () => {
@@ -126,9 +135,9 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 							if (control.type === "exit") {
 								exited = true;
 								setStatus("exited");
-								terminal.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
+								terminal.write("\r\n\x1b[2m[进程已退出]\x1b[0m\r\n");
 							} else if (control.type === "error") {
-								setError(control.message || "Terminal error");
+								setError(control.message || "终端错误");
 								setStatus("error");
 							}
 						} catch {
@@ -139,16 +148,14 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 					terminal.write(new Uint8Array(message.data as ArrayBuffer));
 				};
 				socket.onerror = () => {
-					if (!disposed && !opened) setError("Terminal WebSocket error");
+					if (!disposed && !opened) setError("终端 WebSocket 出错");
 				};
 				socket.onclose = () => {
 					if (connectTimer) clearTimeout(connectTimer);
 					if (disposed || exited) return;
 					if (!opened) {
 						setStatus("error");
-						setError(
-							"Terminal could not connect. The browser needs a WebSocket route to /api (a plain HTTP proxy will not do).",
-						);
+						setError("终端无法连接。浏览器需要到 /api 的 WebSocket 路由（普通 HTTP 代理不行）。");
 						return;
 					}
 					setStatus("disconnected");
@@ -156,7 +163,7 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 			} catch (caught) {
 				if (disposed) return;
 				setStatus("error");
-				setError(caught instanceof Error ? caught.message : "Unable to start terminal");
+				setError(caught instanceof Error ? caught.message : "无法启动终端");
 			}
 		};
 
@@ -176,9 +183,9 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b px-4 py-2">
 				<TerminalSquare className="size-4 text-muted-foreground" />
-				<span className="text-xs font-medium">Session terminal</span>
+				<span className="text-xs font-medium">会话终端</span>
 				<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-					{status}
+					{statusLabel[status]}
 				</span>
 				{error ? <span className="truncate text-[11px] text-destructive">{error}</span> : null}
 				<Button
@@ -188,19 +195,19 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 					onClick={() => setAttempt((value) => value + 1)}
 					disabled={status === "creating" || status === "connecting"}
 				>
-					<RotateCcw className="size-3.5" /> Reconnect
+					<RotateCcw className="size-3.5" /> 重新连接
 				</Button>
 			</div>
 			<div className="relative min-h-0 flex-1 bg-[#0b1120]">
 				<div ref={containerRef} className="h-full w-full p-2" />
 				{status === "creating" || status === "connecting" ? (
 					<div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0b1120]/80 text-xs text-slate-300">
-						<Loader2 className="mr-2 size-4 animate-spin" /> Starting terminal
+						<Loader2 className="mr-2 size-4 animate-spin" /> 正在启动终端
 					</div>
 				) : null}
 				{status === "error" && !error ? (
 					<div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-destructive">
-						Terminal failed to start
+						终端启动失败
 					</div>
 				) : null}
 			</div>

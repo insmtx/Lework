@@ -108,6 +108,7 @@ export const radii = {
 
 export const shadows = {
 	sm: "0 1px 2px rgba(30, 41, 59, 0.05)",
+	card: "0 1px 2px rgba(30, 41, 59, 0.04), 0 18px 40px -24px rgba(30, 41, 59, 0.22)",
 	menu: "0 18px 45px rgba(30, 41, 59, 0.16)",
 } as const;
 

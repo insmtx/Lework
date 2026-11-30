@@ -79,7 +79,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 			if (caught instanceof FormValidationError) {
 				setErrors({ [caught.fieldKey]: caught.message });
 			} else {
-				setError(caught instanceof Error ? caught.message : "Unable to submit");
+				setError(caught instanceof Error ? caught.message : "无法提交");
 			}
 		} finally {
 			setBusy(false);
@@ -92,7 +92,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 		try {
 			await onCancel();
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "Unable to skip");
+			setError(caught instanceof Error ? caught.message : "无法跳过");
 		} finally {
 			setBusy(false);
 		}
@@ -139,7 +139,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 					<div className="flex gap-1.5">
 						<Input
 							value={custom[field.key] ?? ""}
-							placeholder={field.placeholder || "Custom answer"}
+							placeholder={field.placeholder || "自定义回答"}
 							disabled={locked}
 							onChange={(event) =>
 								setCustom((previous) => ({ ...previous, [field.key]: event.target.value }))
@@ -154,7 +154,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 								setAnswer(field.key, applyCustom(field, value, custom[field.key] ?? ""))
 							}
 						>
-							Add
+							添加
 						</Button>
 					</div>
 				) : null}
@@ -190,7 +190,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 							<div className="flex gap-1.5">
 								<Input
 									value={custom[field.key] ?? ""}
-									placeholder={field.placeholder || "Custom option"}
+									placeholder={field.placeholder || "自定义选项"}
 									disabled={locked}
 									onChange={(event) =>
 										setCustom((previous) => ({ ...previous, [field.key]: event.target.value }))
@@ -224,7 +224,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 							disabled={locked}
 							onCheckedChange={(checked) => setAnswer(field.key, checked)}
 						/>
-						Yes
+						是
 					</label>
 				) : null}
 
@@ -256,7 +256,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 								rel="noreferrer"
 								className="text-xs font-medium text-primary underline underline-offset-2"
 							>
-								Open link
+								打开链接
 							</a>
 						) : null}
 						<label
@@ -269,7 +269,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 								disabled={locked}
 								onCheckedChange={(checked) => setAnswer(field.key, checked)}
 							/>
-							I opened and confirmed
+							我已打开并确认
 						</label>
 					</div>
 				) : null}
@@ -282,7 +282,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 	return (
 		<div className="space-y-3 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm shadow-sm dark:border-amber-900/60 dark:bg-amber-950/30">
 			<div>
-				<div className="font-medium text-amber-950 dark:text-amber-100">Answer required</div>
+				<div className="font-medium text-amber-950 dark:text-amber-100">需要回答</div>
 				{form.title && form.title !== "Questions" ? (
 					<p className="mt-0.5 text-xs text-amber-900/80 dark:text-amber-200/80">{form.title}</p>
 				) : null}
@@ -295,7 +295,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 			<div className="flex flex-wrap gap-2 pt-1">
 				<Button size="sm" disabled={locked} onClick={() => void submit()}>
 					{busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
-					Submit
+					提交
 				</Button>
 				<Button
 					size="sm"
@@ -304,7 +304,7 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 					disabled={locked}
 					onClick={() => void cancel()}
 				>
-					Skip
+					跳过
 				</Button>
 			</div>
 		</div>

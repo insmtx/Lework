@@ -3,10 +3,11 @@
 import { Button } from "@lework/ui/components/ui/button";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { cn } from "@lework/ui/lib/utils";
-import { ChevronLeft, ChevronRight, FileText, Folder, Loader2, RefreshCw } from "lucide-react";
+import { ChevronRight, FileText, Folder, Loader2, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cleanName, isSafeRelative, joinPath } from "../../components/file-paths";
 import { FilePreview } from "../../components/file-preview";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import type { FileInfo, FileReadResult, NodeView, ProjectSummary } from "../../types";
 import { projectNodeCanonical, resolveProjectNode } from "./project-node";
@@ -273,16 +274,15 @@ export function ProjectFilesView({
 	const showListOnly = isMobile && selected === null && !fileLoading && !fileError;
 
 	return (
-		<div className="flex h-full min-h-0 flex-col bg-[var(--lework-app-bg)]">
-			<header className="flex shrink-0 items-center gap-3 border-b border-[var(--lework-control-border)] bg-white px-4 py-2.5">
-				<Button variant="ghost" size="sm" className="gap-1.5" onClick={onBack}>
-					<ChevronLeft className="size-4" /> 返回工作区
-				</Button>
-				<div className="min-w-0 flex-1">
+		<div className="lework-page">
+			<PageHeader
+				onBack={onBack}
+				backLabel="返回工作区"
+				title={displayName}
+				description={canonical ?? ""}
+				meta={
 					<nav aria-label="面包屑" className="flex min-w-0 items-center gap-1">
-						<span className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
-							{displayName}
-						</span>
+						<span className="truncate text-[var(--lework-text-strong)]">{displayName}</span>
 						{crumbs.map((segment, index) => (
 							<span
 								// 面包屑只是展示路径；同名目录用下标区分。
@@ -298,69 +298,72 @@ export function ProjectFilesView({
 							</span>
 						))}
 					</nav>
-					<code className="block truncate text-[11px] text-[var(--lework-text-muted)]">
-						{canonical}
-					</code>
-				</div>
-				{project && project.nodes.length > 1 ? (
-					<select
-						aria-label="选择节点"
-						className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-						value={selectedNodeID ?? ""}
-						onChange={(event) => setSelectedNodeID(event.target.value)}
-					>
-						{project.nodes.map((node) => (
-							<option key={node.node_id} value={node.node_id} disabled={!node.online}>
-								{nodeName(node.node_id)}
-								{node.online ? "" : "（离线）"}
-							</option>
-						))}
-					</select>
-				) : null}
-				<Button variant="ghost" size="icon-sm" onClick={reload} aria-label="刷新文件">
-					<RefreshCw className="size-3.5" />
-				</Button>
-			</header>
-
-			<div className="flex min-h-0 flex-1">
-				{showPreviewOnly ? null : (
-					<div
-						className={cn(
-							"flex flex-col border-r border-[var(--lework-control-border)]",
-							isMobile ? "min-h-0 flex-1 border-r-0" : "w-72 shrink-0",
-						)}
-					>
-						{dirError ? (
-							<p className="border-b bg-destructive/5 px-3 py-1.5 text-[11px] text-destructive">
-								{dirError}
-							</p>
+				}
+				actions={
+					<>
+						{project && project.nodes.length > 1 ? (
+							<select
+								aria-label="选择节点"
+								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+								value={selectedNodeID ?? ""}
+								onChange={(event) => setSelectedNodeID(event.target.value)}
+							>
+								{project.nodes.map((node) => (
+									<option key={node.node_id} value={node.node_id} disabled={!node.online}>
+										{nodeName(node.node_id)}
+										{node.online ? "" : "（离线）"}
+									</option>
+								))}
+							</select>
 						) : null}
-						<div className="min-h-0 flex-1 overflow-y-auto p-1.5">{renderLevel("", 0)}</div>
-					</div>
-				)}
+						<Button variant="ghost" size="icon-sm" onClick={reload} aria-label="刷新文件">
+							<RefreshCw className="size-3.5" />
+						</Button>
+					</>
+				}
+			/>
 
-				{showListOnly ? null : (
-					<div className="min-w-0 flex-1 overflow-auto">
-						{fileLoading ? (
-							<div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-								<Loader2 className="size-4 animate-spin" /> 正在读取文件…
-							</div>
-						) : fileError ? (
-							<div className="m-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-								{fileError}
-							</div>
-						) : !selected ? (
-							<div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
-								选择一个文件查看内容
-							</div>
-						) : (
-							<FilePreview
-								file={selected}
-								onBack={isMobile ? () => setSelected(null) : undefined}
-							/>
-						)}
-					</div>
-				)}
+			<div className="lework-page-body min-h-0 flex-1">
+				<div className="lework-card flex min-h-0 flex-1 overflow-hidden">
+					{showPreviewOnly ? null : (
+						<div
+							className={cn(
+								"flex flex-col border-r border-[var(--lework-control-border)]",
+								isMobile ? "min-h-0 flex-1 border-r-0" : "w-72 shrink-0",
+							)}
+						>
+							{dirError ? (
+								<p className="border-b bg-destructive/5 px-3 py-1.5 text-[11px] text-destructive">
+									{dirError}
+								</p>
+							) : null}
+							<div className="min-h-0 flex-1 overflow-y-auto p-1.5">{renderLevel("", 0)}</div>
+						</div>
+					)}
+
+					{showListOnly ? null : (
+						<div className="min-w-0 flex-1 overflow-auto">
+							{fileLoading ? (
+								<div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+									<Loader2 className="size-4 animate-spin" /> 正在读取文件…
+								</div>
+							) : fileError ? (
+								<div className="m-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+									{fileError}
+								</div>
+							) : !selected ? (
+								<div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
+									选择一个文件查看内容
+								</div>
+							) : (
+								<FilePreview
+									file={selected}
+									onBack={isMobile ? () => setSelected(null) : undefined}
+								/>
+							)}
+						</div>
+					)}
+				</div>
 			</div>
 		</div>
 	);

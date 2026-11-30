@@ -24,7 +24,7 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 		try {
 			await onResolve(permission, decision);
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "Unable to reply");
+			setError(caught instanceof Error ? caught.message : "无法回复审批");
 		} finally {
 			setBusy(null);
 		}
@@ -36,7 +36,7 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 				<ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
 				<div className="min-w-0 flex-1">
 					<div className="font-medium text-amber-950 dark:text-amber-100">
-						Permission required: <span className="font-mono">{permission.action}</span>
+						需要审批：<span className="font-mono">{permission.action}</span>
 					</div>
 					{permission.message ? (
 						<p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
@@ -62,7 +62,7 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							disabled={disabled || busy !== null}
 						>
 							{busy === "once" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							Allow once
+							允许一次
 						</Button>
 						<Button
 							size="sm"
@@ -71,7 +71,7 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							disabled={disabled || busy !== null}
 						>
 							{busy === "always" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							Always allow
+							总是允许
 						</Button>
 						<Button
 							size="sm"
@@ -80,12 +80,11 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							disabled={disabled || busy !== null}
 						>
 							{busy === "reject" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							Reject
+							拒绝
 						</Button>
 					</div>
 					<p className="mt-2 text-[11px] text-amber-900/70 dark:text-amber-200/70">
-						Always allow saves a project-level rule. Reject also declines other pending requests in
-						this session.
+						「总是允许」会保存为项目级规则；「拒绝」也会拒绝本会话中其他待处理请求。
 					</p>
 					{error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
 				</div>

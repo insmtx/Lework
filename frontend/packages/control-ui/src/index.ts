@@ -13,6 +13,7 @@ export { Conversation } from "./components/conversation";
 export { DiffView } from "./components/diff-view";
 export { FileBrowser } from "./components/file-browser";
 export { FormCard } from "./components/form-card";
+export { PageHeader } from "./components/page-header";
 export { PermissionCard } from "./components/permission-card";
 export { SessionPanel } from "./components/session-panel";
 export { SessionSidebar } from "./components/session-sidebar";

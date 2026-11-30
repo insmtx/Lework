@@ -3,19 +3,12 @@
 import { Button } from "@lework/ui/components/ui/button";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { cn } from "@lework/ui/lib/utils";
-import {
-	ChevronRight,
-	FileCode2,
-	FileText,
-	Folder,
-	Loader2,
-	RefreshCw,
-} from "lucide-react";
+import { ChevronRight, FileCode2, FileText, Folder, Loader2, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useControlApi } from "../context";
 import type { FileInfo, FileReadResult } from "../types";
-import { FilePreview } from "./file-preview";
 import { cleanName, isSafeRelative, joinPath, parentPath } from "./file-paths";
+import { FilePreview } from "./file-preview";
 
 interface FileBrowserProps {
 	nodeID: string;
@@ -45,7 +38,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 				}),
 			);
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "Unable to list files");
+			setError(caught instanceof Error ? caught.message : "无法列出文件");
 		} finally {
 			setLoading(false);
 		}
@@ -64,7 +57,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 			const result = await client.readFile(nodeID, directory, joinPath(path, entryPath));
 			setSelected(result);
 		} catch (caught) {
-			setFileError(caught instanceof Error ? caught.message : "Unable to read file");
+			setFileError(caught instanceof Error ? caught.message : "无法读取文件");
 		} finally {
 			setFileLoading(false);
 		}
@@ -89,7 +82,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 					)}
 				>
 					<div className="flex items-center gap-1 border-b px-2 py-2">
-						<Button variant="ghost" size="icon-xs" onClick={() => setPath("")} title="Session root">
+						<Button variant="ghost" size="icon-xs" onClick={() => setPath("")} title="会话根目录">
 							<Folder className="size-3.5" />
 						</Button>
 						<div className="flex min-w-0 flex-1 items-center overflow-hidden text-[11px] text-muted-foreground">
@@ -98,7 +91,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 								className="shrink-0 hover:text-foreground"
 								onClick={() => setPath("")}
 							>
-								root
+								根目录
 							</button>
 							{crumbs.map((crumb) => (
 								<span key={crumb.path} className="flex min-w-0 items-center">
@@ -118,7 +111,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 							size="icon-xs"
 							onClick={() => void load()}
 							disabled={loading}
-							aria-label="Refresh files"
+							aria-label="刷新文件"
 						>
 							<RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
 						</Button>
@@ -137,10 +130,10 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 							<p className="p-2 text-xs text-destructive">{error}</p>
 						) : loading && entries.length === 0 ? (
 							<div className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
-								<Loader2 className="size-3.5 animate-spin" /> Loading
+								<Loader2 className="size-3.5 animate-spin" /> 正在加载
 							</div>
 						) : entries.length === 0 ? (
-							<p className="p-2 text-xs text-muted-foreground">Empty directory</p>
+							<p className="p-2 text-xs text-muted-foreground">空目录</p>
 						) : (
 							entries.map((entry) => (
 								<button
@@ -176,7 +169,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 				<div className="min-w-0 flex-1 overflow-auto">
 					{fileLoading ? (
 						<div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-							<Loader2 className="size-4 animate-spin" /> Reading file
+							<Loader2 className="size-4 animate-spin" /> 正在读取文件
 						</div>
 					) : fileError ? (
 						<div className="m-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
@@ -185,16 +178,13 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 					) : !selected ? (
 						<div className="m-auto max-w-sm p-6 text-center">
 							<FileCode2 className="mx-auto mb-3 size-8 text-muted-foreground/50" />
-							<h3 className="text-sm font-medium">Browse the session directory</h3>
+							<h3 className="text-sm font-medium">浏览会话目录</h3>
 							<p className="mt-1 text-xs text-muted-foreground">
-								Files are read through the node agent, limited to 512 KiB per request.
+								文件通过节点 agent 读取，单次上限 512 KiB。
 							</p>
 						</div>
 					) : (
-						<FilePreview
-							file={selected}
-							onBack={isMobile ? () => setSelected(null) : undefined}
-						/>
+						<FilePreview file={selected} onBack={isMobile ? () => setSelected(null) : undefined} />
 					)}
 				</div>
 			)}
