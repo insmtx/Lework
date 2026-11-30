@@ -302,7 +302,7 @@ describe("NewTaskView", () => {
 			screen.getAllByLabelText(/归档会话|取消归档/).map((el) => el.getAttribute("aria-label"));
 
 		expect(labels()).toEqual(["归档会话", "归档会话"]);
-		fireEvent.click(screen.getAllByLabelText("归档会话")[0]);
+		fireEvent.click(screen.getAllByLabelText("归档会话")[0]!);
 		await waitFor(() =>
 			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1"),
 		);
