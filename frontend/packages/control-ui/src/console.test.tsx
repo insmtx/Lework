@@ -196,5 +196,7 @@ describe("ControlConsole", () => {
 		fireEvent.click(screen.getByLabelText("Send prompt"));
 		await waitFor(() => expect(mockClient.sendPrompt).toHaveBeenCalled());
 		expect(mockClient.setPreference).not.toHaveBeenCalledWith("session.archived.n1.s1", "");
+		const toggle = await screen.findByLabelText("取消归档");
+		expect(toggle.getAttribute("aria-pressed")).toBe("true");
 	});
 });

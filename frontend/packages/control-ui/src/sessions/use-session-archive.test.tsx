@@ -28,3 +28,21 @@ it("写入失败回滚", async () => {
 	});
 	expect(result.current.isArchived("n1", "s1")).toBe(false);
 });
+
+it("读取偏好失败不抛错且保持未归档", async () => {
+	const api = client({});
+	api.getPreferences = vi.fn().mockRejectedValue(new Error("boom"));
+	const { result } = renderHook(() => useSessionArchive(api as unknown as ApiClient));
+	await waitFor(() => expect(api.getPreferences).toHaveBeenCalled());
+	expect(result.current.isArchived("n1", "s1")).toBe(false);
+});
+
+it("reload 重新读取并拾取新归档键", async () => {
+	const api = client({});
+	const { result } = renderHook(() => useSessionArchive(api as unknown as ApiClient));
+	await waitFor(() => expect(api.getPreferences).toHaveBeenCalled());
+	expect(result.current.isArchived("n1", "s1")).toBe(false);
+	api.getPreferences.mockResolvedValue({ [sessionArchiveKey("n1", "s1")]: "1" });
+	act(() => result.current.reload());
+	await waitFor(() => expect(result.current.isArchived("n1", "s1")).toBe(true));
+});
