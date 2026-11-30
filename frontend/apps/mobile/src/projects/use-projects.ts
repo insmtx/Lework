@@ -111,7 +111,17 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		[projects, dirByNode, onlineNodeIDs],
 	);
 
-	const archived = useMemo(() => archivedSessionKeys(preferences), [preferences]);
+	// 偏好对象每次控制面事件刷新都会换引用；按内容签名重建 Set，内容不变时复用
+	// 同一引用，否则下游依赖 isArchived 的 effect 会跟着每次刷新重跑。
+	const archivedSignature = useMemo(
+		() => [...archivedSessionKeys(preferences)].sort().join("\n"),
+		[preferences],
+	);
+
+	const archived = useMemo(
+		() => new Set(archivedSignature ? archivedSignature.split("\n") : []),
+		[archivedSignature],
+	);
 
 	const isArchived = useCallback(
 		(nodeID: string, sessionID: string) => isSessionArchived(archived, nodeID, sessionID),
