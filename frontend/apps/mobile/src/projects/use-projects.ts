@@ -56,31 +56,38 @@ export function useProjects(settings: Settings | null): ProjectsState {
 	const [error, setError] = useState<string | null>(null);
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-	const refresh = useCallback(() => {
-		if (!settings) return;
-		setLoading(true);
-		setError(null);
-		const client = createClient(settings);
-		void Promise.all([client.listProjects(), client.listNodes(), client.getPreferences()])
-			.then(([nextProjects, nextNodes, nextPreferences]) => {
-				setProjects(nextProjects);
-				setNodes(nextNodes);
-				setPreferences(nextPreferences);
-				setSettled(nextPreferences);
-			})
-			.catch((caught: unknown) => {
-				setError(caught instanceof Error ? caught.message : "failed to load projects");
-			})
-			.finally(() => setLoading(false));
-	}, [settings]);
+	// settle 为 false 时只更新偏好快照（行标记），不改排序用的 settled：
+	// 控制面事件每 300ms 就会触发一次刷新，若在这里 settle，归档行会被立刻挤走。
+	const load = useCallback(
+		(settle: boolean) => {
+			if (!settings) return;
+			setLoading(true);
+			setError(null);
+			const client = createClient(settings);
+			void Promise.all([client.listProjects(), client.listNodes(), client.getPreferences()])
+				.then(([nextProjects, nextNodes, nextPreferences]) => {
+					setProjects(nextProjects);
+					setNodes(nextNodes);
+					setPreferences(nextPreferences);
+					if (settle) setSettled(nextPreferences);
+				})
+				.catch((caught: unknown) => {
+					setError(caught instanceof Error ? caught.message : "failed to load projects");
+				})
+				.finally(() => setLoading(false));
+		},
+		[settings],
+	);
+
+	const refresh = useCallback(() => load(true), [load]);
 
 	const scheduleRefresh = useCallback(() => {
 		if (timerRef.current) clearTimeout(timerRef.current);
 		timerRef.current = setTimeout(() => {
 			timerRef.current = null;
-			refresh();
+			load(false);
 		}, 300);
-	}, [refresh]);
+	}, [load]);
 
 	useEffect(() => {
 		if (settings) refresh();
