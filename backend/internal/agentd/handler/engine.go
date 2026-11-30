@@ -23,6 +23,11 @@ const maxOwnerEntries = 4096
 // It is a sentinel so the control plane can hide engine-specific UI.
 var ErrEngineUnsupported = errors.New("agentd: method not supported for this engine")
 
+// ErrEngineNotRunning reports a create against an engine that is stopped. It
+// is a sentinel so the control plane can tell "start the engine" apart from
+// other create failures.
+var ErrEngineNotRunning = errors.New("agentd: engine not running")
+
 // EngineStatus is the JSON-tagged wire projection of supervisor.Status.
 type EngineStatus struct {
 	Running bool   `json:"running"`
@@ -188,6 +193,14 @@ func (h *Handler) resolveSupervisor(name string) (SupervisorAPI, error) {
 		return nil, fmt.Errorf("engine: no supervisor for %q", name)
 	}
 	return sup, nil
+}
+
+// engineRunning reports whether a registered supervisor has a running engine.
+// A missing supervisor means unknown state, treated as running so legacy
+// registrations keep their behavior.
+func (h *Handler) engineRunning(name string) bool {
+	sup := h.engineSupers[name]
+	return sup == nil || sup.Status().Running
 }
 
 // listEngineStatuses covers every configured engine, including stopped ones.

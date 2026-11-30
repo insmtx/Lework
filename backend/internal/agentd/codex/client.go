@@ -32,6 +32,11 @@ var (
 	errNotConnected = errors.New("codex: not connected")
 )
 
+// readinessTimeout bounds the pre-handshake/pre-reconnect wait so a stopped
+// engine fails fast instead of wedging the agent's serial request handler. It
+// is a var so tests can shrink it.
+var readinessTimeout = 2 * time.Second
+
 // ServerRequest is a request initiated by app-server, typically an approval.
 // ID is the normalized form of the wire id (numeric ids keep their digits);
 // Reply echoes the original raw id, so a numeric id stays numeric on the wire.
@@ -248,18 +253,26 @@ func (c *Client) OnReconnect(callback func()) {
 }
 
 // Reply answers a server request by its normalized id. The original raw id is
-// reused so numbers are not coerced to strings.
+// reused so numbers are not coerced to strings. The id is forgotten only after
+// a successful write, so a failed reply can be retried.
 func (c *Client) Reply(id string, result any) error {
 	c.mu.Lock()
 	raw, ok := c.serverIDs[id]
-	if ok {
-		delete(c.serverIDs, id)
-	}
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("codex: reply to unknown server request %q", id)
 	}
-	return c.writeJSON(context.Background(), rpcServerResponse{ID: raw, Result: result})
+
+	ctx, cancel := context.WithTimeout(context.Background(), readinessTimeout)
+	defer cancel()
+	if err := c.writeJSON(ctx, rpcServerResponse{ID: raw, Result: result}); err != nil {
+		return err
+	}
+
+	c.mu.Lock()
+	delete(c.serverIDs, id)
+	c.mu.Unlock()
+	return nil
 }
 
 // Close shuts the client down and closes subscriber channels. It is safe to
@@ -619,7 +632,10 @@ func (c *Client) writeJSON(ctx context.Context, v any) error {
 	if err != nil {
 		return fmt.Errorf("codex: marshal frame: %w", err)
 	}
-	conn, err := c.waitReady(ctx)
+	// Only the readiness gate is bounded; the write itself keeps writeTimeout.
+	readyCtx, cancel := context.WithTimeout(ctx, readinessTimeout)
+	conn, err := c.waitReady(readyCtx)
+	cancel()
 	if err != nil {
 		return err
 	}

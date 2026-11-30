@@ -460,6 +460,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if !ok {
 			return nil, fmt.Errorf("session.create: engine %q is not available", name)
 		}
+		if name != engine.OpenCode && !h.engineRunning(name) {
+			return nil, fmt.Errorf("session.create: engine %q is not running: %w", name, ErrEngineNotRunning)
+		}
 		if err := h.confineDirectory(ctx, p.Directory); err != nil {
 			return nil, err
 		}

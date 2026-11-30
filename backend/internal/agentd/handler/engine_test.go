@@ -170,7 +170,7 @@ func TestEngineSessionCreateRoutesEngine(t *testing.T) {
 	oc := &fakeOpenCode{createSession: opencode.Session{ID: "ses_new"}}
 	cx := &fakeOpenCode{createSession: opencode.Session{ID: "thread-new"}}
 	h := New(oc, fakeSupervisor{})
-	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{status: supervisor.Status{Running: true}})
 
 	if _, err := h.Handle(ctx, "session.create", rawJSON(`{"directory":"/work"}`)); err != nil {
 		t.Fatal(err)
@@ -226,6 +226,32 @@ func TestEngineSessionCreateRoutesEngine(t *testing.T) {
 	if _, err := noCodex.Handle(ctx, "session.create",
 		rawJSON(`{"directory":"/work","engine":"codex"}`)); err == nil {
 		t.Fatal("codex create was accepted without a codex backend")
+	}
+}
+
+func TestEngineSessionCreateRejectsStoppedEngine(t *testing.T) {
+	ctx := context.Background()
+	oc := &fakeOpenCode{createSession: opencode.Session{ID: "ses_new"}}
+	cx := &fakeOpenCode{createSession: opencode.Session{ID: "thread-new"}}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.Codex, cx, fakeSupervisor{})
+
+	_, err := h.Handle(ctx, "session.create", rawJSON(`{"directory":"/work","engine":"codex"}`))
+	if !errors.Is(err, ErrEngineNotRunning) {
+		t.Fatalf("err = %v, want ErrEngineNotRunning", err)
+	}
+	if cx.createCalls != 0 {
+		t.Fatalf("codex create calls = %d, want 0", cx.createCalls)
+	}
+
+	// OpenCode keeps the legacy behavior: create is attempted even when its
+	// supervisor is not running.
+	if _, err := h.Handle(ctx, "session.create",
+		rawJSON(`{"directory":"/work","engine":"opencode"}`)); err != nil {
+		t.Fatalf("opencode create with stopped supervisor: %v", err)
+	}
+	if oc.createCalls != 1 {
+		t.Fatalf("opencode create calls = %d, want 1", oc.createCalls)
 	}
 }
 

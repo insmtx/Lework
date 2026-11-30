@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -489,5 +490,61 @@ func TestClientSubscribeKeepsNewerSubscriber(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("newer subscriber was removed when the older one was canceled")
+	}
+}
+
+// TestCallNotReadyFailsFast proves a request made before the handshake finishes
+// gives up after readinessTimeout instead of blocking the serial handler.
+func TestCallNotReadyFailsFast(t *testing.T) {
+	old := readinessTimeout
+	readinessTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { readinessTimeout = old })
+
+	fs := newFakeCodexServer(t, "")
+	fs.setInitDelay(5 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	c, err := Dial(ctx, fs.URL(), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+
+	start := time.Now()
+	err = c.Call(ctx, "echo", struct {
+		Value string `json:"value"`
+	}{Value: "x"}, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("call err = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("call took %v, want fast failure", elapsed)
+	}
+}
+
+// TestReplyNotReadyFailsFastKeepsID proves a reply that cannot be written keeps
+// its server id, so it can be retried once the engine is back.
+func TestReplyNotReadyFailsFastKeepsID(t *testing.T) {
+	old := readinessTimeout
+	readinessTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { readinessTimeout = old })
+
+	fs := newFakeCodexServer(t, "")
+	fs.setInitDelay(5 * time.Second)
+
+	c, err := Dial(context.Background(), fs.URL(), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer c.Close()
+
+	c.serverIDs["1"] = json.RawMessage("1")
+	err = c.Reply("1", map[string]string{"decision": "accept"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reply err = %v, want deadline exceeded", err)
+	}
+	if _, ok := c.serverIDs["1"]; !ok {
+		t.Fatal("server id was deleted after a failed write")
 	}
 }
