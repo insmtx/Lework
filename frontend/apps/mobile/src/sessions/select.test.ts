@@ -105,6 +105,22 @@ describe("sortSessionsByActivity", () => {
 		const sorted = sortSessionsByActivity(refs, (ref) => ref.session.id === "done");
 		expect(sorted.map((ref) => ref.session.id)).toEqual(["active", "done"]);
 	});
+
+	it("两个分区内部仍按活动时间倒序", () => {
+		const refs = [
+			{ nodeID: "n1", session: session({ id: "old-archived", updatedAt: "2026-11-01T00:00:00Z" }) },
+			{ nodeID: "n1", session: session({ id: "old-active", updatedAt: "2026-11-02T00:00:00Z" }) },
+			{ nodeID: "n1", session: session({ id: "new-archived", updatedAt: "2026-11-03T00:00:00Z" }) },
+			{ nodeID: "n1", session: session({ id: "new-active", updatedAt: "2026-11-04T00:00:00Z" }) },
+		];
+		const sorted = sortSessionsByActivity(refs, (ref) => ref.session.id.endsWith("archived"));
+		expect(sorted.map((ref) => ref.session.id)).toEqual([
+			"new-active",
+			"old-active",
+			"new-archived",
+			"old-archived",
+		]);
+	});
 });
 
 describe("recentProjectOptions", () => {

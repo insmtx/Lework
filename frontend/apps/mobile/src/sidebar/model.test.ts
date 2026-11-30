@@ -273,6 +273,27 @@ describe("buildSidebarGroups", () => {
 		expect(group.total).toBe(2);
 	});
 
+	it("名额已满时归档的等待审批会话也不进 recent", () => {
+		const sessions = [
+			{ nodeID: "node-1", session: session("s1", "2026-11-14T10:00:00Z") },
+			{ nodeID: "node-1", session: session("s2", "2026-11-14T11:00:00Z") },
+			{ nodeID: "node-1", session: session("s3", "2026-11-14T12:00:00Z") },
+			{ nodeID: "node-1", session: session("done", "2026-11-14T13:00:00Z") },
+		];
+		const [group] = buildSidebarGroups(
+			[project()],
+			sessions,
+			["node-1"],
+			undefined,
+			(_node, id) => (id === "done" ? "waiting_permission" : "idle"),
+			(_node, id) => id === "done",
+		);
+
+		expect(group.recent.map((row) => row.session.id)).toEqual(["s3", "s2", "s1"]);
+		expect(group.recent.map((row) => row.session.id)).not.toContain("done");
+		expect(group.total).toBe(4);
+	});
+
 	it("全组归档时 lastActivityAt 退回归档会话时间", () => {
 		const archivedProject = project({
 			key: "archived",

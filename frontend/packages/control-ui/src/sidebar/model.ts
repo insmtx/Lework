@@ -99,8 +99,8 @@ export function buildSidebarGroups(
 // latestActivity 取一组会话里最新的 updatedAt。
 //
 // 用全组而不是 recent[0]：recent 会被「等待审批优先」重排，头部未必是最新的。
-// 优先用未归档会话的时间，全组都归档时才退回归档时间，避免已归档的旧项目
-// 靠一条还没归档的会话排到前面。
+// 优先取最新的未归档活动；只有全组都已归档时才退回归档活动，让该组仍有一个
+// 可用的排序键。
 function latestActivity(
 	sorted: SessionRef[],
 	isArchived?: (nodeID: string, sessionID: string) => boolean,
