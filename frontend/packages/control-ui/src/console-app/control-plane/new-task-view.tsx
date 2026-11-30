@@ -403,21 +403,6 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 									)}
 								>
-									<Button
-										size="icon-xs"
-										variant="ghost"
-										aria-label={archived ? "取消归档" : "归档会话"}
-										aria-pressed={archived}
-										onClick={() => {
-											void setArchived(ref.nodeID, ref.session.id, !archived);
-										}}
-									>
-										{archived ? (
-											<ArchiveRestore className="size-3.5" />
-										) : (
-											<Archive className="size-3.5" />
-										)}
-									</Button>
 									<button
 										type="button"
 										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
@@ -445,6 +430,22 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 											</span>
 										) : null}
 									</button>
+									<Button
+										size="icon-xs"
+										variant="ghost"
+										className="shrink-0"
+										aria-label={archived ? "取消归档" : "归档会话"}
+										aria-pressed={archived}
+										onClick={() => {
+											void setArchived(ref.nodeID, ref.session.id, !archived);
+										}}
+									>
+										{archived ? (
+											<ArchiveRestore className="size-3.5" />
+										) : (
+											<Archive className="size-3.5" />
+										)}
+									</Button>
 								</div>
 							);
 						})}

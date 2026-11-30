@@ -203,6 +203,28 @@ describe("NewTaskView", () => {
 		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "");
 	});
 
+	it("最近任务的归档按钮不打开会话", async () => {
+		const onOpenSession = vi.fn();
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+		]);
+		render(<NewTaskView onOpenSession={onOpenSession} />);
+		const title = await screen.findByText("修复登录");
+		const archive = screen.getByLabelText("归档会话");
+		expect(
+			title.closest("button")?.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		fireEvent.click(archive);
+		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1");
+		expect(onOpenSession).not.toHaveBeenCalled();
+	});
+
 	it("最近任务未归档在前，归档行仍可打开", async () => {
 		const onOpenSession = vi.fn();
 		mockClient.listSessions.mockResolvedValue([
