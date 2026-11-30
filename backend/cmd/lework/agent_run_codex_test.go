@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,21 +116,38 @@ func TestBuildCodexRuntime(t *testing.T) {
 		}
 	})
 
-	t.Run("nil enabled defers to path", func(t *testing.T) {
+	t.Run("nil enabled auto-detects via lookpath", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
-		cfg := &agentdconfig.Config{Codex: agentdconfig.CodexConfig{
-			Binary: filepath.Join(t.TempDir(), "absent-codex"),
-		}}
+		cfg := &agentdconfig.Config{Codex: agentdconfig.CodexConfig{}}
+		var looked string
 
-		got, err := buildCodexRuntime(ctx, cfg, func(string) (string, error) {
-			t.Fatal("lookPath must not be called when codex is absent from PATH")
-			return "", nil
+		got, err := buildCodexRuntime(ctx, cfg, func(name string) (string, error) {
+			looked = name
+			return "/usr/bin/codex", nil
 		})
 		if err != nil {
 			t.Fatalf("buildCodexRuntime() error = %v, want nil", err)
 		}
+		if looked != "codex" {
+			t.Fatalf("lookPath called with %q, want codex", looked)
+		}
+		if got == nil || got.supervisor == nil {
+			t.Fatalf("buildCodexRuntime() = %#v, want a supervisor", got)
+		}
+	})
+
+	t.Run("nil enabled absent binary returns nil", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		cfg := &agentdconfig.Config{Codex: agentdconfig.CodexConfig{}}
+
+		got, err := buildCodexRuntime(ctx, cfg, func(string) (string, error) {
+			return "", errors.New("not found")
+		})
+		if err != nil {
+			t.Fatalf("buildCodexRuntime() error = %v, want nil for auto-detection", err)
+		}
 		if got != nil {
-			t.Fatalf("buildCodexRuntime() = %#v, want nil when codex is absent from PATH", got)
+			t.Fatalf("buildCodexRuntime() = %#v, want nil when codex is absent", got)
 		}
 	})
 }

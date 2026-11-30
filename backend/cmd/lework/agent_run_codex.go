@@ -23,17 +23,26 @@ type codexRuntime struct {
 
 // buildCodexRuntime 装配一个可选的 Codex app-server。禁用或二进制缺失时返回
 // nil,nil：Codex 是增强项，不能阻塞 OpenCode 主路径。
-func buildCodexRuntime(ctx context.Context, cfg *agentdconfig.Config, lookPath func(string) (string, error)) (*codexRuntime, error) {
-	if !cfg.CodexEnabled() {
-		return nil, nil
-	}
-
+func buildCodexRuntime(
+	ctx context.Context,
+	cfg *agentdconfig.Config,
+	lookPath func(string) (string, error),
+) (*codexRuntime, error) {
 	binary := cfg.Codex.Binary
 	if binary == "" {
 		binary = "codex"
 	}
-	// 提前检查一次，让配置错误在 buildAgent 阶段暴露，而不是等到 Run 深处。
+	// 启用判定也走注入的 lookPath：Enabled=nil 时按二进制是否可发现，
+	// 保证测试不依赖开发机 PATH。显式 false 不触发任何查找。
+	if cfg.Codex.Enabled != nil && !*cfg.Codex.Enabled {
+		return nil, nil
+	}
+	// 提前检查一次，让显式启用的配置错误在 buildAgent 阶段暴露，而不是等到
+	// Run 深处；自动探测失败则直接视为未启用。
 	if _, err := lookPath(binary); err != nil {
+		if cfg.Codex.Enabled == nil {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("lework-agent: find codex binary %q: %w", binary, err)
 	}
 

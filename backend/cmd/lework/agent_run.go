@@ -300,6 +300,14 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 		if client != nil {
 			_ = client.Close()
 		}
+		// Ensure 可能刚拉起受管子进程：握手失败后必须停掉，否则会一直留到
+		// Close。附着的外部服务由 supervisor 按契约保持不动。
+		if a.codexService != nil {
+			if stopErr := a.codexService.Stop(ctx); stopErr != nil {
+				logs.Warnf("lework-agent: stop failed codex app-server: %s",
+					redact(stopErr, a.cfg.EnrollmentToken, a.codexToken))
+			}
+		}
 		if ctx.Err() == nil {
 			logs.Warnf("lework-agent: connect codex app-server: %s", redact(err, a.cfg.EnrollmentToken, a.codexToken))
 		}
