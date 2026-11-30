@@ -14,6 +14,7 @@ import type {
 	InterruptResult,
 	Message,
 	MessagePage,
+	NodeEngineStatus,
 	NodeHealth,
 	NodeProject,
 	NodeView,
@@ -74,12 +75,16 @@ export interface ApiClient {
 	getNode(node: string): Promise<NodeView>;
 	getNodeProjects(node: string): Promise<NodeProject[]>;
 	getNodeHealth(node: string): Promise<NodeHealth>;
+	getNodeEngines(node: string): Promise<Record<string, NodeEngineStatus>>;
+	startEngine(node: string, engine: string): Promise<NodeEngineStatus>;
+	restartEngine(node: string, engine: string): Promise<unknown>;
+	stopEngine(node: string, engine: string): Promise<unknown>;
 	startOpenCode(node: string): Promise<unknown>;
 	restartOpenCode(node: string): Promise<unknown>;
 	stopOpenCode(node: string): Promise<unknown>;
 	listSessions(node: string, directory?: string): Promise<Session[]>;
 	listChildSessions(node: string, session: string, directory?: string): Promise<Session[]>;
-	createSession(node: string, directory: string): Promise<Session>;
+	createSession(node: string, directory: string, engine?: "opencode" | "codex"): Promise<Session>;
 	renameSession(node: string, session: string, title: string): Promise<unknown>;
 	deleteSession(node: string, session: string): Promise<unknown>;
 	listMessages(
@@ -252,6 +257,27 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			return { running: raw.Running, mode: raw.Mode, base_url: raw.BaseURL ?? "" };
 		},
 
+		getNodeEngines: (node) =>
+			request<Record<string, NodeEngineStatus>>(`/api/nodes/${encodeURIComponent(node)}/engines`),
+
+		startEngine: (node, engine) =>
+			request<NodeEngineStatus>(
+				`/api/nodes/${encodeURIComponent(node)}/engines/${encodeURIComponent(engine)}/start`,
+				{ method: "POST" },
+			),
+
+		restartEngine: (node, engine) =>
+			request<unknown>(
+				`/api/nodes/${encodeURIComponent(node)}/engines/${encodeURIComponent(engine)}/restart`,
+				{ method: "POST" },
+			),
+
+		stopEngine: (node, engine) =>
+			request<unknown>(
+				`/api/nodes/${encodeURIComponent(node)}/engines/${encodeURIComponent(engine)}/stop`,
+				{ method: "POST" },
+			),
+
 		startOpenCode: (node) =>
 			request<unknown>(`/api/nodes/${encodeURIComponent(node)}/opencode/start`, {
 				method: "POST",
@@ -276,10 +302,10 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 					query({ directory }),
 			),
 
-		createSession: (node, directory) =>
+		createSession: (node, directory, engine) =>
 			request<Session>("/api/sessions", {
 				method: "POST",
-				body: JSON.stringify({ node_id: node, directory }),
+				body: JSON.stringify({ node_id: node, directory, engine }),
 			}),
 
 		renameSession: (node, session, title) =>

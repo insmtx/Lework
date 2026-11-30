@@ -32,6 +32,16 @@ export interface Session {
 	subpath?: string;
 	/** 节点当前是否仍有未结束的执行（OpenCode time.busy > time.idle）。 */
 	running?: boolean;
+	/** 会话使用的引擎；缺省视为 opencode，兼容老控制面。 */
+	engine?: "opencode" | "codex";
+}
+
+/** NodeEngineStatus 是节点上单个引擎的运行状态（agent 已是 snake_case）。 */
+export interface NodeEngineStatus {
+	running: boolean;
+	mode: string;
+	base_url?: string;
+	error?: string;
 }
 
 /** ProjectNode 描述项目在某个节点上的出现情况。 */

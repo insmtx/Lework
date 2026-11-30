@@ -470,6 +470,67 @@ describe("表单客户端", () => {
 	});
 });
 
+describe("引擎", () => {
+	it("createSession 带 engine 时提交，省略时不带该键", async () => {
+		stubFetch(() => new Response(JSON.stringify({ id: "ses_1" }), { status: 200 }));
+		const api = createApiClient();
+		await api.createSession("n1", "/w/repo", "codex");
+		const withEngine = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/sessions");
+		expect(JSON.parse(String(withEngine.body))).toEqual({
+			node_id: "n1",
+			directory: "/w/repo",
+			engine: "codex",
+		});
+
+		await api.createSession("n1", "/w/repo");
+		const withoutEngine = fetchMock.mock.calls[1]?.[1] as RequestInit;
+		expect(JSON.parse(String(withoutEngine.body))).not.toHaveProperty("engine");
+	});
+
+	it("getNodeEngines 请求 /engines 并原样返回 lowercase 映射", async () => {
+		stubFetch(
+			new Response(
+				JSON.stringify({
+					codex: { running: true, mode: "managed", base_url: "http://127.0.0.1:4097" },
+					opencode: { running: false, mode: "managed", error: "not started" },
+				}),
+				{ status: 200 },
+			),
+		);
+		const api = createApiClient();
+		const engines = await api.getNodeEngines("n1");
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/nodes/n1/engines");
+		expect(engines).toEqual({
+			codex: { running: true, mode: "managed", base_url: "http://127.0.0.1:4097" },
+			opencode: { running: false, mode: "managed", error: "not started" },
+		});
+	});
+
+	it("start/restart/stopEngine 请求对应的动作路径", async () => {
+		stubFetch(
+			() => new Response(JSON.stringify({ running: true, mode: "managed" }), { status: 200 }),
+		);
+		const api = createApiClient();
+		await api.startEngine("n1", "codex");
+		await api.restartEngine("n1", "codex");
+		await api.stopEngine("n1", "codex");
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/nodes/n1/engines/codex/start");
+		expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/nodes/n1/engines/codex/restart");
+		expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/nodes/n1/engines/codex/stop");
+		for (const call of fetchMock.mock.calls) {
+			expect((call[1] as RequestInit).method).toBe("POST");
+		}
+	});
+
+	it("引擎名会 URL 编码", async () => {
+		stubFetch(() => new Response("null", { status: 200 }));
+		const api = createApiClient();
+		await api.startEngine("n1", "codex/legacy v2");
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/nodes/n1/engines/codex%2Flegacy%20v2/start");
+	});
+});
+
 describe("uploadFile", () => {
 	it("用 multipart 且不设置 JSON Content-Type", async () => {
 		stubFetch(new Response(JSON.stringify({ path: "a.txt", size: 3 }), { status: 200 }));
