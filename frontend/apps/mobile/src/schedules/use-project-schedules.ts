@@ -17,13 +17,14 @@ export interface ProjectSchedulesState {
 }
 
 /**
- * useProjectSchedules 拉取当前项目的定时计划并提供增删改与立即运行。
+ * useProjectSchedules 拉取定时计划并提供增删改与立即运行。
  *
- * 控制面接口按用户返回全部计划，这里只保留本项目的，避免项目页出现别的项目入口。
+ * 控制面接口按用户返回全部计划：传项目键只保留本项目的，传 null 表示要全部
+ * （「计划任务」页），传 undefined 表示还没确定项目、先不拉。
  */
 export function useProjectSchedules(
 	settings: Settings | null,
-	projectKey: string,
+	projectKey: string | null | undefined,
 ): ProjectSchedulesState {
 	const [fetched, setFetched] = useState<Schedule[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -31,7 +32,7 @@ export function useProjectSchedules(
 	const client = useMemo(() => (settings ? createClient(settings) : null), [settings]);
 
 	const refresh = useCallback(() => {
-		if (!client || !projectKey) {
+		if (!client || projectKey === undefined) {
 			setFetched([]);
 			return;
 		}
@@ -39,7 +40,7 @@ export function useProjectSchedules(
 		setError(null);
 		client
 			.listSchedules()
-			.then((all) => setFetched(projectSchedules(all, projectKey)))
+			.then((all) => setFetched(projectKey ? projectSchedules(all, projectKey) : all))
 			.catch((caught: unknown) => {
 				setError(caught instanceof Error ? caught.message : "无法加载计划");
 			})

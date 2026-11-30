@@ -75,13 +75,14 @@ export default function ProjectScreen() {
 		[project],
 	);
 	const sessions = useProjectSessions(settings, project, onlineProjectNodes, isArchived);
-	const schedules = useProjectSchedules(settings, project?.key ?? "");
+	const schedules = useProjectSchedules(settings, project?.key ?? undefined);
 	const openScheduleSession = useCallback((scheduleNodeID: string, sessionID: string) => {
 		router.push(sessionRoute(scheduleNodeID, sessionID));
 	}, []);
 
 	const target = project ? resolveTarget(project, onlineNodeIDs) : null;
 	const nodeID = target?.nodeID ?? null;
+	const scheduleOnline = useCallback(() => nodeID !== null, [nodeID]);
 
 	const scopeProjectKey = project?.key ?? "";
 	const scopeNodeID = nodeID ?? "";
@@ -253,7 +254,7 @@ export default function ProjectScreen() {
 						<SchedulePanel
 							projectKey={project.key}
 							schedules={schedules}
-							online={nodeID !== null}
+							onlineOf={scheduleOnline}
 							onOpenSession={openScheduleSession}
 						/>
 						{onlineProjectNodes.length === 0 ? (
