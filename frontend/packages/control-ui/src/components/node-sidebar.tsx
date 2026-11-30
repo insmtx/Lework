@@ -754,7 +754,8 @@ export function NodeSidebar({
 						</div>
 					) : null}
 					{engines.length > 1 ? (
-						<div className="mb-2 flex gap-1.5">
+						// biome-ignore lint/a11y/useSemanticElements: 引擎芯片是按钮组，不是表单字段集
+						<div className="mb-2 flex gap-1.5" role="group" aria-label="Session engine">
 							{engines.map((option) => (
 								<button
 									type="button"
