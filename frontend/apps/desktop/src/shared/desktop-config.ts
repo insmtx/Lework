@@ -11,11 +11,13 @@ export interface DesktopConfig {
 	migratedFromFileOrigin?: boolean;
 }
 
+export const desktopGetServerAddressChannel = "lework-desktop:get-server-address";
 export const desktopSetApiBaseURLChannel = "lework-desktop:set-api-base-url";
 export const desktopTestServerConnectionChannel = "lework-desktop:test-server-connection";
 
 /** DesktopConfigApi 是渲染层可用的本地源配置能力。 */
 export interface DesktopConfigApi {
+	getServerAddress(): Promise<string>;
 	setApiBaseURL(url: string): Promise<void>;
 	testServerConnection(url: string): Promise<string>;
 }

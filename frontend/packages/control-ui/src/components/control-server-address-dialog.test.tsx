@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const storeMocks = vi.hoisted(() => ({
+	readServerAddress: vi.fn(),
 	testServerConnection: vi.fn(),
 	saveServerBaseURL: vi.fn(),
 }));
@@ -22,6 +23,8 @@ describe("ControlServerAddressDialog", () => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.stubGlobal("location", { reload });
 		reload.mockClear();
+		storeMocks.readServerAddress.mockReset();
+		storeMocks.readServerAddress.mockResolvedValue(null);
 		storeMocks.testServerConnection.mockReset();
 		storeMocks.saveServerBaseURL.mockReset();
 		container = document.createElement("div");
@@ -96,6 +99,35 @@ describe("ControlServerAddressDialog", () => {
 		expect(onOpenChange).not.toHaveBeenCalled();
 		expect(onSaved).not.toHaveBeenCalled();
 		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it("展示当前实际生效的服务地址", async () => {
+		storeMocks.readServerAddress.mockResolvedValue("http://127.0.0.1:8787");
+		await openDialog(vi.fn());
+
+		expect(document.body.textContent).toContain("当前地址：http://127.0.0.1:8787");
+	});
+
+	it("测试失败后允许仍然保存，避免改不了地址", async () => {
+		storeMocks.testServerConnection.mockRejectedValue(new Error("连接超时，请检查服务地址和网络"));
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		await submit("http://le.ckeyer.com");
+		expect(storeMocks.saveServerBaseURL).not.toHaveBeenCalled();
+
+		const button = [...document.querySelectorAll("button")].find((item) =>
+			item.textContent?.includes("仍然保存"),
+		);
+		expect(button).toBeTruthy();
+		await act(async () => {
+			button?.click();
+		});
+
+		expect(storeMocks.saveServerBaseURL).toHaveBeenCalledWith("http://le.ckeyer.com");
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(onSaved).toHaveBeenCalledTimes(1);
 	});
 
 	it("重新打开时清空上次的地址与错误", async () => {

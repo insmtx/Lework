@@ -7,6 +7,7 @@ import {
 	desktopOpenPolicyPdfChannel,
 } from "../shared/auto-update";
 import {
+	desktopGetServerAddressChannel,
 	desktopSetApiBaseURLChannel,
 	desktopTestServerConnectionChannel,
 } from "../shared/desktop-config";
@@ -27,7 +28,7 @@ import {
 } from "./desktop-config";
 import { isProductionDevToolsShortcut } from "./devtools-shortcut";
 import { shouldOpenExternalUrl } from "./external-navigation";
-import { LOCAL_ORIGIN_PORT, startLocalOrigin, type LocalOrigin } from "./local-origin";
+import { LOCAL_ORIGIN_PORT, type LocalOrigin, startLocalOrigin } from "./local-origin";
 import {
 	buildRestoreScript,
 	parseLocalStorageSnapshot,
@@ -346,6 +347,11 @@ ipcMain.handle(desktopOpenExternalChannel, async (_event, url: unknown) => {
 	await shell.openExternal(url);
 	return true;
 });
+
+ipcMain.handle(
+	desktopGetServerAddressChannel,
+	() => resolveUpstreams(readDesktopConfig(configDir)).controlPlaneBaseURL,
+);
 
 ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 	if (typeof raw !== "string") return;

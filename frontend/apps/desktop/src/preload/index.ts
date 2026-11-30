@@ -14,6 +14,7 @@ import {
 } from "../shared/auto-update";
 import {
 	type DesktopConfigApi,
+	desktopGetServerAddressChannel,
 	desktopSetApiBaseURLChannel,
 	desktopTestServerConnectionChannel,
 } from "../shared/desktop-config";
@@ -25,6 +26,7 @@ const desktopApi: DesktopUpdateApi & DesktopConfigApi = {
 	openPolicyPdf: (document: DesktopPolicyDocument) =>
 		ipcRenderer.invoke(desktopOpenPolicyPdfChannel, document),
 	openExternal: (url: string) => ipcRenderer.invoke(desktopOpenExternalChannel, url),
+	getServerAddress: () => ipcRenderer.invoke(desktopGetServerAddressChannel),
 	setApiBaseURL: (url: string) => ipcRenderer.invoke(desktopSetApiBaseURLChannel, url),
 	testServerConnection: (url: string) =>
 		ipcRenderer.invoke(desktopTestServerConnectionChannel, url),

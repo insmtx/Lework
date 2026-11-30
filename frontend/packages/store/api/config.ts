@@ -34,10 +34,12 @@ function getServerRuntimeAPIBaseURL(): string | undefined {
 }
 
 function getViteDeploymentMode(): string | undefined {
-	return (import.meta as ImportMeta & { readonly env?: PublicEnv }).env?.VITE_LEWORK_DEPLOYMENT_MODE;
+	return (import.meta as ImportMeta & { readonly env?: PublicEnv }).env
+		?.VITE_LEWORK_DEPLOYMENT_MODE;
 }
 
 type DesktopBridge = {
+	getServerAddress?: () => Promise<string>;
 	setApiBaseURL?: (url: string) => Promise<void>;
 	testServerConnection?: (url: string) => Promise<string>;
 };
@@ -136,12 +138,33 @@ export function saveServerBaseURL(value: string): string {
 	window.localStorage.setItem(SERVER_CONFIG_STORAGE_KEY, normalized);
 	window.localStorage.removeItem(LEGACY_PRIVATE_SERVER_CONFIG_STORAGE_KEY);
 	// 桌面端由主进程负责把 /v1 反代到真实后端，渲染层只通知新地址。
-	void getDesktopBridge()?.setApiBaseURL?.(normalized)?.catch(() => undefined);
+	void getDesktopBridge()
+		?.setApiBaseURL?.(normalized)
+		?.catch(() => undefined);
 	return normalized;
 }
 
 export function hasPrivateServerConfiguration(): boolean {
 	return readServerBaseURL() !== null;
+}
+
+/**
+ * readServerAddress 返回当前实际生效的控制面地址。
+ *
+ * 桌面端的地址存在主进程配置里，渲染层 localStorage 可能根本没有值；只读
+ * localStorage 会把「默认 127.0.0.1:8787」误报成未设置，连不通时用户就无从
+ * 判断自己连的是哪。浏览器端仍然只有 localStorage 这一个来源。
+ */
+export async function readServerAddress(): Promise<string | null> {
+	const bridge = getDesktopBridge()?.getServerAddress;
+	if (bridge) {
+		try {
+			return await bridge();
+		} catch {
+			return null;
+		}
+	}
+	return readServerBaseURL();
 }
 
 export async function testServerConnection(value: string): Promise<string> {

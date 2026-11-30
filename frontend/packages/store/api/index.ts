@@ -22,6 +22,7 @@ export {
 	isPrivateDeployment,
 	normalizeAPIBaseURL,
 	PRIVATE_DEPLOYMENT_MODE_STORAGE_KEY,
+	readServerAddress,
 	readServerBaseURL,
 	resolveIsPrivateDeployment,
 	SERVER_CONFIG_STORAGE_KEY,
