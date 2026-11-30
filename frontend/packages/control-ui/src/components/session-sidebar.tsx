@@ -87,21 +87,6 @@ export function SessionSidebar({
 					)}
 				>
 					<div className="flex w-full min-w-0 items-start gap-1 px-2">
-						{onToggleArchived ? (
-							<button
-								type="button"
-								onClick={() => onToggleArchived(ref.nodeID, ref.session.id)}
-								aria-label={archived ? "取消归档" : "归档会话"}
-								aria-pressed={archived}
-								className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-							>
-								{archived ? (
-									<ArchiveRestore className="size-3.5" />
-								) : (
-									<Archive className="size-3.5" />
-								)}
-							</button>
-						) : null}
 						<button
 							type="button"
 							onClick={() => onSelectSession(ref.nodeID, ref.session.id)}
@@ -137,6 +122,22 @@ export function SessionSidebar({
 								</span>
 							) : null}
 						</button>
+						{onToggleArchived ? (
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								className="shrink-0"
+								aria-label={archived ? "取消归档" : "归档会话"}
+								aria-pressed={archived}
+								onClick={() => onToggleArchived(ref.nodeID, ref.session.id)}
+							>
+								{archived ? (
+									<ArchiveRestore className="size-3.5" />
+								) : (
+									<Archive className="size-3.5" />
+								)}
+							</Button>
+						) : null}
 					</div>
 				</div>
 			);

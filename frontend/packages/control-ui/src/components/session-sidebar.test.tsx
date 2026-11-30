@@ -117,17 +117,29 @@ describe("SessionSidebar", () => {
 		expect(onOpenProject).toHaveBeenCalledWith("p1");
 	});
 
-	it("归档行标题加删除线，勾选按钮触发切换", () => {
+	it("归档入口在行尾，点它不会打开会话", () => {
 		const onToggleArchived = vi.fn();
+		const onSelectSession = vi.fn();
 		render(
 			sidebar({
 				archivedOf: (nodeID, sessionID) => nodeID === "n1" && sessionID === "s1",
 				onToggleArchived,
+				onSelectSession,
 			}),
 		);
-		expect(screen.getByText("修复登录").className).toContain("line-through");
-		fireEvent.click(screen.getByLabelText("取消归档"));
+		const title = screen.getByText("修复登录");
+		expect(title.className).toContain("line-through");
+
+		const archive = screen.getByLabelText("取消归档");
+		const openButton = title.closest("button");
+		expect(openButton).not.toBeNull();
+		expect(
+			openButton?.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		fireEvent.click(archive);
 		expect(onToggleArchived).toHaveBeenCalledWith("n1", "s1");
+		expect(onSelectSession).not.toHaveBeenCalled();
 	});
 
 	it("没有会话时显示空状态", () => {
