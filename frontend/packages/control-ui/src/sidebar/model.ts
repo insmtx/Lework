@@ -1,0 +1,146 @@
+import {
+	findProjectForSession,
+	type SessionRef,
+	selectProjectSessions,
+	sortSessionsByActivity,
+} from "../projects/model";
+import type { ProjectSummary, SessionState } from "../types";
+
+/** RECENT_SESSION_LIMIT 是侧边栏每个项目最多露出的会话数。 */
+export const RECENT_SESSION_LIMIT = 3;
+
+/** SidebarGroup 是侧边栏里的一个项目分组。 */
+export interface SidebarGroup {
+	project: ProjectSummary;
+	/** 该项目最近活动的会话，最多 RECENT_SESSION_LIMIT 条。 */
+	recent: SessionRef[];
+	/** 该项目在当前在线节点上的会话总数，决定是否显示「全部会话」。 */
+	total: number;
+	/** 该组在线会话里最新的 updatedAt（毫秒），没有会话时为 0。 */
+	lastActivityAt: number;
+}
+
+/** UngroupedSessions 是不属于任何项目的在线会话。 */
+export interface UngroupedSessions {
+	recent: SessionRef[];
+	total: number;
+	lastActivityAt: number;
+}
+
+/** SidebarGroups 是侧边栏的全部内容。 */
+export interface SidebarGroups {
+	groups: SidebarGroup[];
+	/** 没有未分组会话时为 null，便于界面直接省略整块。 */
+	ungrouped: UngroupedSessions | null;
+}
+
+/**
+ * buildSidebarGroups 把跨节点会话按项目分组，供侧边栏渲染。
+ *
+ * 侧边栏只回答「最近在哪个项目做了什么」：项目按组内最新会话时间倒序，
+ * 每个项目只留最近几条会话；完整列表在项目页。离线节点、以及未关联到项目
+ * 节点上的会话都不进项目分组，因为控制面没有缓存会话快照，点进去也只会失败。
+ *
+ * 名额分配是「先选后截断」：等待审批的会话无条件进前 RECENT_SESSION_LIMIT，
+ * 剩余名额按活动时间补。否则排第 4 的待审批会话永远看不见，而它恰恰是
+ * 唯一需要人立刻动手的。
+ */
+export function buildSidebarGroups(
+	projects: ProjectSummary[],
+	sessions: SessionRef[],
+	onlineNodeIDs: string[],
+	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
+): SidebarGroups {
+	const online = new Set(onlineNodeIDs);
+	const onlineRefs = sessions.filter((ref) => online.has(ref.nodeID));
+
+	const groups = projects.map((project) => {
+		const projectNodeIDs = new Set(project.nodes.map((node) => node.node_id));
+		const sorted = sortSessionsByActivity(
+			selectProjectSessions(
+				onlineRefs.filter((ref) => projectNodeIDs.has(ref.nodeID)),
+				project.key,
+				project.canonical,
+			),
+		);
+		return {
+			project,
+			recent: selectRecent(sorted, stateOf),
+			total: sorted.length,
+			lastActivityAt: latestActivity(sorted),
+		};
+	});
+
+	const ungrouped = sortSessionsByActivity(
+		onlineRefs.filter((ref) => !findProjectForSession(ref.session, projects)),
+	);
+
+	return {
+		// Array.prototype.sort 稳定，lastActivityAt 相同的项目保持输入顺序。
+		groups: [...groups].sort((left, right) => right.lastActivityAt - left.lastActivityAt),
+		ungrouped:
+			ungrouped.length === 0
+				? null
+				: {
+						recent: ungrouped.slice(0, RECENT_SESSION_LIMIT),
+						total: ungrouped.length,
+						lastActivityAt: latestActivity(ungrouped),
+					},
+	};
+}
+
+// latestActivity 取一组会话里最新的 updatedAt。
+//
+// 用全组而不是 recent[0]：recent 会被「等待审批优先」重排，头部未必是最新的。
+function latestActivity(sorted: SessionRef[]): number {
+	let latest = 0;
+	for (const ref of sorted) {
+		const at = Date.parse(ref.session.updatedAt ?? "");
+		if (!Number.isNaN(at) && at > latest) latest = at;
+	}
+	return latest;
+}
+
+// selectRecent 在活动序基础上把等待审批的会话提前，并按名额截断。
+function selectRecent(
+	sorted: SessionRef[],
+	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
+): SessionRef[] {
+	if (!stateOf) return sorted.slice(0, RECENT_SESSION_LIMIT);
+
+	const waiting = sorted.filter(
+		(ref) => stateOf(ref.nodeID, ref.session.id) === "waiting_permission",
+	);
+	const rest = sorted.filter((ref) => stateOf(ref.nodeID, ref.session.id) !== "waiting_permission");
+	const head = waiting.slice(0, RECENT_SESSION_LIMIT);
+	return [...head, ...rest.slice(0, RECENT_SESSION_LIMIT - head.length)];
+}
+
+/**
+ * formatRelativeTime 把时间戳压缩成侧边栏宽度内能读的一小段。
+ *
+ * 既接受 ISO 字符串（服务端字段）也接受毫秒数（本地聚合出的 lastActivityAt）。
+ * 刚刚 / 分钟 / 小时 / 昨天 / 天，超过一周退回月日；空值与非法值返回空串，
+ * 让调用方直接省略，而不是显示 Invalid Date。
+ */
+export function formatRelativeTime(value: string | number | undefined, now = Date.now()): string {
+	if (!value) return "";
+	const at = typeof value === "number" ? value : Date.parse(value);
+	if (Number.isNaN(at)) return "";
+
+	const diff = now - at;
+	if (diff < 60_000) return "刚刚";
+
+	const minutes = Math.floor(diff / 60_000);
+	if (minutes < 60) return `${minutes} 分钟前`;
+
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return `${hours} 小时前`;
+
+	const days = Math.floor(hours / 24);
+	if (days === 1) return "昨天";
+	if (days < 7) return `${days} 天前`;
+
+	const date = new Date(at);
+	return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
