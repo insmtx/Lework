@@ -53,6 +53,8 @@ interface SessionPanelProps {
 	hasOlder: boolean;
 	loadingOlder: boolean;
 	onLoadOlder: () => Promise<void>;
+	/** 离线时禁用发送、审批与中断。 */
+	offline?: boolean;
 	/** 手机端单栏模式下的返回按钮；桌面端不传。 */
 	onBack?: () => void;
 }
@@ -82,6 +84,7 @@ export function SessionPanel({
 	hasOlder,
 	loadingOlder,
 	onLoadOlder,
+	offline = false,
 	onBack,
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
@@ -191,7 +194,7 @@ export function SessionPanel({
 							size="icon-sm"
 							className="md:hidden"
 							onClick={() => void onInterrupt()}
-							disabled={interrupting || !node?.connected}
+							disabled={interrupting || !node?.connected || offline}
 							aria-label="Interrupt run"
 						>
 							{interrupting ? (
@@ -205,7 +208,7 @@ export function SessionPanel({
 							size="sm"
 							className="hidden md:inline-flex"
 							onClick={() => void onInterrupt()}
-							disabled={interrupting || !node?.connected}
+							disabled={interrupting || !node?.connected || offline}
 						>
 							{interrupting ? "Stopping…" : "Interrupt"}
 						</Button>
@@ -257,7 +260,7 @@ export function SessionPanel({
 					interrupting={interrupting}
 					loading={loadingMessages}
 					streamConnected={streamConnected}
-					nodeConnected={node?.connected ?? false}
+					nodeConnected={(node?.connected ?? false) && !offline}
 					hasOlder={hasOlder}
 					loadingOlder={loadingOlder}
 					onLoadOlder={onLoadOlder}

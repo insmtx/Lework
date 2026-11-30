@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NodeView, Session } from "../types";
@@ -22,7 +23,7 @@ const node: NodeView = {
 	last_seen: "",
 };
 
-function renderPanel(session: Session) {
+function renderPanel(session: Session, offline = false) {
 	render(
 		<SessionPanel
 			node={node}
@@ -42,6 +43,7 @@ function renderPanel(session: Session) {
 			hasOlder={false}
 			loadingOlder={false}
 			onLoadOlder={noop}
+			offline={offline}
 		/>,
 	);
 }
@@ -62,5 +64,11 @@ describe("SessionPanel 引擎入口", () => {
 
 		expect(screen.getByRole("button", { name: /terminal/i })).toBeTruthy();
 		expect(screen.getByText("OpenCode")).toBeTruthy();
+	});
+
+	it("离线时禁用输入", () => {
+		renderPanel({ id: "ses_1", engine: "opencode" }, true);
+
+		expect(screen.getByLabelText("Send prompt")).toBeDisabled();
 	});
 });

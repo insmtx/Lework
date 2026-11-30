@@ -14,12 +14,14 @@ vi.mock("../../context", () => ({
 			}),
 			logout: vi.fn().mockResolvedValue(null),
 		},
+		cache: undefined,
 	}),
 }));
 vi.mock("@lework/store", () => ({
 	get isPrivateDeployment() {
 		return storeMock.isPrivateDeployment;
 	},
+	readServerAddress: async () => "https://cp.example.com/v1",
 	readServerBaseURL: () => "https://cp.example.com/v1",
 	saveServerBaseURL: vi.fn(),
 	testServerConnection: vi.fn(),

@@ -1,13 +1,13 @@
 "use client";
 
-import { isPrivateDeployment, readServerBaseURL } from "@lework/store";
+import { isPrivateDeployment, readServerAddress } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { useControlApi } from "../../context";
 
-type Status = "checking" | "connected" | "failed";
+type Status = "checking" | "connected" | "failed" | "offline";
 
 type DesktopUpdatePhase =
 	| "idle"
@@ -58,7 +58,7 @@ export function ControlSettingsView({
 	editableAddress?: boolean;
 	onReload?: () => void;
 }) {
-	const { client } = useControlApi();
+	const { client, cache } = useControlApi();
 	const [account, setAccount] = useState("未登录");
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
 	const [status, setStatus] = useState<Status>("checking");
@@ -67,7 +67,9 @@ export function ControlSettingsView({
 	// 只在挂载时探测一次，顺便在客户端读地址，避免 SSR 与 localStorage 不一致。
 	useEffect(() => {
 		let cancelled = false;
-		setServerAddress(readServerBaseURL());
+		void readServerAddress().then((address) => {
+			if (!cancelled) setServerAddress(address);
+		});
 		void client.me().then(
 			(me) => {
 				if (cancelled) return;
@@ -77,13 +79,13 @@ export function ControlSettingsView({
 			() => {
 				if (cancelled) return;
 				setAccount("未登录");
-				setStatus("failed");
+				setStatus(cache?.getStatus().offline ? "offline" : "failed");
 			},
 		);
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [client, cache]);
 
 	const logout = async () => {
 		try {
@@ -138,6 +140,8 @@ export function ControlSettingsView({
 									</>
 								) : status === "connected" ? (
 									"已连接"
+								) : status === "offline" ? (
+									"当前离线"
 								) : (
 									"连接失败"
 								)}

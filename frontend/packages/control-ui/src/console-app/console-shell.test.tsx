@@ -90,6 +90,10 @@ describe("ConsoleShell", () => {
 				</ConsoleShell>,
 			);
 		});
+		// me() 失败后门禁还要查一次本地缓存，多等一个宏任务再断言。
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
 
 		expect(container.textContent).toContain("连接不上控制面");
 		expect(container.textContent).toContain("修改服务地址");
@@ -115,6 +119,11 @@ describe("ConsoleShell", () => {
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(10_000);
 		});
+		// 超时后门禁还要异步查一次缓存；多刷几轮微任务，避免与内存存储的
+		// promise 链抢时序（只刷一次在不同机器上会偶发失败）。
+		await act(async () => {
+			for (let i = 0; i < 10; i += 1) await Promise.resolve();
+		});
 
 		expect(container.textContent).toContain("连接不上控制面");
 		expect(container.textContent).toContain("连接控制面超时");
@@ -132,6 +141,10 @@ describe("ConsoleShell", () => {
 		});
 		await act(async () => {
 			await Promise.resolve();
+		});
+		// 缓存客户端在 401 前会先完成本地元数据读写，多刷几轮微任务。
+		await act(async () => {
+			for (let i = 0; i < 10; i += 1) await Promise.resolve();
 		});
 
 		expect(container.textContent).toContain("登录控制面");

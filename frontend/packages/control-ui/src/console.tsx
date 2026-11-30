@@ -3,6 +3,7 @@
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
+import { useCacheStatus } from "./cache/use-cache-status";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
@@ -76,7 +77,8 @@ export function ControlConsole({
 	onNewTask,
 	onOpenProject,
 }: ControlConsoleProps = {}) {
-	const { client } = useControlApi();
+	const { client, cache } = useControlApi();
+	const offline = useCacheStatus(cache).offline;
 	const { isArchived, setArchived, reload } = useSessionArchive(client);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [nodesLoading, setNodesLoading] = useState(true);
@@ -611,6 +613,7 @@ export function ControlConsole({
 			hasOlder={Boolean(nextCursor)}
 			loadingOlder={loadingOlder}
 			onLoadOlder={loadOlder}
+			offline={offline}
 			onBack={isMobile ? closeSessionPane : undefined}
 		/>
 	);
