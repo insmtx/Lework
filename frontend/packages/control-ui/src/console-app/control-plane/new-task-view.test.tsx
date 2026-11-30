@@ -185,6 +185,52 @@ describe("NewTaskView", () => {
 		);
 	});
 
+	it("最近任务归档后加删除线并写入偏好", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+		]);
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		const title = await screen.findByText("修复登录");
+		expect(title.className).toContain("line-through");
+		fireEvent.click(screen.getByLabelText("取消归档"));
+		expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "");
+	});
+
+	it("最近任务未归档在前，归档行仍可打开", async () => {
+		const onOpenSession = vi.fn();
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "旧会话",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "新会话",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+		]);
+		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s2": "1" });
+		render(<NewTaskView onOpenSession={onOpenSession} />);
+		await screen.findByText("旧会话");
+		expect(
+			screen.getAllByLabelText(/归档会话|取消归档/).map((el) => el.getAttribute("aria-label")),
+		).toEqual(["归档会话", "取消归档"]);
+		fireEvent.click(screen.getByText("新会话"));
+		expect(onOpenSession).toHaveBeenCalledWith("n1", "s2");
+	});
+
 	it("离线节点不可选，发送禁用", async () => {
 		mockClient.listNodes.mockResolvedValue([
 			{ id: "n1", name: "本机", connected: false, capabilities: [] },
