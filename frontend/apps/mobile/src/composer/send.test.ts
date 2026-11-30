@@ -30,6 +30,21 @@ describe("sendToProject", () => {
 		expect(calls).toEqual(["upload", "create", "prompt"]);
 	});
 
+	it("透传引擎参数，缺省时保持 undefined", async () => {
+		vi.mocked(uploadAttachments).mockResolvedValue([]);
+		const createSession = vi.fn(async () => ({ id: "s1" }));
+		const client = {
+			createSession,
+			sendPrompt: vi.fn(async () => undefined),
+		} as unknown as ApiClient;
+
+		await sendToProject(client, "n1", "/w", "hi", "k1", [], "codex");
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "codex");
+
+		await sendToProject(client, "n1", "/w", "hi", "k1");
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", undefined);
+	});
+
 	it("正文为空时只发附件提示", async () => {
 		vi.mocked(uploadAttachments).mockResolvedValue(["a.txt"]);
 		const client = {

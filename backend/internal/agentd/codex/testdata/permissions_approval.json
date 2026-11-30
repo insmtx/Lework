@@ -1,0 +1,11 @@
+{
+  "itemId": "it_7",
+  "threadId": "th_1",
+  "turnId": "tu_1",
+  "cwd": "/work/proj",
+  "reason": "needs network access",
+  "permissions": {
+    "network": { "enabled": true }
+  },
+  "startedAtMs": 1733000000123
+}

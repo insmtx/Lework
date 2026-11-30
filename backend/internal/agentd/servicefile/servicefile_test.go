@@ -182,6 +182,141 @@ func TestPathFallsBackToHome(t *testing.T) {
 	}
 }
 
+func TestCodexWriteReadRoundTrip(t *testing.T) {
+	stateHome := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+
+	info := CodexInfo{URL: "http://127.0.0.1:4222", Token: "secret", PID: 42}
+	if err := WriteCodex(info); err != nil {
+		t.Fatalf("WriteCodex() error = %v", err)
+	}
+
+	path := filepath.Join(stateHome, "lework", "codex-service.json")
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat codex service file: %v", err)
+	}
+	if got := fileInfo.Mode().Perm(); got != 0o600 {
+		t.Fatalf("codex service file mode = %o, want 600", got)
+	}
+
+	got, err := ReadCodex()
+	if err != nil {
+		t.Fatalf("ReadCodex() error = %v", err)
+	}
+	if got.Updated.IsZero() {
+		t.Fatal("ReadCodex().Updated is zero, want the write timestamp")
+	}
+	got.Updated = info.Updated
+	if got != info {
+		t.Fatalf("ReadCodex() = %+v, want %+v", got, info)
+	}
+}
+
+func TestCodexWriteRejectsMissingURLOrToken(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	tests := []struct {
+		name string
+		info CodexInfo
+	}{
+		{name: "missing url", info: CodexInfo{Token: "secret"}},
+		{name: "missing token", info: CodexInfo{URL: "http://127.0.0.1:4222"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := WriteCodex(tt.info); err == nil {
+				t.Fatal("WriteCodex() error = nil, want validation error")
+			}
+		})
+	}
+}
+
+func TestCodexReadMissingFileIsNotExist(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	if _, err := ReadCodex(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadCodex() error = %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestCodexReadRejectsInvalidContent(t *testing.T) {
+	stateHome := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+	dir := filepath.Join(stateHome, "lework")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("create codex state dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "codex-service.json"), []byte(`{"url":"http://127.0.0.1:4222"}`), 0o600); err != nil {
+		t.Fatalf("write codex service file: %v", err)
+	}
+
+	if _, err := ReadCodex(); err == nil {
+		t.Fatal("ReadCodex() error = nil, want invalid content error")
+	}
+}
+
+func TestCodexRemoveIsIdempotent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	if err := RemoveCodex(); err != nil {
+		t.Fatalf("RemoveCodex() on missing file error = %v, want nil", err)
+	}
+	if err := WriteCodex(CodexInfo{URL: "http://127.0.0.1:4222", Token: "secret"}); err != nil {
+		t.Fatalf("WriteCodex() error = %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := RemoveCodex(); err != nil {
+			t.Fatalf("RemoveCodex() call %d error = %v, want nil", i+1, err)
+		}
+	}
+}
+
+func TestCodexLoadOrCreateTokenPersistsValue(t *testing.T) {
+	stateHome := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+
+	got, err := LoadOrCreateCodexToken("first")
+	if err != nil {
+		t.Fatalf("LoadOrCreateCodexToken() error = %v", err)
+	}
+	if got != "first" {
+		t.Fatalf("LoadOrCreateCodexToken() = %q, want first", got)
+	}
+
+	again, err := LoadOrCreateCodexToken("second")
+	if err != nil {
+		t.Fatalf("LoadOrCreateCodexToken() second error = %v", err)
+	}
+	if again != "first" {
+		t.Fatalf("LoadOrCreateCodexToken() = %q, want the persisted first", again)
+	}
+
+	path, err := CodexTokenPath()
+	if err != nil {
+		t.Fatalf("CodexTokenPath() error = %v", err)
+	}
+	want := filepath.Join(stateHome, "lework", "codex-ws-token")
+	if path != want {
+		t.Fatalf("CodexTokenPath() = %q, want %q", path, want)
+	}
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat codex token file: %v", err)
+	}
+	if got := fileInfo.Mode().Perm(); got != 0o600 {
+		t.Fatalf("codex token file mode = %o, want 600", got)
+	}
+}
+
+func TestCodexLoadOrCreateTokenRejectsEmptyCandidate(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	if _, err := LoadOrCreateCodexToken(""); err == nil {
+		t.Fatal("LoadOrCreateCodexToken() error = nil, want a validation error")
+	}
+}
+
 func TestReadOpenCodePassesThroughSharedService(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

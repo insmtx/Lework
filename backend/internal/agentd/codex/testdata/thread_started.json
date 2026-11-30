@@ -1,0 +1,13 @@
+{
+  "thread": {
+    "id": "th_9",
+    "cwd": "/work/proj",
+    "name": null,
+    "preview": "",
+    "parentThreadId": null,
+    "projectId": null,
+    "updatedAt": 1733000200,
+    "status": { "type": "notLoaded" },
+    "turns": []
+  }
+}

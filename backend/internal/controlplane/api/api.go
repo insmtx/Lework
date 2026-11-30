@@ -167,6 +167,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "PATCH /api/nodes/{id}", a.handleUpdateNode)
 	a.nodeRoute(mux, "DELETE /api/nodes/{id}", a.handleDeleteNode)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/health", a.handleNodeHealth)
+	a.nodeRoute(mux, "GET /api/nodes/{id}/engines", a.handleListEngines)
+	a.nodeRoute(mux, "POST /api/nodes/{id}/engines/{engine}/{action}", a.handleEngineLifecycle)
 	a.nodeRoute(mux, "POST /api/nodes/{id}/opencode/start", a.handleOpenCodeStart)
 	a.nodeRoute(mux, "POST /api/nodes/{id}/opencode/restart", a.handleOpenCodeRestart)
 	a.nodeRoute(mux, "POST /api/nodes/{id}/opencode/stop", a.handleOpenCodeStop)

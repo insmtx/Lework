@@ -19,6 +19,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
@@ -86,9 +87,11 @@ type SessionChildrenParams struct {
 	Directory string `json:"directory,omitempty"`
 }
 
-// SessionCreateParams are the parameters for session.create.
+// SessionCreateParams are the parameters for session.create. Engine selects
+// the backend; empty means OpenCode so existing callers keep working.
 type SessionCreateParams struct {
 	Directory string `json:"directory"`
+	Engine    string `json:"engine,omitempty"`
 }
 
 // SessionRenameParams are the parameters for session.rename.
@@ -273,6 +276,8 @@ type NodeInfo struct {
 	// default workspace. Directories of existing OpenCode projects are also
 	// accepted, so a user can pick a project that lives outside these roots.
 	WorkspaceRoots []string `json:"workspace_roots"`
+	// Engines lists the session backends this node can route to.
+	Engines []string `json:"engines"`
 }
 
 // ErrUnknownMethod reports a method the handler does not implement. It is a
@@ -291,6 +296,10 @@ type Handler struct {
 	// Roots come from config.Config.WorkspaceRoots, which Validate already
 	// required to be absolute.
 	workspaceRoots []string
+	// engines and engineSupers are populated before serving; they need no lock.
+	engines      map[string]engine.SessionBackend
+	engineSupers map[string]SupervisorAPI
+	owners       *ownerCache
 	// projectDirs caches the directories OpenCode already serves. A user may
 	// explicitly target one of those projects, so they are valid session roots
 	// even when they sit outside workspaceRoots.
@@ -311,13 +320,17 @@ func WithWorkspaceRoots(roots ...string) Option {
 	}
 }
 
-// New builds a handler around the OpenCode client and service supervisor.
+// New builds a handler around the OpenCode client and service supervisor. The
+// OpenCode engine is registered by default so existing callers are unchanged.
 func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 	h := &Handler{
-		opencode:    openCode,
-		supervisor:  service,
-		idempotency: newIdempotencyStore(idempotencyTTL),
-		pty:         newPTYManager(),
+		opencode:     openCode,
+		supervisor:   service,
+		idempotency:  newIdempotencyStore(idempotencyTTL),
+		pty:          newPTYManager(),
+		engines:      map[string]engine.SessionBackend{engine.OpenCode: openCode},
+		engineSupers: map[string]SupervisorAPI{engine.OpenCode: service},
+		owners:       newOwnerCache(maxOwnerEntries),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -356,6 +369,33 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 	case "opencode.stop":
 		return nil, h.supervisor.Stop(ctx)
 
+	case "engine.list":
+		return h.listEngineStatuses(), nil
+	case "engine.status":
+		var p EngineParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.engineStatus(p.Engine)
+	case "engine.start":
+		var p EngineParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.startEngine(ctx, p.Engine)
+	case "engine.restart":
+		var p EngineParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return nil, h.restartEngine(ctx, p.Engine)
+	case "engine.stop":
+		var p EngineParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return nil, h.stopEngine(ctx, p.Engine)
+
 	case "project.list":
 		projects, err := h.opencode.ListProjects(ctx)
 		if err != nil {
@@ -381,7 +421,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 				return nil, err
 			}
 		}
-		return h.opencode.ListSessions(ctx, p.Directory)
+		return h.listSessionsMerged(ctx, p.Directory)
 
 	case "session.children":
 		var p SessionChildrenParams
@@ -391,6 +431,11 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		parentID := strings.TrimSpace(p.SessionID)
 		if parentID == "" {
 			return nil, errors.New("session.children: session_id is required")
+		}
+		// Codex has no child-session tree; return [] instead of an OpenCode
+		// call that would 404 on a foreign id.
+		if h.sessionEngineName(parentID) == engine.Codex {
+			return []opencode.Session{}, nil
 		}
 		if p.Directory != "" {
 			if err := h.confineDirectory(ctx, p.Directory); err != nil {
@@ -404,10 +449,32 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
 		}
+		name := p.Engine
+		if name == "" {
+			name = engine.OpenCode
+		}
+		if name != engine.OpenCode && name != engine.Codex {
+			return nil, fmt.Errorf("session.create: unknown engine %q", name)
+		}
+		backend, ok := h.engines[name]
+		if !ok {
+			return nil, fmt.Errorf("session.create: engine %q is not available", name)
+		}
+		if name != engine.OpenCode && !h.engineRunning(name) {
+			return nil, fmt.Errorf("session.create: engine %q is not running: %w", name, ErrEngineNotRunning)
+		}
 		if err := h.confineDirectory(ctx, p.Directory); err != nil {
 			return nil, err
 		}
-		return h.opencode.CreateSession(ctx, p.Directory)
+		session, err := backend.CreateSession(ctx, p.Directory)
+		if err != nil {
+			return nil, err
+		}
+		if session.Engine == "" {
+			session.Engine = name
+		}
+		h.owners.put(session.ID, name)
+		return session, nil
 
 	case "session.rename":
 		var p SessionRenameParams
@@ -421,7 +488,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if title == "" {
 			return nil, errors.New("session.rename: title is required")
 		}
-		return nil, h.opencode.RenameSession(ctx, p.SessionID, title)
+		return nil, h.sessionEngine(p.SessionID).RenameSession(ctx, p.SessionID, title)
 
 	case "session.delete":
 		var p SessionDeleteParams
@@ -431,7 +498,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if p.SessionID == "" {
 			return nil, errors.New("session.delete: session_id is required")
 		}
-		return nil, h.opencode.DeleteSession(ctx, p.SessionID)
+		return nil, h.sessionEngine(p.SessionID).DeleteSession(ctx, p.SessionID)
 
 	case "session.prompt":
 		return h.prompt(ctx, params)
@@ -448,7 +515,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if limit > maxMessagesLimit {
 			limit = maxMessagesLimit
 		}
-		return h.opencode.Messages(ctx, p.SessionID, limit, p.Cursor)
+		return h.sessionEngine(p.SessionID).Messages(ctx, p.SessionID, limit, p.Cursor)
 
 	case "session.diff":
 		return h.sessionDiff(ctx, params)
@@ -460,7 +527,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if p.SessionID == "" {
 			return nil, errors.New("session.interrupt: session_id is required")
 		}
-		return h.opencode.Interrupt(ctx, p.SessionID, false)
+		return h.sessionEngine(p.SessionID).Interrupt(ctx, p.SessionID, false)
 
 	case "file.list":
 		return h.listFiles(ctx, params)
@@ -487,6 +554,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		if p.SessionID == "" {
 			return nil, errors.New("form.list: session_id is required")
+		}
+		if h.sessionEngineName(p.SessionID) == engine.Codex {
+			return []opencode.FormInfo{}, nil
 		}
 		return h.opencode.ListForms(ctx, p.SessionID)
 
@@ -528,7 +598,8 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := validatePermissionDecision(p.Decision); err != nil {
 			return nil, err
 		}
-		return nil, h.opencode.ReplyPermission(ctx, p.SessionID, p.PermissionID, p.Decision, p.Message)
+		return nil, h.sessionEngine(p.SessionID).ReplyPermission(
+			ctx, p.SessionID, p.PermissionID, p.Decision, p.Message)
 
 	case "permission.list":
 		var p PermissionListParams
@@ -545,20 +616,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 // listPermissions filters the node-wide snapshot by session so the browser
 // can reconcile one session without seeing approvals from other worktrees.
 func (h *Handler) listPermissions(ctx context.Context, sessionID string) ([]opencode.PermissionRequest, error) {
-	permissions, err := h.opencode.ListPermissions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if sessionID == "" {
-		return permissions, nil
-	}
-	filtered := make([]opencode.PermissionRequest, 0, len(permissions))
-	for _, permission := range permissions {
-		if permission.SessionID == sessionID {
-			filtered = append(filtered, permission)
-		}
-	}
-	return filtered, nil
+	return h.listPermissionsMerged(ctx, sessionID)
 }
 
 // validatePermissionDecision keeps the OpenCode enum at the protocol edge;
@@ -585,8 +643,9 @@ func (h *Handler) prompt(ctx context.Context, params json.RawMessage) (any, erro
 	}
 
 	key := p.SessionID + "\x00" + p.IdempotencyKey
+	backend := h.sessionEngine(p.SessionID)
 	receipt, err := h.idempotency.do(ctx, key, func(admitCtx context.Context) (string, error) {
-		return h.opencode.Prompt(admitCtx, p.SessionID, p.Text)
+		return backend.Prompt(admitCtx, p.SessionID, p.Text)
 	})
 	if err != nil {
 		// Failures are deliberately not cached: the control plane may retry
@@ -613,7 +672,7 @@ func (h *Handler) sessionDiff(ctx context.Context, params json.RawMessage) (any,
 	if err := h.confineDirectory(ctx, p.Directory); err != nil {
 		return nil, err
 	}
-	return h.opencode.SessionDiff(ctx, p.SessionID, p.From, p.To, p.Context)
+	return h.sessionEngine(p.SessionID).SessionDiff(ctx, p.SessionID, p.From, p.To, p.Context)
 }
 
 // listFiles confines the requested directory/path and returns direct children.
@@ -845,6 +904,10 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 	}
 	if p.SessionID == "" {
 		return nil, errors.New("pty.create: session_id is required")
+	}
+	// PTYs are an OpenCode feature; reject before confinement touches OpenCode.
+	if h.sessionEngineName(p.SessionID) == engine.Codex {
+		return nil, ErrEngineUnsupported
 	}
 	if p.Directory == "" {
 		return nil, errors.New("pty.create: directory is required")
@@ -1187,6 +1250,7 @@ func (h *Handler) nodeInfo() NodeInfo {
 		Arch:           runtime.GOARCH,
 		AgentVersion:   AgentVersion,
 		WorkspaceRoots: roots,
+		Engines:        h.engineNames(),
 	}
 }
 

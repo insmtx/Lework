@@ -1,0 +1,12 @@
+{
+  "threadId": "th_1",
+  "turn": {
+    "id": "tu_1",
+    "status": "completed",
+    "startedAt": 1733000000,
+    "completedAt": 1733000005,
+    "items": [
+      { "id": "it_2", "type": "agentMessage", "text": "Done" }
+    ]
+  }
+}

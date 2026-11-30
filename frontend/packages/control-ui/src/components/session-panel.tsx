@@ -15,6 +15,7 @@ import {
 	Workflow,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { engineLabel, hasTerminal, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import type {
 	FormAnswerValue,
@@ -117,6 +118,10 @@ export function SessionPanel({
 	const directory = session.directory || "";
 	const directoryMissing = directory === "";
 	const nodeStyle = nodeColorStyle(node?.color);
+	const engine = sessionEngine(session);
+	const visibleTabs = hasTerminal(engine) ? tabs : tabs.filter((item) => item.key !== "terminal");
+	// codex 没有 PTY：即便状态里残留 terminal，也只渲染对话页。
+	const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : "conversation";
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
@@ -152,6 +157,12 @@ export function SessionPanel({
 									/>
 								) : null}
 								<span className="truncate">{node?.name ?? "unknown node"}</span>
+							</Badge>
+							<Badge
+								variant={engine === "codex" ? "outline" : "secondary"}
+								className="shrink-0 text-[11px]"
+							>
+								{engineLabel(engine)}
 							</Badge>
 						</div>
 						<div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
@@ -206,7 +217,7 @@ export function SessionPanel({
 					</div>
 				</div>
 				<nav className="-mx-1 mt-2 flex gap-1 overflow-x-auto px-1 pb-0.5 md:mt-3">
-					{tabs.map((item) => {
+					{visibleTabs.map((item) => {
 						const Icon = item.icon;
 						return (
 							<button
@@ -215,7 +226,7 @@ export function SessionPanel({
 								onClick={() => setTab(item.key)}
 								className={cn(
 									"inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors md:px-2.5 md:py-1.5",
-									tab === item.key
+									activeTab === item.key
 										? "bg-muted text-foreground"
 										: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 								)}
@@ -229,12 +240,12 @@ export function SessionPanel({
 				</nav>
 			</header>
 
-			{tab !== "conversation" && directoryMissing ? (
+			{activeTab !== "conversation" && directoryMissing ? (
 				<div className="m-4 rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
 					This session has no directory. Diff, files, and terminal require a session working
 					directory.
 				</div>
-			) : tab === "conversation" ? (
+			) : activeTab === "conversation" ? (
 				<Conversation
 					sessionID={session.id}
 					messages={messages}
@@ -254,9 +265,9 @@ export function SessionPanel({
 					loadingOlder={loadingOlder}
 					onLoadOlder={onLoadOlder}
 				/>
-			) : tab === "diff" ? (
+			) : activeTab === "diff" ? (
 				<DiffView nodeID={node?.id ?? ""} sessionID={session.id} directory={directory} />
-			) : tab === "files" ? (
+			) : activeTab === "files" ? (
 				<FileBrowser nodeID={node?.id ?? ""} directory={directory} />
 			) : (
 				<TerminalPanel nodeID={node?.id ?? ""} sessionID={session.id} directory={directory} />

@@ -1,0 +1,11 @@
+{
+  "itemId": "it_3",
+  "threadId": "th_1",
+  "turnId": "tu_1",
+  "command": "rm -rf build",
+  "cwd": "/work/proj",
+  "reason": "cleaning the build directory",
+  "approvalId": null,
+  "commandActions": null,
+  "kind": "command"
+}

@@ -39,6 +39,9 @@ type Session struct {
 	// busy > idle 就是「在跑」。手机端子代理页用它区分正在执行的子会话，
 	// 避免只靠标题猜归属。
 	Running bool `json:"running,omitempty"`
+	// Engine 标记会话由哪个执行引擎提供（engine.OpenCode / engine.Codex），
+	// 由上层填充，OpenCode 响应里没有这个字段。
+	Engine string `json:"engine,omitempty"`
 }
 
 // Project is one OpenCode project: a git repository root or a plain working

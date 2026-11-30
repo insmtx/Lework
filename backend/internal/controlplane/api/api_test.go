@@ -740,6 +740,57 @@ func TestAPICreateSession(t *testing.T) {
 	})
 }
 
+// TestCreateSessionEngine 覆盖 engine 字段的透传与校验：缺省时保持旧行为
+// 不往 agent 发该字段，显式值原样透传，非法值在控制面直接拒绝。
+func TestCreateSessionEngine(t *testing.T) {
+	t.Run("codex passed through", func(t *testing.T) {
+		env := newTestEnv(t, time.Second)
+		rec, agent, conn := env.addNode("dev-box")
+
+		got := replyOK(t, agent, conn, `{"id":"ses_new"}`)
+		httpRec := env.do(http.MethodPost, "/api/sessions",
+			`{"node_id":"`+rec.ID+`","directory":"/work","engine":"codex"}`)
+		requireStatus(t, httpRec, http.StatusOK)
+
+		frame := waitFrame(t, got)
+		if frame.Method != "session.create" {
+			t.Fatalf("method = %q, want session.create", frame.Method)
+		}
+		params := decodeParams(t, frame)
+		if params["directory"] != "/work" || params["engine"] != "codex" {
+			t.Fatalf("params = %v, want directory /work engine codex", params)
+		}
+	})
+
+	t.Run("omitted engine stays absent", func(t *testing.T) {
+		env := newTestEnv(t, time.Second)
+		rec, agent, conn := env.addNode("dev-box")
+
+		got := replyOK(t, agent, conn, `{"id":"ses_new"}`)
+		httpRec := env.do(http.MethodPost, "/api/sessions",
+			`{"node_id":"`+rec.ID+`","directory":"/work"}`)
+		requireStatus(t, httpRec, http.StatusOK)
+
+		frame := waitFrame(t, got)
+		params := decodeParams(t, frame)
+		if _, ok := params["engine"]; ok {
+			t.Fatalf("params = %v, want no engine key", params)
+		}
+	})
+
+	t.Run("invalid engine rejected", func(t *testing.T) {
+		env := newTestEnv(t, time.Second)
+		rec, agent, _ := env.addNode("dev-box")
+
+		httpRec := env.do(http.MethodPost, "/api/sessions",
+			`{"node_id":"`+rec.ID+`","directory":"/work","engine":"other"}`)
+		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+		if len(agent.frames) != 0 {
+			t.Fatalf("agent received %d requests for invalid engine, want none", len(agent.frames))
+		}
+	})
+}
+
 func TestAPICreateSessionRejectsUnsupportedCapability(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, _, _ := env.addNodeWithCapabilities("old-box", []string{"session.list"})

@@ -1,0 +1,9 @@
+{
+  "method": "item/agentMessage/delta",
+  "params": {
+    "threadId": "th_1",
+    "turnId": "tu_1",
+    "itemId": "it_2",
+    "delta": "Hello"
+  }
+}

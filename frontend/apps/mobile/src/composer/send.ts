@@ -19,9 +19,10 @@ export async function sendToProject(
 	text: string,
 	idempotencyKey: string,
 	files: PickedAttachment[] = [],
+	engine?: "opencode" | "codex",
 ): Promise<Session> {
 	const paths = await uploadAttachments(client, nodeID, directory, files);
-	const session = await client.createSession(nodeID, directory);
+	const session = await client.createSession(nodeID, directory, engine);
 	await client.sendPrompt(nodeID, session.id, text + attachmentNote(paths), idempotencyKey);
 	return session;
 }

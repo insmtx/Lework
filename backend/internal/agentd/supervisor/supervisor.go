@@ -61,11 +61,13 @@ type ServiceConfig struct {
 	AttachOnly bool
 }
 
-// Status is a snapshot of the supervisor's view of the service.
+// Status is a snapshot of the supervisor's view of the service. Error carries
+// the most recent failure for engines whose supervisors track one.
 type Status struct {
 	Running bool
 	Mode    string
 	BaseURL string
+	Error   string
 }
 
 // Supervisor serializes service startup. All operations take the same lock, so

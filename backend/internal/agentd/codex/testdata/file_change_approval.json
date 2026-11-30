@@ -1,0 +1,8 @@
+{
+  "itemId": "it_5",
+  "threadId": "th_1",
+  "turnId": "tu_1",
+  "grantRoot": "/work/proj",
+  "reason": "needs to edit main.go",
+  "startedAtMs": 1733000000123
+}

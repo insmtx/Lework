@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -18,6 +19,8 @@ const (
 	defaultOpenCodeBinary = "opencode"
 	defaultOpenCodePort   = 4096
 	defaultServiceMode    = "shared"
+	defaultCodexBinary    = "codex"
+	defaultCodexPort      = 4097
 )
 
 // Config is the agent daemon configuration read from agent.yaml.
@@ -45,6 +48,8 @@ type Config struct {
 	WorkspaceRoots []string `yaml:"workspace_roots"`
 	// OpenCode configures the local opencode process.
 	OpenCode OpenCodeConfig `yaml:"opencode"`
+	// Codex configures the optional local codex app-server.
+	Codex CodexConfig `yaml:"codex"`
 	// WorktreeRoot is where git worktrees are created.
 	WorktreeRoot string `yaml:"worktree_root"`
 	// RepoCacheRoot is where cloned repositories are cached.
@@ -61,6 +66,18 @@ type OpenCodeConfig struct {
 	// "per-project" (one process per project).
 	ServiceMode string `yaml:"service_mode"`
 	// Env holds extra environment variables for the opencode process.
+	Env map[string]string `yaml:"env"`
+}
+
+// CodexConfig controls the optional local codex app-server.
+type CodexConfig struct {
+	// Enabled forces the engine on/off. Nil defers to binary discovery.
+	Enabled *bool `yaml:"enabled"`
+	// Binary is the codex executable name or absolute path.
+	Binary string `yaml:"binary"`
+	// Port is the local app-server port.
+	Port int `yaml:"port"`
+	// Env holds extra environment variables for the codex process.
 	Env map[string]string `yaml:"env"`
 }
 
@@ -109,6 +126,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.OpenCode.ServiceMode == "" {
 		c.OpenCode.ServiceMode = defaultServiceMode
+	}
+	if c.Codex.Binary == "" {
+		c.Codex.Binary = defaultCodexBinary
+	}
+	if c.Codex.Port == 0 {
+		c.Codex.Port = defaultCodexPort
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -162,5 +185,23 @@ func (c *Config) Validate() error {
 	if c.OpenCode.Port < 1 || c.OpenCode.Port > 65535 {
 		return fmt.Errorf("config: opencode.port %d must be between 1 and 65535", c.OpenCode.Port)
 	}
+	if c.Codex.Port < 1 || c.Codex.Port > 65535 {
+		return fmt.Errorf("config: codex.port %d must be between 1 and 65535", c.Codex.Port)
+	}
 	return nil
+}
+
+// CodexEnabled reports whether the codex engine should be wired. An explicit
+// enabled value wins; otherwise the binary must be discoverable on PATH so a
+// missing codex never stops the agent from starting.
+func (c *Config) CodexEnabled() bool {
+	if c.Codex.Enabled != nil {
+		return *c.Codex.Enabled
+	}
+	binary := c.Codex.Binary
+	if binary == "" {
+		binary = defaultCodexBinary
+	}
+	_, err := exec.LookPath(binary)
+	return err == nil
 }

@@ -79,6 +79,10 @@ type RunnerConfig struct {
 	// WorkspaceRoots are reported in hello so the browser can offer a default
 	// project directory that session.create will accept.
 	WorkspaceRoots []string
+	// Engines are the engine names wired on this node, e.g. opencode/codex.
+	// hello advertises them (and the engine lifecycle methods) so the control
+	// plane can hide engine features on nodes that cannot serve them.
+	Engines []string
 	// CredentialSink persists a one-shot node credential the control plane may
 	// hand back in the welcome result. It runs before the connection proceeds;
 	// a sink failure fails the handshake because a credential the agent never
@@ -201,13 +205,15 @@ func (r *Runner) sendHello(ctx context.Context) error {
 		Arch           string   `json:"arch"`
 		Capabilities   []string `json:"capabilities"`
 		WorkspaceRoots []string `json:"workspace_roots"`
+		Engines        []string `json:"engines"`
 	}{
 		NodeName:       r.cfg.NodeName,
 		AgentVersion:   r.cfg.AgentVersion,
 		OS:             runtime.GOOS,
 		Arch:           runtime.GOARCH,
 		WorkspaceRoots: append([]string{}, r.cfg.WorkspaceRoots...),
-		Capabilities:   Capabilities(),
+		Engines:        append([]string{}, r.cfg.Engines...),
+		Capabilities:   CapabilitiesFor(r.cfg.Engines),
 	})
 	if err != nil {
 		return fmt.Errorf("agentd: encode hello params: %w", err)
@@ -262,6 +268,46 @@ func Capabilities() []string {
 		"pty.resize",
 		"pty.close",
 	}
+}
+
+// CapabilitiesFor extends the base capability list with the engine lifecycle
+// methods and one entry per wired engine.
+//
+// Engine entries trail the base list so the control plane can rely on a stable
+// prefix. With no engines configured it returns exactly the base list: older
+// nodes must not advertise methods their handler cannot dispatch.
+func CapabilitiesFor(engines []string) []string {
+	capabilities := Capabilities()
+	names := make([]string, 0, len(engines))
+	for _, name := range engines {
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return capabilities
+	}
+
+	seen := make(map[string]struct{}, len(capabilities)+len(names)+5)
+	for _, capability := range capabilities {
+		seen[capability] = struct{}{}
+	}
+	appendUnique := func(capability string) {
+		if _, ok := seen[capability]; ok {
+			return
+		}
+		seen[capability] = struct{}{}
+		capabilities = append(capabilities, capability)
+	}
+	for _, capability := range []string{
+		"engine.list", "engine.status", "engine.start", "engine.restart", "engine.stop",
+	} {
+		appendUnique(capability)
+	}
+	for _, name := range names {
+		appendUnique("engine." + name)
+	}
+	return capabilities
 }
 
 // awaitWelcome reads until the control plane acknowledges registration. Frames

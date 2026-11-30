@@ -6,6 +6,7 @@ import { sendWithAttachments } from "./attachments";
 import { NodeSidebar } from "./components/node-sidebar";
 import { SessionPanel } from "./components/session-panel";
 import { useControlApi } from "./context";
+import type { Engine } from "./engines";
 import { LatestRequestMap } from "./latest-request";
 import { affectsOverview, overviewStatesByNode } from "./session-state";
 import type {
@@ -542,9 +543,9 @@ export function ControlConsole({
 		openSessionPane(sessionID);
 	};
 
-	const create = async (directory: string) => {
+	const create = async (directory: string, engine?: Engine) => {
 		if (!selectedNodeID) throw new Error("Select a connected node first");
-		const session = await client.createSession(selectedNodeID, directory);
+		const session = await client.createSession(selectedNodeID, directory, engine);
 		// 清空过滤器，确保刚创建的会话出现在列表中。
 		setSessionDirectory("");
 		openSessionPane(session.id);

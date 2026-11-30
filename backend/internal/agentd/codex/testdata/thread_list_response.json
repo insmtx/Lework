@@ -1,0 +1,27 @@
+{
+  "data": [
+    {
+      "id": "th_1",
+      "cwd": "/work/proj",
+      "name": "First thread",
+      "preview": "hello there",
+      "parentThreadId": null,
+      "projectId": "proj_1",
+      "updatedAt": 1733000000,
+      "status": { "type": "idle" },
+      "turns": []
+    },
+    {
+      "id": "th_2",
+      "cwd": "/work/proj",
+      "name": null,
+      "preview": "second",
+      "parentThreadId": "th_1",
+      "projectId": null,
+      "updatedAt": 1733000100,
+      "status": { "type": "active", "activeFlags": ["waitingOnApproval"] },
+      "turns": []
+    }
+  ],
+  "nextCursor": "cursor_2"
+}

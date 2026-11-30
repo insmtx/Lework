@@ -977,6 +977,96 @@ func contains(values []string, want string) bool {
 	return false
 }
 
+// TestHelloEngines 覆盖 hello 的引擎上报：配置了引擎时 capabilities 追加
+// engine.* 方法并携带 engines 字段；未配置时保持原有基础清单不变。
+func TestHelloEngines(t *testing.T) {
+	t.Run("configured", func(t *testing.T) {
+		r, transport, _ := testRunnerWithConfig(RunnerConfig{
+			NodeID:       "node-1",
+			AgentVersion: "0.1.0-test",
+			Engines:      []string{"opencode", "codex"},
+		})
+		if err := r.sendHello(context.Background()); err != nil {
+			t.Fatalf("sendHello() = %v, want nil", err)
+		}
+		hello := awaitHello(t, transport)
+		var params struct {
+			Engines      []string `json:"engines"`
+			Capabilities []string `json:"capabilities"`
+		}
+		if err := json.Unmarshal(hello.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		if len(params.Engines) != 2 || params.Engines[0] != "opencode" || params.Engines[1] != "codex" {
+			t.Fatalf("hello engines = %#v, want [opencode codex]", params.Engines)
+		}
+		want := []string{
+			"engine.list", "engine.status", "engine.start", "engine.restart", "engine.stop",
+			"engine.opencode", "engine.codex",
+		}
+		for _, method := range want {
+			if !contains(params.Capabilities, method) {
+				t.Fatalf("capabilities missing %q: %v", method, params.Capabilities)
+			}
+		}
+		// 基础能力必须保留，且引擎条目排在基础条目之后。
+		if !contains(params.Capabilities, "session.prompt") {
+			t.Fatalf("base capabilities dropped: %v", params.Capabilities)
+		}
+		if got := params.Capabilities[0]; got != Capabilities()[0] {
+			t.Fatalf("first capability = %q, want existing base order", got)
+		}
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		r, transport, _ := testRunnerWithConfig(RunnerConfig{
+			NodeID:       "node-1",
+			AgentVersion: "0.1.0-test",
+		})
+		if err := r.sendHello(context.Background()); err != nil {
+			t.Fatalf("sendHello() = %v, want nil", err)
+		}
+		hello := awaitHello(t, transport)
+		var params struct {
+			Capabilities []string `json:"capabilities"`
+		}
+		if err := json.Unmarshal(hello.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		for _, capability := range params.Capabilities {
+			if strings.HasPrefix(capability, "engine.") {
+				t.Fatalf("capability %q present without configured engines", capability)
+			}
+		}
+		if len(params.Capabilities) != len(Capabilities()) {
+			t.Fatalf("capabilities = %v, want the base list", params.Capabilities)
+		}
+	})
+
+	t.Run("dedupe", func(t *testing.T) {
+		got := CapabilitiesFor([]string{"codex", "codex", "", "opencode"})
+		count := 0
+		for _, capability := range got {
+			if capability == "engine.codex" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("engine.codex count = %d, want 1 in %v", count, got)
+		}
+		if contains(got, "engine.") {
+			t.Fatalf("empty engine name produced a capability: %v", got)
+		}
+		for i := 1; i < len(got); i++ {
+			for j := 0; j < i; j++ {
+				if got[i] == got[j] {
+					t.Fatalf("duplicate capability %q in %v", got[i], got)
+				}
+			}
+		}
+	})
+}
+
 func TestHelloCarriesWorkspaceRoots(t *testing.T) {
 	tr := newFakeTransport()
 	events := &fakeEvents{events: make(chan opencode.Event)}
