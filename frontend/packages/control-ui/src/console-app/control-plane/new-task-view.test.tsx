@@ -278,4 +278,35 @@ describe("NewTaskView", () => {
 		expect(screen.getByText(/没有可用的电脑/)).toBeTruthy();
 		expect(mockClient.createSession).not.toHaveBeenCalled();
 	});
+
+	it("归档后行留在原位，重新进入才重排", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "新会话",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "旧会话",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("新会话");
+		const labels = () =>
+			screen.getAllByLabelText(/归档会话|取消归档/).map((el) => el.getAttribute("aria-label"));
+
+		expect(labels()).toEqual(["归档会话", "归档会话"]);
+		fireEvent.click(screen.getAllByLabelText("归档会话")[0]);
+		await waitFor(() =>
+			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1"),
+		);
+		expect(labels()).toEqual(["取消归档", "归档会话"]);
+		expect(screen.getByText("新会话").className).toContain("line-through");
+	});
 });

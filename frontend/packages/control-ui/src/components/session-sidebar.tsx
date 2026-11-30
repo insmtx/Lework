@@ -25,6 +25,8 @@ export interface SessionSidebarProps {
 	stateOf: (nodeID: string, sessionID: string) => SessionState | undefined;
 	pendingOf: (nodeID: string, sessionID: string) => number;
 	archivedOf?: (nodeID: string, sessionID: string) => boolean;
+	/** 行标记用的乐观归档状态；缺省时退回 archivedOf。 */
+	markedArchivedOf?: (nodeID: string, sessionID: string) => boolean;
 	onToggleArchived?: (nodeID: string, sessionID: string) => void;
 	onRefresh: () => void;
 }
@@ -49,6 +51,7 @@ export function SessionSidebar({
 	stateOf,
 	pendingOf,
 	archivedOf,
+	markedArchivedOf,
 	onToggleArchived,
 	onRefresh,
 }: SessionSidebarProps): ReactElement {
@@ -74,7 +77,7 @@ export function SessionSidebar({
 			const nodeStyle = nodeColorStyle(node?.color);
 			const pending = pendingOf(ref.nodeID, ref.session.id);
 			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
-			const archived = archivedOf?.(ref.nodeID, ref.session.id) ?? false;
+			const archived = (markedArchivedOf ?? archivedOf)?.(ref.nodeID, ref.session.id) ?? false;
 			return (
 				<div
 					key={rowKey}

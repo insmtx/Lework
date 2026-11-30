@@ -130,7 +130,7 @@ export function ProjectView({
 		error: sessionsError,
 		refresh,
 	} = useWorkspaceSessions(client, onlineNodeIDs);
-	const { isArchived, setArchived } = useSessionArchive(client);
+	const { isArchived, isMarkedArchived, setArchived } = useSessionArchive(client);
 
 	const primaryValue = project
 		? project.nodes.some((node) => node.node_id === project.primary_node_id)
@@ -373,7 +373,7 @@ export function ProjectView({
 								const rowNode = nodes.find((node) => node.id === ref.nodeID);
 								const dot = nodeColorStyle(rowNode?.color)?.dot;
 								const pendingCount = pendingOf(ref.nodeID, ref.session.id);
-								const archived = isArchived(ref.nodeID, ref.session.id);
+								const archived = isMarkedArchived(ref.nodeID, ref.session.id);
 								return (
 									<div
 										key={sessionKey(ref.nodeID, ref.session.id)}

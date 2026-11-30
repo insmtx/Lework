@@ -142,6 +142,21 @@ describe("SessionSidebar", () => {
 		expect(onSelectSession).not.toHaveBeenCalled();
 	});
 
+	it("排序用 archivedOf，行标记用 markedArchivedOf", () => {
+		const onToggleArchived = vi.fn();
+		render(
+			sidebar({
+				archivedOf: () => false,
+				markedArchivedOf: (nodeID, sessionID) => nodeID === "n1" && sessionID === "s1",
+				onToggleArchived,
+			}),
+		);
+		const title = screen.getByText("修复登录");
+		expect(title.className).toContain("line-through");
+		fireEvent.click(screen.getByLabelText("取消归档"));
+		expect(onToggleArchived).toHaveBeenCalledWith("n1", "s1");
+	});
+
 	it("没有会话时显示空状态", () => {
 		render(sidebar({ sessions: [] }));
 		expect(screen.getByText(/还没有会话/)).toBeTruthy();

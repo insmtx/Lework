@@ -63,7 +63,7 @@ function loadErrorMessage(reason: unknown, fallback: string): string {
  */
 export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactElement {
 	const { client } = useControlApi();
-	const { isArchived, setArchived } = useSessionArchive(client);
+	const { isArchived, isMarkedArchived, setArchived } = useSessionArchive(client);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [projects, setProjects] = useState<ProjectSummary[]>([]);
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
@@ -457,7 +457,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 								const rowNode = nodes.find((node) => node.id === ref.nodeID);
 								const dot = nodeColorStyle(rowNode?.color)?.dot;
 								const pendingCount = pendingOf(ref.nodeID, ref.session.id);
-								const archived = isArchived(ref.nodeID, ref.session.id);
+								const archived = isMarkedArchived(ref.nodeID, ref.session.id);
 								return (
 									<div
 										key={sessionKey(ref.nodeID, ref.session.id)}

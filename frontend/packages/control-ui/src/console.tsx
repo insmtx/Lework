@@ -79,7 +79,7 @@ export function ControlConsole({
 }: ControlConsoleProps = {}) {
 	const { client, cache } = useControlApi();
 	const offline = useCacheStatus(cache).offline;
-	const { isArchived, setArchived, reload } = useSessionArchive(client);
+	const { isArchived, isMarkedArchived, setArchived, reload } = useSessionArchive(client);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [nodesLoading, setNodesLoading] = useState(true);
 	const [nodesError, setNodesError] = useState<string | null>(null);
@@ -494,7 +494,7 @@ export function ControlConsole({
 				: `${Date.now()}-${Math.random()}`,
 			files,
 		);
-		if (isArchived(selectedNodeID, selectedSessionID)) {
+		if (isMarkedArchived(selectedNodeID, selectedSessionID)) {
 			await setArchived(selectedNodeID, selectedSessionID, false);
 		}
 		setMessagesRefresh((value) => value + 1);
@@ -587,8 +587,9 @@ export function ControlConsole({
 				return row ? row.pending_permissions + (row.pending_forms ?? 0) : 0;
 			}}
 			archivedOf={isArchived}
+			markedArchivedOf={isMarkedArchived}
 			onToggleArchived={(nodeID, sessionID) =>
-				void setArchived(nodeID, sessionID, !isArchived(nodeID, sessionID))
+				void setArchived(nodeID, sessionID, !isMarkedArchived(nodeID, sessionID))
 			}
 			onRefresh={refresh}
 		/>
