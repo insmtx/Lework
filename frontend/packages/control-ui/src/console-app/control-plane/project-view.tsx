@@ -11,17 +11,10 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import {
-	Archive,
-	ArchiveRestore,
-	ChevronLeft,
-	Loader2,
-	Pencil,
-	RefreshCw,
-	Trash2,
-} from "lucide-react";
+import { Archive, ArchiveRestore, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
+import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel, sessionEngine } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
@@ -260,201 +253,208 @@ export function ProjectView({
 	}
 
 	return (
-		<div className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-col gap-4 overflow-y-auto p-6">
-			<header className="space-y-2">
-				<Button variant="ghost" size="sm" className="gap-1.5" onClick={onBack}>
-					<ChevronLeft className="size-4" /> 返回工作区列表
-				</Button>
-				<div className="flex flex-wrap items-center gap-2">
-					<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">
-						{projectDisplayName(project)}
-					</h1>
-					{project.vcs ? <Badge variant="secondary">{project.vcs}</Badge> : null}
-					<code className="min-w-0 flex-1 truncate text-[11px] text-[var(--lework-text-muted)]">
-						{resolved?.canonical ?? project.canonical}
-					</code>
-				</div>
-				<div className="flex flex-wrap items-center gap-2 text-xs">
-					<label className="flex items-center gap-1.5">
-						<span className="text-[var(--lework-text-muted)]">主节点</span>
-						<select
-							aria-label="主节点"
-							className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-							value={primaryValue}
-							onChange={(event) => void changePrimaryNode(event.target.value)}
+		<div className="lework-page">
+			<PageHeader
+				onBack={onBack}
+				title={projectDisplayName(project)}
+				description={resolved?.canonical ?? project.canonical}
+				meta={
+					<>
+						{project.vcs ? <Badge variant="secondary">{project.vcs}</Badge> : null}
+						<span className="lework-chip lework-chip-neutral">
+							{onlineNodeIDs.length}/{project.nodes.length} 个节点在线
+						</span>
+					</>
+				}
+				actions={
+					<>
+						<Button variant="outline" size="sm" onClick={onOpenFiles}>
+							文件
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							onClick={() => {
+								void load();
+								refresh();
+							}}
+							aria-label="刷新会话"
 						>
-							{project.nodes.map((node) => (
-								<option key={node.node_id} value={node.node_id}>
-									{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
-								</option>
-							))}
-						</select>
-					</label>
-					<Button variant="outline" size="sm" onClick={onOpenFiles}>
-						文件
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						onClick={() => {
-							void load();
-							refresh();
-						}}
-						aria-label="刷新会话"
-					>
-						<RefreshCw className="size-3.5" />
-					</Button>
-					{engines.length > 1 ? (
-						<div className="ml-auto flex items-center gap-1">
-							{engines.map((option) => (
-								<Button
-									key={option}
-									type="button"
-									size="sm"
-									variant={engine === option ? "default" : "ghost"}
-									onClick={() => setEngine(option)}
-								>
-									{engineLabel(option)}
-								</Button>
-							))}
-						</div>
-					) : null}
-				</div>
-			</header>
-
-			{loadError ? (
-				<p
-					role="alert"
-					className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-				>
-					{loadError}
-				</p>
-			) : null}
-			{actionError ? (
-				<p
-					role="alert"
-					className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-				>
-					{actionError}
-				</p>
-			) : null}
-
-			<Composer
-				onSend={send}
-				nodeConnected={resolved?.online ?? false}
-				disabledReason={resolved?.online ? undefined : "节点离线，无法继续"}
-				placeholder="描述你想让它完成的任务…"
-				sendLabel="发送任务"
-				textareaLabel="任务内容"
+							<RefreshCw className="size-3.5" />
+						</Button>
+					</>
+				}
 			/>
 
-			<ScheduleSection
-				projectKey={project.key}
-				online={resolved?.online ?? false}
-				onOpenSession={onOpenSession}
-			/>
-
-			<section className="space-y-2">
-				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">会话</h2>
-				{sessionsLoading ? (
-					<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
-				) : sessionsError ? (
+			<div className="lework-page-body">
+				{loadError ? (
 					<p
 						role="alert"
 						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
 					>
-						{sessionsError}
+						{loadError}
 					</p>
-				) : projectSessions.length === 0 ? (
-					<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
-				) : (
-					<div className="overflow-hidden rounded-xl border bg-white">
-						{projectSessions.map((ref) => {
-							const rowNode = nodes.find((node) => node.id === ref.nodeID);
-							const dot = nodeColorStyle(rowNode?.color)?.dot;
-							const pendingCount = pendingOf(ref.nodeID, ref.session.id);
-							const archived = isArchived(ref.nodeID, ref.session.id);
-							return (
-								<div
-									key={sessionKey(ref.nodeID, ref.session.id)}
-									className={cn(
-										"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
-										sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
-									)}
-								>
-									<button
+				) : null}
+				{actionError ? (
+					<p
+						role="alert"
+						className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+					>
+						{actionError}
+					</p>
+				) : null}
+
+				<section className="lework-card space-y-3 p-4 md:p-5">
+					<div className="flex flex-wrap items-center gap-2 text-xs">
+						<label className="flex items-center gap-1.5">
+							<span className="text-[var(--lework-text-muted)]">主节点</span>
+							<select
+								aria-label="主节点"
+								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+								value={primaryValue}
+								onChange={(event) => void changePrimaryNode(event.target.value)}
+							>
+								{project.nodes.map((node) => (
+									<option key={node.node_id} value={node.node_id}>
+										{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
+									</option>
+								))}
+							</select>
+						</label>
+						{engines.length > 1 ? (
+							<div className="ml-auto flex items-center gap-1">
+								{engines.map((option) => (
+									<Button
+										key={option}
 										type="button"
-										onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
-										className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+										size="sm"
+										variant={engine === option ? "default" : "ghost"}
+										onClick={() => setEngine(option)}
 									>
-										<span
-											className={cn(
-												"min-w-0 flex-1 truncate font-medium",
-												archived && "text-muted-foreground line-through",
-											)}
-										>
-											{ref.session.title?.trim() || "未命名会话"}
-										</span>
-										<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
-											<span className={cn("size-2 rounded-full bg-muted", dot)} />
-											<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
-										</span>
-										<span className="shrink-0 text-[var(--lework-text-subtle)]">
-											{engineLabel(sessionEngine(ref.session))}
-										</span>
-										<span className="shrink-0 text-[var(--lework-text-subtle)]">
-											{formatRelativeTime(ref.session.updatedAt)}
-										</span>
-										{pendingCount > 0 ? (
-											<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-												{pendingCount} 待处理
-											</span>
-										) : null}
-									</button>
-									<Button
-										size="icon-xs"
-										variant="ghost"
-										aria-label={archived ? "取消归档" : "归档会话"}
-										aria-pressed={archived}
-										onClick={() => {
-											void setArchived(ref.nodeID, ref.session.id, !archived);
-										}}
-									>
-										{archived ? (
-											<ArchiveRestore className="size-3.5" />
-										) : (
-											<Archive className="size-3.5" />
-										)}
+										{engineLabel(option)}
 									</Button>
-									<Button
-										size="icon-xs"
-										variant="ghost"
-										aria-label="重命名会话"
-										onClick={() => {
-											setRenameDraft(ref.session.title ?? "");
-											setActionError(null);
-											setDialog({ kind: "rename", ref });
-										}}
-									>
-										<Pencil className="size-3.5" />
-									</Button>
-									<Button
-										size="icon-xs"
-										variant="ghost"
-										aria-label="删除会话"
-										onClick={() => {
-											setActionError(null);
-											setDialog({ kind: "delete", ref });
-										}}
-									>
-										<Trash2 className="size-3.5" />
-									</Button>
-								</div>
-							);
-						})}
+								))}
+							</div>
+						) : null}
 					</div>
-				)}
-			</section>
+					<Composer
+						onSend={send}
+						nodeConnected={resolved?.online ?? false}
+						disabledReason={resolved?.online ? undefined : "节点离线，无法继续"}
+						placeholder="描述你想让它完成的任务…"
+						sendLabel="发送任务"
+						textareaLabel="任务内容"
+					/>
+				</section>
+
+				<ScheduleSection
+					projectKey={project.key}
+					online={resolved?.online ?? false}
+					onOpenSession={onOpenSession}
+				/>
+
+				<section className="space-y-3">
+					<h2 className="lework-section-title">会话</h2>
+					{sessionsLoading ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
+					) : sessionsError ? (
+						<p
+							role="alert"
+							className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+						>
+							{sessionsError}
+						</p>
+					) : projectSessions.length === 0 ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
+					) : (
+						<div className="lework-card overflow-hidden">
+							{projectSessions.map((ref) => {
+								const rowNode = nodes.find((node) => node.id === ref.nodeID);
+								const dot = nodeColorStyle(rowNode?.color)?.dot;
+								const pendingCount = pendingOf(ref.nodeID, ref.session.id);
+								const archived = isArchived(ref.nodeID, ref.session.id);
+								return (
+									<div
+										key={sessionKey(ref.nodeID, ref.session.id)}
+										className={cn(
+											"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
+											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
+										)}
+									>
+										<button
+											type="button"
+											onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
+											className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+										>
+											<span
+												className={cn(
+													"min-w-0 flex-1 truncate font-medium",
+													archived && "text-muted-foreground line-through",
+												)}
+											>
+												{ref.session.title?.trim() || "未命名会话"}
+											</span>
+											<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
+												<span className={cn("size-2 rounded-full bg-muted", dot)} />
+												<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
+											</span>
+											<span className="shrink-0 text-[var(--lework-text-subtle)]">
+												{engineLabel(sessionEngine(ref.session))}
+											</span>
+											<span className="shrink-0 text-[var(--lework-text-subtle)]">
+												{formatRelativeTime(ref.session.updatedAt)}
+											</span>
+											{pendingCount > 0 ? (
+												<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+													{pendingCount} 待处理
+												</span>
+											) : null}
+										</button>
+										<Button
+											size="icon-xs"
+											variant="ghost"
+											aria-label={archived ? "取消归档" : "归档会话"}
+											aria-pressed={archived}
+											onClick={() => {
+												void setArchived(ref.nodeID, ref.session.id, !archived);
+											}}
+										>
+											{archived ? (
+												<ArchiveRestore className="size-3.5" />
+											) : (
+												<Archive className="size-3.5" />
+											)}
+										</Button>
+										<Button
+											size="icon-xs"
+											variant="ghost"
+											aria-label="重命名会话"
+											onClick={() => {
+												setRenameDraft(ref.session.title ?? "");
+												setActionError(null);
+												setDialog({ kind: "rename", ref });
+											}}
+										>
+											<Pencil className="size-3.5" />
+										</Button>
+										<Button
+											size="icon-xs"
+											variant="ghost"
+											aria-label="删除会话"
+											onClick={() => {
+												setActionError(null);
+												setDialog({ kind: "delete", ref });
+											}}
+										>
+											<Trash2 className="size-3.5" />
+										</Button>
+									</div>
+								);
+							})}
+						</div>
+					)}
+				</section>
+			</div>
 
 			<Dialog
 				open={dialog?.kind === "rename"}

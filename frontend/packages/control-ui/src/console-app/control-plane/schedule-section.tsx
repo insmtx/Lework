@@ -219,7 +219,7 @@ export function ScheduleSection({
 	return (
 		<section className="space-y-2">
 			<div className="flex items-center justify-between">
-				<h2 className="text-xs font-medium text-[var(--lework-text-muted)]">计划</h2>
+				<h2 className="lework-section-title">计划</h2>
 				<Button size="sm" variant="outline" onClick={openCreate}>
 					新建
 				</Button>
@@ -245,7 +245,7 @@ export function ScheduleSection({
 			) : schedules.length === 0 ? (
 				<p className="text-xs text-[var(--lework-text-subtle)]">还没有计划</p>
 			) : (
-				<div className="overflow-hidden rounded-xl border bg-white">
+				<div className="lework-card overflow-hidden">
 					{schedules.map((schedule) => (
 						<div
 							key={schedule.id}
