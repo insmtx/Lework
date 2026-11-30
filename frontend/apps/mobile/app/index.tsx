@@ -543,17 +543,24 @@ export default function HomeScreen() {
 								</Pressable>
 							</View>
 							{visibleRecentRows.length > 0 ? (
-								visibleRecentRows.map(({ key, ref, projectName }) => (
-									<SessionRow
-										key={key}
-										nodeID={ref.nodeID}
-										session={ref.session}
-										nodeName={nodeNameByID[ref.nodeID]}
-										nodeColor={nodeColorByID[ref.nodeID]}
-										projectName={projectName}
-										state={sessionState(ref.nodeID, ref.session.id)}
-									/>
-								))
+								visibleRecentRows.map(({ key, ref, projectName }) => {
+									const archived = projects.isArchived(ref.nodeID, ref.session.id);
+									return (
+										<SessionRow
+											key={key}
+											nodeID={ref.nodeID}
+											session={ref.session}
+											nodeName={nodeNameByID[ref.nodeID]}
+											nodeColor={nodeColorByID[ref.nodeID]}
+											projectName={projectName}
+											state={sessionState(ref.nodeID, ref.session.id)}
+											archived={archived}
+											onToggleArchived={() =>
+												void projects.setArchived(ref.nodeID, ref.session.id, !archived)
+											}
+										/>
+									);
+								})
 							) : (
 								<Text style={styles.recentEmpty}>该项目暂无最近会话</Text>
 							)}

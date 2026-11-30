@@ -150,12 +150,14 @@ function ApprovalCard({
 function SessionSwitcher({
 	sessions,
 	currentID,
+	archivedOf,
 	loading,
 	onPick,
 	onClose,
 }: {
 	sessions: Session[];
 	currentID: string;
+	archivedOf: (session: Session) => boolean;
 	loading: boolean;
 	onPick: (id: string) => void;
 	onClose: () => void;
@@ -169,17 +171,24 @@ function SessionSwitcher({
 				<FlatList
 					data={sessions}
 					keyExtractor={(item) => item.id}
-					renderItem={({ item }) => (
-						<Pressable style={styles.sheetItem} onPress={() => onPick(item.id)}>
-							<Text
-								style={[styles.sheetLabel, item.id === currentID && styles.sheetLabelActive]}
-								numberOfLines={1}
-							>
-								{item.title || item.id}
-							</Text>
-							<Text style={styles.sheetTime}>{formatRelativeTime(item.updatedAt)}</Text>
-						</Pressable>
-					)}
+					renderItem={({ item }) => {
+						const archived = archivedOf(item);
+						return (
+							<Pressable style={styles.sheetItem} onPress={() => onPick(item.id)}>
+								<Text
+									style={[
+										styles.sheetLabel,
+										item.id === currentID && styles.sheetLabelActive,
+										archived && styles.sheetLabelArchived,
+									]}
+									numberOfLines={1}
+								>
+									{item.title || item.id}
+								</Text>
+								<Text style={styles.sheetTime}>{formatRelativeTime(item.updatedAt)}</Text>
+							</Pressable>
+						);
+					}}
 					ListEmptyComponent={
 						loading ? (
 							<BrandSpinner size={20} style={styles.sheetLoading} />
@@ -279,8 +288,10 @@ export default function SessionScreen() {
 		// 会话目录就在这台节点上，前缀匹配必须用该节点自己的检出路径。
 		const canonical = project ? projectDirectoryOnNode(project, nodeID) : (current.directory ?? "");
 		if (!key && !canonical) return [current];
-		return selectSiblingSessions(nodeSessions.sessions, key, canonical);
-	}, [current, project, nodeID, nodeSessions.sessions]);
+		return selectSiblingSessions(nodeSessions.sessions, key, canonical, (session) =>
+			projects.isArchived(nodeID, session.id),
+		);
+	}, [current, project, nodeID, nodeSessions.sessions, projects.isArchived]);
 
 	const [draft, setDraft] = useState("");
 	const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
@@ -387,6 +398,10 @@ export default function SessionScreen() {
 					setAttachments([]);
 				},
 			);
+			// 主动发言说明会话还活着，发送成功后才取消归档；发送失败会在上面抛错。
+			if (projects.isArchived(nodeID, sessionID)) {
+				await projects.setArchived(nodeID, sessionID, false);
+			}
 		} catch (caught) {
 			setActionError(caught instanceof Error ? caught.message : "failed to send");
 		} finally {
@@ -584,6 +599,7 @@ export default function SessionScreen() {
 				<SessionSwitcher
 					sessions={siblings}
 					currentID={sessionID}
+					archivedOf={(session) => projects.isArchived(nodeID, session.id)}
 					loading={nodeSessions.loading}
 					onPick={(id) => {
 						setSwitcherOpen(false);
@@ -712,6 +728,7 @@ function createStyles(theme: Theme) {
 		},
 		sheetLabel: { flex: 1, fontSize: 15, color: colors.text },
 		sheetLabelActive: { fontWeight: "700", color: colors.accent },
+		sheetLabelArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		sheetTime: { fontSize: 11, color: colors.textMuted },
 		sheetLoading: { paddingVertical: 24 },
 	});

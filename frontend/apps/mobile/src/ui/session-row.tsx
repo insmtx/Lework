@@ -26,6 +26,8 @@ export function SessionRow({
 	nodeColor,
 	projectName,
 	state,
+	archived = false,
+	onToggleArchived,
 }: {
 	nodeID: string;
 	session: Session;
@@ -34,6 +36,8 @@ export function SessionRow({
 	/** 跨项目列表（如首页）传项目名；项目页自身已有上下文，不必传。 */
 	projectName?: string;
 	state?: SessionState;
+	archived?: boolean;
+	onToggleArchived?: () => void;
 }) {
 	const styles = useThemedStyles(createStyles);
 	const { isUnread } = useAppShell();
@@ -43,23 +47,36 @@ export function SessionRow({
 		.join(" · ");
 
 	return (
-		<Pressable
-			style={[styles.row, { borderLeftColor: nodeColorSwatch(nodeColor) ?? "transparent" }]}
-			onPress={() => router.push(sessionRoute(nodeID, session.id))}
-		>
+		<View style={[styles.row, { borderLeftColor: nodeColorSwatch(nodeColor) ?? "transparent" }]}>
 			<RowSweep state={state} color={nodeColorSwatch(nodeColor)} />
 			<View style={styles.titleRow}>
-				<Text style={styles.title} numberOfLines={1}>
-					{session.title || session.id}
-				</Text>
+				{onToggleArchived ? (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={archived ? "取消归档" : "归档会话"}
+						accessibilityState={{ selected: archived }}
+						hitSlop={8}
+						onPress={onToggleArchived}
+					>
+						<Text style={styles.toggle}>{archived ? "✓" : "○"}</Text>
+					</Pressable>
+				) : null}
+				<Pressable
+					style={styles.body}
+					onPress={() => router.push(sessionRoute(nodeID, session.id))}
+				>
+					<Text style={[styles.title, archived && styles.titleArchived]} numberOfLines={1}>
+						{session.title || session.id}
+					</Text>
+					<View style={styles.metaRow}>
+						<Text style={styles.meta} numberOfLines={1}>
+							{meta}
+						</Text>
+						{unread ? <UnreadDot /> : null}
+					</View>
+				</Pressable>
 			</View>
-			<View style={styles.metaRow}>
-				<Text style={styles.meta} numberOfLines={1}>
-					{meta}
-				</Text>
-				{unread ? <UnreadDot /> : null}
-			</View>
-		</Pressable>
+		</View>
 	);
 }
 
@@ -77,8 +94,11 @@ function createStyles(theme: Theme) {
 			// 扫光只铺在行内，不溢到相邻会话。
 			overflow: "hidden",
 		},
-		titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+		titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+		body: { flex: 1, gap: 2 },
+		toggle: { width: 18, textAlign: "center", fontSize: 14, color: colors.textMuted },
 		title: { flex: 1, fontSize: 15, color: colors.text },
+		titleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
 		metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
 		meta: { flex: 1, fontSize: 12, color: colors.textMuted },
 	});
