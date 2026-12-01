@@ -169,7 +169,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/claim/{code}", a.handleClaimCode)
 	a.nodeRoute(mux, "GET /api/nodes/{id}", a.handleGetNode)
 	a.nodeRoute(mux, "PATCH /api/nodes/{id}", a.handleUpdateNode)
-	a.nodeRoute(mux, "DELETE /api/nodes/{id}", a.handleDeleteNode)
+	// 删除不走 nodeRoute：管理员要能清理没有成员行的「未认领」节点，而
+	// nodeRoute 的成员判定会先把这类请求挡成 404。归属与管理员分支在
+	// handler 内判定。
+	mux.HandleFunc("DELETE /api/nodes/{id}", a.handleDeleteNode)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/health", a.handleNodeHealth)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/engines", a.handleListEngines)
 	a.nodeRoute(mux, "POST /api/nodes/{id}/engines/{engine}/{action}", a.handleEngineLifecycle)

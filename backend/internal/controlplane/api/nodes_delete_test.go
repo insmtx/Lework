@@ -107,6 +107,50 @@ func TestDeleteNodeRejectsNonOwner(t *testing.T) {
 	}
 }
 
+func TestDeleteNodeAdminRemovesUnclaimed(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	admin := createTestUser(t, env, "admin@example.com", testLoginPassword, "admin", "active")
+	rec, _, _ := env.addNode("legacy-box")
+
+	// 管理员能在列表里看到未认领节点，也必须能把它删掉，否则界面上「移除」
+	// 按钮点了只会得到 404。
+	p := authz.Principal{Kind: authz.KindUser, UserID: admin.ID, Role: "admin"}
+	if res := env.doAs(p, http.MethodDelete, "/api/nodes/"+rec.ID, ""); res.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d, want 204; body=%s", res.Code, res.Body.String())
+	}
+	if _, found, _ := env.store.NodeByID(context.Background(), rec.ID); found {
+		t.Fatal("unclaimed node must be gone after delete")
+	}
+}
+
+func TestDeleteNodeAdminCannotRemoveClaimedNodeOfAnotherUser(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	owner := createTestUser(t, env, "owner@example.com", testLoginPassword, "user", "active")
+	admin := createTestUser(t, env, "admin@example.com", testLoginPassword, "admin", "active")
+	rec := ownedNode(t, env, owner.ID, "box")
+
+	p := authz.Principal{Kind: authz.KindUser, UserID: admin.ID, Role: "admin"}
+	if res := env.doAs(p, http.MethodDelete, "/api/nodes/"+rec.ID, ""); res.Code != http.StatusNotFound {
+		t.Fatalf("admin delete of another user's node = %d, want 404", res.Code)
+	}
+	if _, found, _ := env.store.NodeByID(context.Background(), rec.ID); !found {
+		t.Fatal("claimed node must survive an admin delete")
+	}
+}
+
+func TestDeleteNodeNonAdminCannotRemoveUnclaimed(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	stranger := createTestUser(t, env, "stranger@example.com", testLoginPassword, "user", "active")
+	rec, _, _ := env.addNode("legacy-box")
+
+	if res := env.doAs(userPrincipal(stranger.ID), http.MethodDelete, "/api/nodes/"+rec.ID, ""); res.Code != http.StatusNotFound {
+		t.Fatalf("stranger delete of unclaimed node = %d, want 404", res.Code)
+	}
+	if _, found, _ := env.store.NodeByID(context.Background(), rec.ID); !found {
+		t.Fatal("unclaimed node must survive a non-admin delete")
+	}
+}
+
 func TestDeleteNodeClosesLiveConnection(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	owner := createTestUser(t, env, "owner@example.com", testLoginPassword, "user", "active")

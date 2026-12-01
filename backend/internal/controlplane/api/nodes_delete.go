@@ -20,9 +20,10 @@ const nodeMemberRevokedEventType = "node.member.revoked"
 
 // handleDeleteNode 把节点从账号里摘掉，并清理它留下的全部衍生数据。
 //
-// nodeRoute 只保证「是成员」，这里再要求 owner：member 能使用节点但不能让
-// 它从所有人的列表里消失。部署级身份（local / admin_token）没有账号可写
-// 归属，同样拒绝——它的管理路径留给后续运维接口。
+// 已归属节点只有 owner 能删：member 能使用节点但不能让它从所有人的列表里消失。
+// 未认领节点没有 owner 行，管理员账号（能看见它们）可以直接清掉；普通账号仍然
+// 拿到与「不存在」相同的 404。部署级身份（local / admin_token）没有账号可写
+// 归属，仍然拒绝——它的管理路径留给后续运维接口。
 func (a *API) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	principal := a.principal(r)
 	if principal.Kind != authz.KindUser || principal.UserID == "" {
@@ -35,8 +36,23 @@ func (a *API) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case errors.Is(err, store.ErrNodeNotFound):
-		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
-		return
+		// DeleteNodeForOwner 把「不是成员」与「节点不存在」合并成 NotFound。
+		// 未认领节点没有成员行，只有管理员能看见并清理它；普通账号继续 404。
+		if !principal.IsAdmin() {
+			writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+			return
+		}
+		err = a.store.DeleteUnclaimedNode(r.Context(), nodeID)
+		switch {
+		case err == nil:
+		case errors.Is(err, store.ErrNodeNotFound):
+			writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+			return
+		default:
+			logs.Warnf("api: delete unclaimed node %q: %v", nodeID, err)
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
 	case errors.Is(err, store.ErrNodeNotOwner):
 		writeAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
 		return

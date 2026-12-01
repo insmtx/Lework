@@ -102,3 +102,53 @@ func (s *Store) DeleteNodeForOwner(ctx context.Context, nodeID, userID string) e
 		return nil
 	})
 }
+
+// DeleteUnclaimedNode 删除一台没有任何归属行的节点。
+//
+// 管理员能看到这类历史遗留节点，也必须能清理它们；但一旦节点已有成员行，
+// 删除就只允许 owner 走 DeleteNodeForOwner——管理员不能把别人的节点从列表里
+// 抹掉。这里对已归属节点返回 ErrNodeNotFound，保持与「不是你的节点」同一个
+// 对外结果，不泄漏节点存在性。
+func (s *Store) DeleteUnclaimedNode(ctx context.Context, nodeID string) error {
+	if strings.TrimSpace(nodeID) == "" {
+		return errors.New("node id is required")
+	}
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var members int64
+		if err := tx.Model(&NodeMember{}).Where("node_id = ?", nodeID).Count(&members).Error; err != nil {
+			return fmt.Errorf("count node members: %w", err)
+		}
+		if members > 0 {
+			return ErrNodeNotFound
+		}
+
+		if err := tx.Where("node_id = ?", nodeID).Delete(&NodeClaim{}).Error; err != nil {
+			return fmt.Errorf("delete node claims: %w", err)
+		}
+		if err := tx.Where("node_id = ?", nodeID).Delete(&ProjectIndex{}).Error; err != nil {
+			return fmt.Errorf("delete project index: %w", err)
+		}
+		if err := tx.Model(&ProjectPreference{}).
+			Where("primary_node_id = ?", nodeID).
+			Where("project_key LIKE ?", "u/%").
+			UpdateColumn("primary_node_id", "").Error; err != nil {
+			return fmt.Errorf("clear project primary node: %w", err)
+		}
+		// 没有成员行，所以只可能残留历史命名空间（无账号前缀）的偏好。
+		for _, key := range []string{"inbox.dir.", nodeAliasKeyPrefix, nodeColorKeyPrefix} {
+			if err := tx.Where("key = ?", key+nodeID).Delete(&Preference{}).Error; err != nil {
+				return fmt.Errorf("delete legacy preference: %w", err)
+			}
+		}
+
+		res := tx.Where("id = ?", nodeID).Delete(&Node{})
+		if res.Error != nil {
+			return fmt.Errorf("delete node: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return ErrNodeNotFound
+		}
+		return nil
+	})
+}
