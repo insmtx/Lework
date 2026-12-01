@@ -31,6 +31,8 @@ const custom: Preferences = {
 	processDisplay: "full",
 	toolDisplay: "expanded",
 	fontSize: "large",
+	speechVoiceID: "com.apple.voice.compact.zh-CN.Tingting",
+	speechRate: 1.25,
 };
 
 describe("normalizePreferences", () => {
@@ -63,6 +65,23 @@ describe("normalizePreferences", () => {
 	it("非对象输入整体回落到默认值", () => {
 		expect(normalizePreferences("dark")).toEqual(DEFAULT_PREFERENCES);
 		expect(normalizePreferences([])).toEqual(DEFAULT_PREFERENCES);
+	});
+
+	it("朗读偏好默认系统音色与标准语速", () => {
+		expect(DEFAULT_PREFERENCES.speechVoiceID).toBeNull();
+		expect(DEFAULT_PREFERENCES.speechRate).toBe(1);
+		expect(normalizePreferences({})).toMatchObject({ speechVoiceID: null, speechRate: 1 });
+	});
+
+	it("非法音色与越界语速被纠正", () => {
+		expect(normalizePreferences({ speechVoiceID: 42, speechRate: 9 })).toEqual({
+			...DEFAULT_PREFERENCES,
+			speechRate: 2,
+		});
+		expect(normalizePreferences({ speechVoiceID: "", speechRate: 0.1 })).toEqual({
+			...DEFAULT_PREFERENCES,
+			speechRate: 0.5,
+		});
 	});
 });
 

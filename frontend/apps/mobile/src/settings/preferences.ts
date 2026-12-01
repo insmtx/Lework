@@ -1,3 +1,4 @@
+import { normalizeSpeechRate } from "@lework/api";
 import type { ThemeMode } from "../theme/theme";
 import type { KeyValueStore } from "./settings";
 
@@ -26,6 +27,10 @@ export interface Preferences {
 	processDisplay: ProcessDisplay;
 	toolDisplay: ToolDisplay;
 	fontSize: FontSize;
+	/** 朗读使用的系统音色标识；null 表示系统默认。 */
+	speechVoiceID: string | null;
+	/** 朗读语速，四档之一；非法值由 normalizeSpeechRate 兜底。 */
+	speechRate: number;
 }
 
 export interface PreferencesStore {
@@ -41,6 +46,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
 	processDisplay: "brief",
 	toolDisplay: "collapsed",
 	fontSize: "standard",
+	speechVoiceID: null,
+	speechRate: 1,
 };
 
 /**
@@ -105,6 +112,11 @@ export function normalizePreferences(raw: unknown): Preferences {
 			FONT_SIZES,
 			DEFAULT_PREFERENCES.fontSize,
 		),
+		speechVoiceID:
+			typeof parsed.speechVoiceID === "string" && parsed.speechVoiceID !== ""
+				? parsed.speechVoiceID
+				: null,
+		speechRate: normalizeSpeechRate(parsed.speechRate),
 	};
 }
 

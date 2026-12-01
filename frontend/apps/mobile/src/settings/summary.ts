@@ -65,3 +65,16 @@ export function describeServer(baseUrl: string | undefined): string {
 export function describeAccount(email: string | undefined): string {
 	return email && email !== "" ? email : "登录 / 注册";
 }
+
+const SPEECH_RATE_LABELS: Record<string, string> = {
+	"0.75": "慢",
+	"1": "标准",
+	"1.25": "较快",
+	"1.5": "快",
+};
+
+/** describeSpeech 生成「语音」菜单行的当前值；音色标识太长，只说明是否自定义。 */
+export function describeSpeech(preferences: Preferences): string {
+	const voice = preferences.speechVoiceID ? "自定义音色" : "系统默认";
+	return `${voice} · ${SPEECH_RATE_LABELS[String(preferences.speechRate)] ?? "标准"}`;
+}

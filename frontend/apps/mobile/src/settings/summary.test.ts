@@ -7,6 +7,7 @@ import {
 	describeProcess,
 	describeReminder,
 	describeServer,
+	describeSpeech,
 } from "./summary";
 
 const prefs: Preferences = {
@@ -74,5 +75,17 @@ describe("describeAccount", () => {
 		expect(describeAccount("a@example.com")).toBe("a@example.com");
 		expect(describeAccount("")).toBe("登录 / 注册");
 		expect(describeAccount(undefined)).toBe("登录 / 注册");
+	});
+});
+
+describe("describeSpeech", () => {
+	it("默认显示系统默认与标准语速", () => {
+		expect(describeSpeech(DEFAULT_PREFERENCES)).toBe("系统默认 · 标准");
+	});
+
+	it("选了音色与其它档位时反映当前值", () => {
+		expect(describeSpeech({ ...prefs, speechVoiceID: "v1", speechRate: 1.25 })).toBe(
+			"自定义音色 · 较快",
+		);
 	});
 });
