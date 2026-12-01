@@ -1,6 +1,11 @@
 "use client";
 
-import { normalizeSpeechRate, SPEECH_RATES, type SpeechSettings } from "@lework/api";
+import {
+	DEFAULT_SPEECH_SETTINGS,
+	normalizeSpeechRate,
+	SPEECH_RATES,
+	type SpeechSettings,
+} from "@lework/api";
 import {
 	isPrivateDeployment,
 	readServerAddress,
@@ -83,11 +88,18 @@ export function ControlSettingsView({
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
 	const [status, setStatus] = useState<Status>("checking");
 	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
-	const [speech, setSpeech] = useState<SpeechSettings>(() => ({
-		voiceID: readStoredSpeechVoice(),
-		rate: normalizeSpeechRate(readStoredSpeechRate()),
-	}));
+	const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
 	const [voices, setVoices] = useState<SpeechVoice[]>([]);
+
+	// 朗读偏好也只在客户端读，理由同下面的地址：SSR 时不存在 localStorage。
+	useEffect(() => {
+		const stored: SpeechSettings = {
+			voiceID: readStoredSpeechVoice(),
+			rate: normalizeSpeechRate(readStoredSpeechRate()),
+		};
+		setSpeech(stored);
+		setCurrentSpeechSettings(stored);
+	}, []);
 
 	useEffect(() => {
 		setVoices(listSpeechVoices());

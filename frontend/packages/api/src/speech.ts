@@ -22,10 +22,26 @@ const IDLE_FLUSH_MS = 1000;
 
 /** normalizeSpeechRate 兜住存储里的旧值与手改值；非法值回默认，越界夹回范围。 */
 export function normalizeSpeechRate(value: unknown): number {
-	if (typeof value !== "number" || !Number.isFinite(value)) {
+	// 分段控件与 localStorage 给的都是字符串，先按数字解析再校验。
+	const rate = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+	if (typeof rate !== "number" || !Number.isFinite(rate)) {
 		return DEFAULT_SPEECH_SETTINGS.rate;
 	}
-	return Math.min(RATE_MAX, Math.max(RATE_MIN, value));
+	return Math.min(RATE_MAX, Math.max(RATE_MIN, rate));
+}
+
+/**
+ * resolveSpeechVoice 决定这次朗读用什么音色。
+ *
+ * 存下的音色可能在换设备或系统升级后消失；available 为 null 表示语音列表
+ * 还没加载好，此时不拦截，避免第一句用不上用户选的音色。
+ */
+export function resolveSpeechVoice(
+	requested: string | null,
+	available: readonly string[] | null,
+): string | null {
+	if (requested === null || available === null) return requested;
+	return available.includes(requested) ? requested : null;
 }
 
 export interface SpeechFeeder {
@@ -41,6 +57,22 @@ const FENCE_LINE = /^\s*(```|~~~)/;
 const FENCE_PREFIX = /^\s*(`{1,2}|~{1,2})$/;
 
 /**
+ * insideUrl 判断句末符号是否落在裸 URL 里。
+ *
+ * 切句发生在 URL 替换成「链接」之前，`?`、`;`、`!` 这些合法句末符
+ * 也常出现在 URL 中；不跳过就会把链接尾巴念成 "b=c"。
+ */
+function insideUrl(text: string, index: number): boolean {
+	let start = index;
+	while (start > 0) {
+		const char = text[start - 1];
+		if (char === " " || char === "\n" || char === "\t") break;
+		start--;
+	}
+	return /^https?:\/\//.test(text.slice(start, index));
+}
+
+/**
  * createSpeechFeeder 逐块解析流式文本。
  *
  * 代码块按行识别，跨多次 push 也保持“是否在代码块内”的状态，避免把源码念出来。
@@ -53,6 +85,7 @@ export function createSpeechFeeder(options?: { markdown?: boolean }): SpeechFeed
 	let lineBuffer = "";
 	let atLineStart = true;
 	let buffer = "";
+	const scan = new RegExp(SENTENCE_END.source, "g");
 
 	function normalizeChunk(raw: string): string {
 		if (!markdown) return raw.replace(/\s+/g, " ").trim();
@@ -94,9 +127,17 @@ export function createSpeechFeeder(options?: { markdown?: boolean }): SpeechFeed
 
 	function drain(out: string[]): void {
 		while (true) {
-			const match = SENTENCE_END.exec(buffer);
-			if (!match) return;
-			const end = match.index + match[0].length;
+			scan.lastIndex = 0;
+			let end = -1;
+			let found = scan.exec(buffer);
+			while (found !== null) {
+				if (!insideUrl(buffer, found.index)) {
+					end = found.index + found[0].length;
+					break;
+				}
+				found = scan.exec(buffer);
+			}
+			if (end < 0) return;
 			emit(out, buffer.slice(0, end));
 			buffer = buffer.slice(end);
 		}
@@ -218,6 +259,7 @@ export function createSpeechReader(
 	let feeder = createSpeechFeeder();
 	let queue: string[] = [];
 	let busy = false;
+	let finalized = false;
 	let generation = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const listeners = new Set<(key: string | null) => void>();
@@ -233,21 +275,39 @@ export function createSpeechReader(
 		}
 	}
 
+	/** finish 是“读完”而不是“被叫停”：队列排空后回到闲置，图标才不会一直显示停止。 */
+	function finish(): void {
+		generation++;
+		clearTimer();
+		finalized = false;
+		activeKey = null;
+		emit();
+	}
+
 	function pump(): void {
-		if (busy || queue.length === 0) return;
+		if (busy || queue.length === 0) {
+			if (!busy && finalized) finish();
+			return;
+		}
 		const chunk = queue.shift();
 		if (chunk === undefined) return;
 		const gen = generation;
 		busy = true;
-		engine.speak(chunk, getSettings(), () => {
+		try {
+			engine.speak(chunk, getSettings(), () => {
+				if (gen !== generation) return;
+				busy = false;
+				pump();
+			});
+		} catch {
+			// 引擎抛错（如系统缺这个音色）时当作读完，避免整条队列永久卡住。
 			if (gen !== generation) return;
 			busy = false;
 			pump();
-		});
+		}
 	}
 
 	function enqueue(chunks: string[]): void {
-		if (chunks.length === 0) return;
 		queue.push(...chunks);
 		pump();
 	}
@@ -255,6 +315,7 @@ export function createSpeechReader(
 	function release(): void {
 		generation++;
 		clearTimer();
+		finalized = false;
 		queue = [];
 		busy = false;
 		if (activeKey !== null) engine.stop();
@@ -264,11 +325,13 @@ export function createSpeechReader(
 		enqueue(feeder.push(target.text));
 		clearTimer();
 		if (target.done) {
+			finalized = true;
 			enqueue(feeder.end());
 			return;
 		}
 		timer = setTimeout(() => {
 			timer = null;
+			finalized = true;
 			enqueue(feeder.end());
 		}, IDLE_FLUSH_MS);
 	}

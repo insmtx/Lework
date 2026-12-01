@@ -5,6 +5,7 @@ import {
 	createSpeechReader,
 	DEFAULT_SPEECH_SETTINGS,
 	normalizeSpeechRate,
+	resolveSpeechVoice,
 	type SpeechEngine,
 	type SpeechSettings,
 } from "./speech";
@@ -27,6 +28,28 @@ describe("normalizeSpeechRate", () => {
 		expect(normalizeSpeechRate(Number.NaN)).toBe(1);
 		expect(normalizeSpeechRate(0.1)).toBe(0.5);
 		expect(normalizeSpeechRate(9)).toBe(2);
+	});
+
+	it("接受分段控件与存储传来的数字字符串", () => {
+		expect(normalizeSpeechRate("0.75")).toBe(0.75);
+		expect(normalizeSpeechRate("1.25")).toBe(1.25);
+		expect(normalizeSpeechRate(" 1.5 ")).toBe(1.5);
+		expect(normalizeSpeechRate("")).toBe(1);
+	});
+});
+
+describe("resolveSpeechVoice", () => {
+	it("未选音色时用系统默认", () => {
+		expect(resolveSpeechVoice(null, ["a"])).toBeNull();
+	});
+
+	it("列表未就绪时不拦截已存音色", () => {
+		expect(resolveSpeechVoice("a", null)).toBe("a");
+	});
+
+	it("音色存在时保留，不存在时回落默认", () => {
+		expect(resolveSpeechVoice("a", ["a", "b"])).toBe("a");
+		expect(resolveSpeechVoice("gone", ["a", "b"])).toBeNull();
 	});
 });
 
@@ -56,6 +79,20 @@ describe("createSpeechFeeder", () => {
 		const joined = collect(["看 https://example.com/a?b=c 这个"]).join(" ");
 		expect(joined).toContain("链接");
 		expect(joined).not.toContain("https");
+	});
+
+	it("URL 内的问号与分号不提前断句", () => {
+		expect(collect(["看 https://example.com/a?b=c;d 这个"])).toEqual(["看 链接 这个"]);
+	});
+
+	it("围栏标记拆在两次 push 之间也不会念代码", () => {
+		const fence = "前。\n```ts\nconst a = 1;\n```\n后。";
+		const opening = collect([fence.slice(0, fence.indexOf("```ts") + 2), fence]);
+		const closing = collect([fence.slice(0, fence.lastIndexOf("```") + 2), fence]);
+		for (const chunks of [opening, closing]) {
+			expect(chunks.join(" ")).toContain("后。");
+			expect(chunks.join(" ")).not.toContain("const a");
+		}
 	});
 
 	it("纯文本模式保留源码符号", () => {
@@ -127,6 +164,58 @@ describe("createSpeechReader", () => {
 		reader.stop();
 		first?.done();
 		expect(calls).toHaveLength(1);
+		expect(reader.activeKey()).toBeNull();
+	});
+
+	it("切换目标后迟到的 onDone 不会顶掉新目标", () => {
+		const { engine, calls } = fakeEngine();
+		const reader = createSpeechReader(engine, () => settings);
+		reader.toggle({ key: "a", text: "一。二。", done: true });
+		reader.toggle({ key: "b", text: "三。", done: true });
+		calls[0]?.done();
+		expect(calls.map((call) => call.text)).toEqual(["一。", "三。"]);
+		expect(reader.activeKey()).toBe("b");
+	});
+
+	it("读完最后一句后回到闲置并通知订阅者", () => {
+		const { engine, calls } = fakeEngine();
+		const reader = createSpeechReader(engine, () => settings);
+		const seen: Array<string | null> = [];
+		reader.subscribe((key) => seen.push(key));
+		reader.toggle({ key: "a", text: "一。", done: true });
+		calls[0]?.done();
+		expect(seen).toEqual(["a", null]);
+		expect(reader.activeKey()).toBeNull();
+	});
+
+	it("流式静默冲刷读完后也回到闲置", () => {
+		vi.useFakeTimers();
+		try {
+			const { engine, calls } = fakeEngine();
+			const reader = createSpeechReader(engine, () => settings);
+			reader.toggle({ key: "a", text: "半句", done: false });
+			vi.advanceTimersByTime(1000);
+			calls[0]?.done();
+			expect(reader.activeKey()).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("引擎同步抛错不会把队列卡死", () => {
+		const spoken: string[] = [];
+		const engine: SpeechEngine = {
+			speak(text) {
+				spoken.push(text);
+				throw new Error("boom");
+			},
+			stop() {
+				// 不需要停止
+			},
+		};
+		const reader = createSpeechReader(engine, () => settings);
+		reader.toggle({ key: "a", text: "一。二。", done: true });
+		expect(spoken).toEqual(["一。", "二。"]);
 		expect(reader.activeKey()).toBeNull();
 	});
 
