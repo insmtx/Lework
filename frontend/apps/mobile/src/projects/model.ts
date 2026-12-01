@@ -321,6 +321,25 @@ export function resolveSelectionTarget(
 }
 
 /**
+ * resolveDefaultProjectSelection 把账号偏好里的默认项目落到一个显式选择。
+ *
+ * 默认项目不存在或所有节点离线时返回 null，让首页继续使用「我的目录」，
+ * 而不是把一个不可用的目标塞进选择状态。
+ */
+export function resolveDefaultProjectSelection(
+	projects: ProjectSummary[],
+	defaultProjectKey: string,
+	onlineNodeIDs: string[],
+): TaskSelection | null {
+	if (!defaultProjectKey) return null;
+	const project = projects.find((item) => item.key === defaultProjectKey);
+	if (!project) return null;
+	const target = resolveTarget(project, onlineNodeIDs);
+	if (!target.nodeID) return null;
+	return { nodeID: target.nodeID, projectKey: project.key };
+}
+
+/**
  * findProjectForSession 反查会话属于哪个聚合项目。
  *
  * 会话只带 OpenCode 的 projectID，而「global」被多个无提交仓库共享，

@@ -18,12 +18,22 @@ export interface OptionSheetItem {
 	disabled?: boolean;
 }
 
+export interface OptionSheetAction {
+	label: string;
+	/** 第二行说明，通常是这次操作的后果。 */
+	detail?: string;
+	disabled?: boolean;
+	onPress?: () => void;
+}
+
 export interface OptionSheetProps {
 	visible: boolean;
 	title: string;
 	subtitle?: string;
 	items: OptionSheetItem[];
 	emptyText?: string;
+	/** 列表之后的固定操作，用来承载「设为默认」这类不改变当前选择的操作。 */
+	footerAction?: OptionSheetAction;
 	onSelect: (key: string) => void;
 	onClose: () => void;
 }
@@ -85,6 +95,22 @@ export function OptionSheet(props: OptionSheetProps) {
 							))}
 						</ScrollView>
 					)}
+					{props.footerAction ? (
+						<Pressable
+							disabled={props.footerAction.disabled}
+							onPress={props.footerAction.onPress}
+							style={[styles.footerAction, props.footerAction.disabled && styles.itemDisabled]}
+						>
+							<View style={styles.itemMain}>
+								<Text style={styles.actionLabel}>{props.footerAction.label}</Text>
+								{props.footerAction.detail ? (
+									<Text numberOfLines={1} style={styles.detail}>
+										{props.footerAction.detail}
+									</Text>
+								) : null}
+							</View>
+						</Pressable>
+					) : null}
 				</View>
 			</View>
 		</Modal>
@@ -107,7 +133,8 @@ function createStyles(theme: Theme) {
 		title: { fontSize: 16, fontWeight: "600", color: colors.text },
 		subtitle: { fontSize: 12, color: colors.textSecondary },
 		empty: { paddingVertical: 24, fontSize: 13, color: colors.textSecondary, textAlign: "center" },
-		list: { marginTop: 4 },
+		// 列表可以被压缩，保证底部的固定操作始终露出来。
+		list: { marginTop: 4, flexShrink: 1 },
 		item: {
 			flexDirection: "row",
 			alignItems: "center",
@@ -126,5 +153,12 @@ function createStyles(theme: Theme) {
 		detail: { fontSize: 12, color: colors.textSecondary },
 		status: { fontSize: 12, color: colors.textMuted },
 		check: { fontSize: 14, color: colors.accent },
+		footerAction: {
+			marginTop: 4,
+			paddingVertical: 12,
+			borderTopWidth: 1,
+			borderTopColor: colors.borderSubtle,
+		},
+		actionLabel: { fontSize: 15, fontWeight: "600", color: colors.accent },
 	});
 }

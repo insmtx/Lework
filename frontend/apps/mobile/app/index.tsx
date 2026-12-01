@@ -28,6 +28,7 @@ import {
 	projectDisplayName,
 	projectNameError,
 	projectsOnNode,
+	resolveDefaultProjectSelection,
 	resolveSelectionTarget,
 	type TaskSelection,
 } from "../src/projects/model";
@@ -38,7 +39,7 @@ import { useTheme, useThemedStyles } from "../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../src/ui/app-shell-context";
 import { ComposerBar, ComposerChip } from "../src/ui/composer-bar";
 import { BrandSpinner } from "../src/ui/loading";
-import { OptionSheet, type OptionSheetItem } from "../src/ui/option-sheet";
+import { OptionSheet, type OptionSheetAction, type OptionSheetItem } from "../src/ui/option-sheet";
 import { SessionRow } from "../src/ui/session-row";
 import { DrawerButton } from "../src/ui/top-bar";
 
@@ -60,8 +61,8 @@ const ALL_PROJECTS_OPTION_KEY = "__all_projects__";
  * 首页只做一件事：直接说任务。
  *
  * 没有标题与路径——导航在侧边栏，完整历史在项目页；输入框下方只留几条最近
- * 会话作为继续入口。默认自动挑节点（主节点 → 最近在线）；输入框上方的 chip
- * 允许用户临时指定电脑与项目，选择只在本次停留有效。
+ * 会话作为继续入口。默认自动挑节点（主节点 → 最近在线）；进入时按账号偏好
+ * 定位到默认项目，chip 上的临时选择只在本次停留有效。
  */
 export default function HomeScreen() {
 	useScreenTitle("新任务");
@@ -89,8 +90,9 @@ export default function HomeScreen() {
 	const moreLoadedInGesture = useRef(false);
 	const [recentFilterOpen, setRecentFilterOpen] = useState(false);
 	const [recentFilterKey, setRecentFilterKey] = useState<string | null>(null);
-	// 显式选择只在本次停留有效，不写偏好；失效时由解析函数自动回退。
+	// 显式选择只在本次停留有效，不自动变成默认；失效时由解析函数自动回退。
 	const [selection, setSelection] = useState<TaskSelection | null>(null);
+	const [settingDefault, setSettingDefault] = useState(false);
 	const [nodeSheetOpen, setNodeSheetOpen] = useState(false);
 	const [projectSheetOpen, setProjectSheetOpen] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
@@ -126,6 +128,39 @@ export default function HomeScreen() {
 				? (projects.projects.find((project) => project.key === target.projectKey) ?? null)
 				: null,
 		[projects.projects, target.projectKey],
+	);
+
+	const defaultSelection = useMemo(
+		() =>
+			resolveDefaultProjectSelection(projects.projects, projects.defaultProjectKey, usableNodeIDs),
+		[projects.projects, projects.defaultProjectKey, usableNodeIDs],
+	);
+	const defaultSelectionRef = useRef(defaultSelection);
+	defaultSelectionRef.current = defaultSelection;
+
+	// 首次进入时等数据就绪再定位；之后每次重新进入都回到默认项目，
+	// 临时选择仍然只属于上一次停留。
+	const defaultApplied = useRef(false);
+	useEffect(() => {
+		if (defaultApplied.current || !projects.defaultProjectKey) return;
+		if (selection) {
+			defaultApplied.current = true;
+			return;
+		}
+		if (projects.loading) return;
+		defaultApplied.current = true;
+		if (defaultSelection) setSelection(defaultSelection);
+	}, [defaultSelection, projects.defaultProjectKey, projects.loading, selection]);
+
+	const focusedOnce = useRef(false);
+	useFocusEffect(
+		useCallback(() => {
+			if (!focusedOnce.current) {
+				focusedOnce.current = true;
+				return;
+			}
+			if (defaultSelectionRef.current) setSelection(defaultSelectionRef.current);
+		}, []),
 	);
 
 	const nodeNameByID = useMemo(
@@ -239,6 +274,7 @@ export default function HomeScreen() {
 				label: projectDisplayName(project),
 				detail: projectDirectoryOnNode(project, target.nodeID),
 				selected: target.projectKey === project.key,
+				status: project.key === projects.defaultProjectKey ? "默认" : undefined,
 			});
 		}
 		if (canCreateProject) {
@@ -252,6 +288,7 @@ export default function HomeScreen() {
 	}, [
 		projects.projects,
 		projects.dirByNode,
+		projects.defaultProjectKey,
 		target.nodeID,
 		target.projectKey,
 		target.pendingName,
@@ -259,6 +296,36 @@ export default function HomeScreen() {
 		canCreateProject,
 		createRoot,
 	]);
+
+	const isDefaultProject =
+		activeProject !== null && activeProject.key === projects.defaultProjectKey;
+	const setActiveProjectAsDefault = useCallback(async () => {
+		if (!activeProject || settingDefault) return;
+		setSettingDefault(true);
+		try {
+			await projects.setDefaultProject(activeProject.key);
+		} catch (caught) {
+			Alert.alert("设置失败", caught instanceof Error ? caught.message : "请稍后重试");
+		} finally {
+			setSettingDefault(false);
+		}
+	}, [activeProject, projects.setDefaultProject, settingDefault]);
+
+	const projectSheetAction = useMemo<OptionSheetAction>(() => {
+		if (!activeProject) {
+			return { label: "设为默认", detail: "先选择一个项目", disabled: true };
+		}
+		const detail = `进入首页时定位到「${projectDisplayName(activeProject)}」`;
+		if (isDefaultProject) {
+			return { label: "已设为默认", detail, disabled: true };
+		}
+		return {
+			label: settingDefault ? "保存中…" : "设为默认",
+			detail,
+			disabled: settingDefault,
+			onPress: () => void setActiveProjectAsDefault(),
+		};
+	}, [activeProject, isDefaultProject, settingDefault, setActiveProjectAsDefault]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -590,6 +657,7 @@ export default function HomeScreen() {
 				subtitle={nodeLabel}
 				items={projectItems}
 				emptyText="这台电脑上还没有目录，先选「我的目录」。"
+				footerAction={projectSheetAction}
 				onSelect={pickProject}
 				onClose={() => setProjectSheetOpen(false)}
 			/>

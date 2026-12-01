@@ -11,6 +11,7 @@ import {
 	projectKeyOf,
 	projectNameError,
 	projectsOnNode,
+	resolveDefaultProjectSelection,
 	resolveInbox,
 	resolveSelectionTarget,
 	resolveTarget,
@@ -499,6 +500,23 @@ describe("resolveSelectionTarget", () => {
 			projectKey: null,
 			reason: "ok",
 		});
+	});
+});
+
+describe("resolveDefaultProjectSelection", () => {
+	it("默认项目在主节点在线时定位到主节点", () => {
+		const repo = project({ key: "repo", primary_node_id: "n2" });
+		expect(resolveDefaultProjectSelection([repo], "repo", ["n1", "n2"])).toEqual({
+			nodeID: "n2",
+			projectKey: "repo",
+		});
+	});
+
+	it("偏好为空、项目不存在或节点离线时返回 null", () => {
+		const repo = project({ key: "repo" });
+		expect(resolveDefaultProjectSelection([repo], "", ["n1"])).toBeNull();
+		expect(resolveDefaultProjectSelection([repo], "missing", ["n1"])).toBeNull();
+		expect(resolveDefaultProjectSelection([repo], "repo", [])).toBeNull();
 	});
 });
 

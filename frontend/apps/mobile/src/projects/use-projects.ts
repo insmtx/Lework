@@ -1,5 +1,6 @@
 import {
 	archivedSessionKeys,
+	DEFAULT_PROJECT_PREFERENCE,
 	isSessionArchived,
 	type NodeView,
 	type ProjectCreateResult,
@@ -38,6 +39,9 @@ export interface ProjectsState {
 	createProject: (nodeID: string, name: string) => Promise<ProjectCreateResult>;
 	setPrimaryNode: (projectKey: string, nodeID: string) => Promise<void>;
 	setInboxDir: (nodeID: string, dir: string) => Promise<void>;
+	/** 进入新任务页时默认定位的项目；空串表示跟随「我的目录」。 */
+	defaultProjectKey: string;
+	setDefaultProject: (projectKey: string) => Promise<void>;
 }
 
 /**
@@ -203,6 +207,16 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		[settings, refresh],
 	);
 
+	const defaultProjectKey = preferences[DEFAULT_PROJECT_PREFERENCE] ?? "";
+	const setDefaultProject = useCallback(
+		async (projectKey: string) => {
+			if (!settings) return;
+			await createClient(settings).setPreference(DEFAULT_PROJECT_PREFERENCE, projectKey);
+			setPreferences((current) => ({ ...current, [DEFAULT_PROJECT_PREFERENCE]: projectKey }));
+		},
+		[settings],
+	);
+
 	return {
 		projects,
 		nodes,
@@ -219,5 +233,7 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		createProject,
 		setPrimaryNode,
 		setInboxDir,
+		defaultProjectKey,
+		setDefaultProject,
 	};
 }
