@@ -112,6 +112,7 @@ Examples:
 	}
 
 	cmd.AddCommand(newServeTokenCommand())
+	cmd.AddCommand(newServeResetPasswordCommand(store.OpenPostgres))
 
 	return cmd
 }
