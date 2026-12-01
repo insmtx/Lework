@@ -3,9 +3,10 @@
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { ChevronUp, Loader2, MessageSquare } from "lucide-react";
+import { ChevronUp, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
+import { useSpeech } from "../use-speech";
 import { Composer } from "./composer";
 import { FormCard } from "./form-card";
 import { PermissionCard } from "./permission-card";
@@ -43,6 +44,13 @@ function roleLabel(role: string): string {
 }
 
 function MessageTurn({ message }: { message: Message }) {
+	const speech = useSpeech({
+		key: message.id,
+		text: message.text ?? "",
+		done: Boolean(message.finish),
+	});
+	const canSpeak = message.role === "assistant" && Boolean(message.text);
+
 	if (message.role === "user") {
 		return (
 			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
@@ -85,6 +93,16 @@ function MessageTurn({ message }: { message: Message }) {
 					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
 						{message.finish}
 					</span>
+				) : null}
+				{canSpeak ? (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
+						onClick={speech.toggle}
+					>
+						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
+					</Button>
 				) : null}
 			</div>
 			{message.text ? (

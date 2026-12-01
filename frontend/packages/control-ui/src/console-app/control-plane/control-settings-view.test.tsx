@@ -13,6 +13,12 @@ const meMock = vi.hoisted(() =>
 		user: { id: "u1", email: "admin@example.com" },
 	}),
 );
+const speechStorageMock = vi.hoisted(() => ({
+	voice: null as string | null,
+	rate: null as number | null,
+	writeVoice: vi.fn(),
+	writeRate: vi.fn(),
+}));
 
 vi.mock("../../context", () => ({
 	useControlApi: () => ({
@@ -39,6 +45,10 @@ vi.mock("@lework/store", () => ({
 	readServerBaseURL: () => "https://cp.example.com/v1",
 	saveServerBaseURL: vi.fn(),
 	testServerConnection: vi.fn(),
+	readStoredSpeechVoice: () => speechStorageMock.voice,
+	readStoredSpeechRate: () => speechStorageMock.rate,
+	writeStoredSpeechVoice: speechStorageMock.writeVoice,
+	writeStoredSpeechRate: speechStorageMock.writeRate,
 }));
 
 import { ControlSettingsView } from "./control-settings-view";
@@ -73,6 +83,10 @@ beforeEach(() => {
 		role: "admin",
 		user: { id: "u1", email: "admin@example.com" },
 	});
+	speechStorageMock.voice = null;
+	speechStorageMock.rate = null;
+	speechStorageMock.writeVoice.mockClear();
+	speechStorageMock.writeRate.mockClear();
 });
 
 afterEach(() => {
@@ -82,6 +96,17 @@ afterEach(() => {
 });
 
 describe("ControlSettingsView", () => {
+	it("persists the speech rate and voice locally", async () => {
+		render(<ControlSettingsView />);
+
+		expect(await screen.findByText("语音")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "较快" }));
+		expect(speechStorageMock.writeRate).toHaveBeenCalledWith(1.25);
+
+		fireEvent.change(screen.getByLabelText("音色"), { target: { value: "" } });
+		expect(speechStorageMock.writeVoice).toHaveBeenCalledWith(null);
+	});
+
 	it("shows the account, address and desktop edit action", async () => {
 		render(<ControlSettingsView editableAddress />);
 		expect(await screen.findByText("admin@example.com")).toBeTruthy();

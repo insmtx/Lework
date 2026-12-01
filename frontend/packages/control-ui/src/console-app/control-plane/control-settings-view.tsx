@@ -1,15 +1,32 @@
 "use client";
 
-import { isPrivateDeployment, readServerAddress } from "@lework/store";
+import { normalizeSpeechRate, SPEECH_RATES, type SpeechSettings } from "@lework/api";
+import {
+	isPrivateDeployment,
+	readServerAddress,
+	readStoredSpeechRate,
+	readStoredSpeechVoice,
+	writeStoredSpeechRate,
+	writeStoredSpeechVoice,
+} from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
+import { listSpeechVoices, type SpeechVoice, subscribeSpeechVoices } from "../../speech-voices";
 import { useThemeMode } from "../../theme/theme-context";
+import { setCurrentSpeechSettings } from "../../use-speech";
 
 type Status = "checking" | "connected" | "failed" | "offline";
+
+const SPEECH_RATE_LABELS: Record<number, string> = {
+	0.75: "慢",
+	1: "标准",
+	1.25: "较快",
+	1.5: "快",
+};
 
 type DesktopUpdatePhase =
 	| "idle"
@@ -66,6 +83,23 @@ export function ControlSettingsView({
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
 	const [status, setStatus] = useState<Status>("checking");
 	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
+	const [speech, setSpeech] = useState<SpeechSettings>(() => ({
+		voiceID: readStoredSpeechVoice(),
+		rate: normalizeSpeechRate(readStoredSpeechRate()),
+	}));
+	const [voices, setVoices] = useState<SpeechVoice[]>([]);
+
+	useEffect(() => {
+		setVoices(listSpeechVoices());
+		return subscribeSpeechVoices(() => setVoices(listSpeechVoices()));
+	}, []);
+
+	const updateSpeech = (next: SpeechSettings) => {
+		setSpeech(next);
+		setCurrentSpeechSettings(next);
+		writeStoredSpeechVoice(next.voiceID);
+		writeStoredSpeechRate(next.rate);
+	};
 
 	// 只在挂载时探测一次，顺便在客户端读地址，避免 SSR 与 localStorage 不一致。
 	useEffect(() => {
@@ -185,6 +219,50 @@ export function ControlSettingsView({
 						</fieldset>
 					</section>
 				) : null}
+
+				<section className="lework-card max-w-2xl space-y-3 p-5">
+					<div>
+						<h2 className="lework-card-title">语音</h2>
+						<p className="mt-1 lework-text-caption">
+							用系统提供的语音朗读回复与文件；音色与语速对下一次朗读生效。
+						</p>
+					</div>
+					<label className="flex items-center gap-3 text-sm">
+						<span className="text-[var(--lework-text-muted)]">音色</span>
+						<select
+							aria-label="音色"
+							className="h-8 min-w-0 flex-1 rounded-md border bg-card px-2 text-sm"
+							value={speech.voiceID ?? ""}
+							onChange={(event) => updateSpeech({ ...speech, voiceID: event.target.value || null })}
+						>
+							<option value="">系统默认</option>
+							{voices.map((voice) => (
+								<option key={voice.id} value={voice.id}>
+									{voice.name}（{voice.language}）
+								</option>
+							))}
+						</select>
+					</label>
+					<fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="语速">
+						{SPEECH_RATES.map((rate) => (
+							<Button
+								key={rate}
+								type="button"
+								size="sm"
+								variant={speech.rate === rate ? "default" : "outline"}
+								aria-pressed={speech.rate === rate}
+								onClick={() => updateSpeech({ ...speech, rate })}
+							>
+								{SPEECH_RATE_LABELS[rate] ?? "标准"}
+							</Button>
+						))}
+					</fieldset>
+					{voices.length === 0 ? (
+						<p className="text-xs text-[var(--lework-text-muted)]">
+							当前系统没有可用的本地语音，朗读会退回默认语音。
+						</p>
+					) : null}
+				</section>
 
 				<DesktopUpdateSection />
 			</div>

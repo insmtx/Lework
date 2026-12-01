@@ -1,11 +1,20 @@
 "use client";
 
 import { Button } from "@lework/ui/components/ui/button";
-import { ChevronLeft, Download, FileText } from "lucide-react";
+import { ChevronLeft, Download, FileText, Square, Volume2 } from "lucide-react";
 import type { FileReadResult } from "../types";
+import { useSpeech } from "../use-speech";
 import { formatBytes } from "./file-paths";
 
 export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: () => void }) {
+	const speech = useSpeech({
+		key: file.path,
+		text: file.encoding === "utf-8" ? file.content : "",
+		done: true,
+		markdown: /\.(md|markdown|mdx)$/i.test(file.path),
+	});
+	const canSpeak = file.encoding === "utf-8" && file.content !== "";
+
 	return (
 		<div className="flex h-full flex-col">
 			<div className="flex items-center gap-2 border-b px-3 py-2">
@@ -16,6 +25,16 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 				) : null}
 				<code className="min-w-0 flex-1 truncate text-xs">{file.path}</code>
 				<span className="text-[11px] text-muted-foreground">{formatBytes(file.size)}</span>
+				{canSpeak ? (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={speech.speaking ? "停止朗读" : "朗读此文件"}
+						onClick={speech.toggle}
+					>
+						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
+					</Button>
+				) : null}
 				{file.encoding === "base64" && !file.truncated ? (
 					<a
 						className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted"
