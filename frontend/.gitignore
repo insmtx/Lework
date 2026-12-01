@@ -9,10 +9,6 @@ out/
 # Turborepo
 .turbo/
 
-# Electron
-apps/desktop/out/
-apps/desktop/build/
-
 # IDE
 .vscode/*
 !.vscode/settings.json
@@ -27,9 +23,6 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
-
-# 打包时从 S3 写入的品牌资源
-apps/desktop/src/renderer/public/brand/
 
 # Logs
 *.log

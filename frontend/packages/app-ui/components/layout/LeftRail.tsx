@@ -1,7 +1,6 @@
 "use client";
 
 import { LEFT_RAIL_MAX_WIDTH, LEFT_RAIL_MIN_WIDTH, useLayoutStore } from "@lework/store";
-import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import {
 	ChevronsLeft,
@@ -9,14 +8,11 @@ import {
 	FolderGit2,
 	MessageSquare,
 	Network,
-	RefreshCcw,
 	Server,
 	Settings,
 	ShieldCheck,
-	X,
 } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
-import { useEffect, useRef, useState } from "react";
 import { APP_LOGO_SRC } from "../../assets";
 import { ProtectedImage } from "../avatar/ProtectedImage";
 import { useBrandIdentity } from "../private-deployment/useBrandIdentity";
@@ -40,10 +36,6 @@ const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; i
 		{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
 	];
 
-type PublicEnv = {
-	readonly VITE_LEWORK_APP_VERSION?: string;
-};
-
 const appVersion = getAppVersion();
 const brandVersionLabel = appVersion.startsWith("v") ? appVersion : `v${appVersion}`;
 
@@ -60,139 +52,6 @@ export function LeftRail({
 	const { leftRailCollapsed, leftRailWidth, setLeftRailCollapsed, setLeftRailWidth } =
 		useLayoutStore((s) => s);
 
-	/* ── Desktop update notifier ── */
-	const [promptOpen, setPromptOpen] = useState(false);
-	const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState | null>(null);
-	const [installing, setInstalling] = useState(false);
-	const [installError, setInstallError] = useState<string | null>(null);
-	const previousPhaseRef = useRef<DesktopUpdateState["phase"] | null>(null);
-	const previousVersionRef = useRef<string | undefined>(undefined);
-	const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const updatePromptSnoozeMs = 5 * 60 * 1000;
-	const updatePromptRefreshMs = 2 * 60 * 1000;
-	const versionUpdateImageSrc = new URL(
-		"../../../../apps/desktop/resources/octopus_version_update.png",
-		import.meta.url,
-	).href;
-	const promptVersion =
-		desktopUpdateState?.downloadedVersion ?? desktopUpdateState?.availableVersion;
-
-	const clearSnoozeTimer = () => {
-		if (snoozeTimerRef.current) {
-			clearTimeout(snoozeTimerRef.current);
-			snoozeTimerRef.current = null;
-		}
-	};
-
-	const openUpdatePrompt = () => {
-		clearSnoozeTimer();
-		setInstallError(null);
-		setPromptOpen(true);
-	};
-
-	const snoozeUpdatePrompt = () => {
-		setPromptOpen(false);
-		if (!promptVersion || installing) return;
-		clearSnoozeTimer();
-		snoozeTimerRef.current = setTimeout(() => {
-			setPromptOpen(true);
-			snoozeTimerRef.current = null;
-		}, updatePromptSnoozeMs);
-	};
-
-	useEffect(() => {
-		const api = getDesktopUpdateApi();
-		if (!api) return;
-
-		let mounted = true;
-
-		void api.getState().then((state) => {
-			if (!mounted) return;
-			setDesktopUpdateState(state);
-			previousPhaseRef.current = state.phase;
-			previousVersionRef.current = state.availableVersion ?? state.downloadedVersion;
-			if (state.phase === "downloaded") {
-				openUpdatePrompt();
-			}
-		});
-
-		const unsubscribe = api.subscribe((state) => {
-			setDesktopUpdateState(state);
-			const previousPhase = previousPhaseRef.current;
-			const previousVersion = previousVersionRef.current;
-			const nextVersion = state.availableVersion ?? state.downloadedVersion;
-
-			if (
-				state.phase === "downloaded" &&
-				(previousPhase !== "downloaded" || previousVersion !== nextVersion)
-			) {
-				openUpdatePrompt();
-			}
-
-			previousPhaseRef.current = state.phase;
-			previousVersionRef.current = nextVersion;
-		});
-
-		return () => {
-			mounted = false;
-			clearSnoozeTimer();
-			unsubscribe();
-		};
-	}, []);
-
-	useEffect(() => {
-		if (!promptOpen) return;
-
-		const api = getDesktopUpdateApi();
-		if (!api) return;
-
-		let cancelled = false;
-
-		const refreshPromptUpdateState = async () => {
-			const state = await api.getState().catch(() => null);
-			if (!state || cancelled) return;
-			setDesktopUpdateState(state);
-
-			if (!state.canCheck || state.phase === "checking" || state.phase === "downloading") {
-				return;
-			}
-
-			const nextState = await api.checkForUpdates().catch(() => null);
-			if (!nextState || cancelled) return;
-			setDesktopUpdateState(nextState);
-		};
-
-		void refreshPromptUpdateState();
-		const intervalId = setInterval(refreshPromptUpdateState, updatePromptRefreshMs);
-
-		return () => {
-			cancelled = true;
-			clearInterval(intervalId);
-		};
-	}, [promptOpen]);
-
-	const handleInstallNow = async () => {
-		setInstalling(true);
-		setInstallError(null);
-		try {
-			const desktopUpdateApi = getDesktopUpdateApi();
-			if (!desktopUpdateApi) {
-				setInstalling(false);
-				setInstallError("当前环境暂不支持自动安装更新");
-				return;
-			}
-
-			const accepted = await desktopUpdateApi.quitAndInstall();
-			if (!accepted) {
-				setInstalling(false);
-				setInstallError("当前还没有可安装的更新");
-			}
-		} catch (error) {
-			setInstalling(false);
-			setInstallError(error instanceof Error ? error.message : "启动安装失败，请稍后重试");
-		}
-	};
-	/* ── end Desktop update notifier ── */
 
 	const handleResizePointerDown = (event: ReactPointerEvent<HTMLHRElement>) => {
 		if (leftRailCollapsed) return;
@@ -342,102 +201,14 @@ export function LeftRail({
 					if (event.key === "ArrowRight") setLeftRailWidth(leftRailWidth + 8);
 				}}
 			/>
-
-			{promptOpen ? (
-				<div className="absolute inset-x-2 bottom-2 z-50 overflow-hidden rounded-2xl border border-[#4F46E5]/20 bg-[#EEEDFF]/95 text-slate-950 shadow-[0_12px_30px_rgba(79,70,229,0.2)] backdrop-blur">
-					<div className="flex">
-						<img
-							src={versionUpdateImageSrc}
-							alt=""
-							className="h-[68px] w-[68px] shrink-0 self-end object-contain object-bottom-left"
-							aria-hidden="true"
-						/>
-						<div className="min-w-0 flex-1 px-2.5 py-2">
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-xs"
-								className="absolute top-1.5 right-2.5 rounded-full text-slate-950/65 hover:bg-white/50 hover:text-slate-950"
-								onClick={snoozeUpdatePrompt}
-								disabled={installing}
-								aria-label="稍后安装"
-							>
-								<X className="size-3.5" />
-							</Button>
-							<div className="pr-7">
-								<div className="truncate text-[14px] font-semibold leading-5">新版本已就绪</div>
-								<div className="truncate text-[13px] leading-4 text-slate-900/60">
-									{promptVersion ? `V${promptVersion.replace(/^v/i, "")}` : "V"}
-								</div>
-							</div>
-							<div className="mt-1 flex items-center justify-end">
-								<Button
-									type="button"
-									size="sm"
-									className="h-7 min-w-20 rounded-lg bg-slate-950 px-3.5 text-sm text-white hover:bg-slate-800"
-									onClick={handleInstallNow}
-									disabled={installing}
-								>
-									<RefreshCcw className={installing ? "size-3.5 animate-spin" : "size-3.5"} />
-									{installing ? "更新中" : "更新"}
-								</Button>
-							</div>
-							{installError ? (
-								<div className="mt-2 truncate text-xs text-red-500">{installError}</div>
-							) : null}
-						</div>
-					</div>
-				</div>
-			) : null}
 		</aside>
 	);
 }
 
-/** 桌面构建注入 VITE_ 版本，Web 由 next.config 注入 NEXT_PUBLIC_ 版本。 */
+/** 控制面由 next.config 注入 NEXT_PUBLIC_ 版本。 */
 export function getAppVersion(): string {
-	const viteVersion = (import.meta as ImportMeta & { readonly env?: PublicEnv }).env
-		?.VITE_LEWORK_APP_VERSION;
 	const nextVersion =
 		typeof process !== "undefined" ? process.env.NEXT_PUBLIC_LEWORK_APP_VERSION : undefined;
-	return viteVersion?.trim() || nextVersion?.trim() || "0.0.0";
+	return nextVersion?.trim() || "0.0.0";
 }
 
-type DesktopUpdatePhase =
-	| "idle"
-	| "checking"
-	| "available"
-	| "downloading"
-	| "downloaded"
-	| "up-to-date"
-	| "error"
-	| "unsupported";
-
-type DesktopUpdateState = {
-	currentVersion: string;
-	phase: DesktopUpdatePhase;
-	message: string;
-	availableVersion?: string;
-	downloadedVersion?: string;
-	downloadUrl?: string;
-	progressPercent?: number;
-	releaseNotes?: string;
-	canCheck: boolean;
-	canRestart: boolean;
-};
-
-type DesktopUpdateApi = {
-	getState: () => Promise<DesktopUpdateState>;
-	checkForUpdates: () => Promise<DesktopUpdateState>;
-	quitAndInstall: () => Promise<boolean>;
-	openExternal: (url: string) => Promise<boolean>;
-	subscribe: (listener: (state: DesktopUpdateState) => void) => () => void;
-};
-
-function getDesktopUpdateApi(): DesktopUpdateApi | null {
-	if (typeof window === "undefined") {
-		return null;
-	}
-
-	return ((window as Window & { leworkDesktop?: DesktopUpdateApi }).leworkDesktop ??
-		null) as DesktopUpdateApi | null;
-}
