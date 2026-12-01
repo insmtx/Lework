@@ -44,6 +44,7 @@ already running under the same OS user.
 
 Examples:
   lework agent --config /etc/lework/agent.yaml
+  lework agent --control-plane-url wss://cp.example.com/api/agent/connect
   lework agent --code ABC12
   lework agent --reset
   lework agent claim
@@ -58,14 +59,18 @@ Examples:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// 互斥校验先于读配置：两个来源冲突是命令行错误，不该被一个
 			// 恰好缺失的 agent.yaml 掩盖。
+			opts.ControlPlaneURLExplicit = cmd.Flags().Changed("control-plane-url")
 			if err := opts.validate(); err != nil {
 				return err
 			}
-			return runAgent(cmd.Context(), configPath, opts)
+			return runAgent(cmd.Context(), configPath, cmd.Flags().Changed("config"), opts)
 		},
 	}
 
-	cmd.Flags().StringVar(&configPath, "config", resolveConfigPath(), "path to lework.yaml or agent.yaml")
+	cmd.Flags().StringVar(&configPath, "config", resolveConfigPath(),
+		"path to lework.yaml or agent.yaml; a missing default file falls back to built-in defaults")
+	cmd.Flags().StringVar(&opts.ControlPlaneURL, "control-plane-url", defaultAgentControlPlaneURL(),
+		"control plane WebSocket URL (default matches lework serve's default listen address)")
 	cmd.Flags().StringVar(&opts.Code, "code", "",
 		"pair using a one-time code minted in the web UI (for machines you cannot reach with a camera)")
 	cmd.Flags().BoolVar(&opts.NoQR, "no-qr", false, "do not print the pairing QR code; print the link and short code only")

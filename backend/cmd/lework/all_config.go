@@ -222,6 +222,16 @@ func deriveControlPlaneURL(listenAddr string) (string, error) {
 	return "ws://" + controlplaneconfig.DialAddrFor(listenAddr) + "/api/agent/connect", nil
 }
 
+// defaultAgentControlPlaneURL 是独立 agent 的默认拨号地址：与控制面默认监听
+// 一致，本机同时跑 `lework serve` 时无需任何 flag。
+func defaultAgentControlPlaneURL() string {
+	url, err := deriveControlPlaneURL(controlplaneconfig.DefaultListenAddr)
+	if err != nil {
+		return ""
+	}
+	return url
+}
+
 // resolveNodeName 返回本机主机名，取不到时退回固定名称。
 func resolveNodeName() string {
 	name, err := hostname()

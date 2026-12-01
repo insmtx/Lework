@@ -68,6 +68,11 @@ type agentConnectOptions struct {
 	// Reset 表示启动前删除本地凭证与待定配对文件，强制重新配对。
 	// 它只影响本地文件与本轮策略，不做任何远端写入。
 	Reset bool
+	// ControlPlaneURL 是控制面 WebSocket 地址；只有显式传入
+	// （ControlPlaneURLExplicit）才覆盖配置文件，默认值只用于无配置启动。
+	ControlPlaneURL string
+	// ControlPlaneURLExplicit 报告 --control-plane-url 是否由命令行给出。
+	ControlPlaneURLExplicit bool
 }
 
 // validate 拒绝互相矛盾的来源：--code 要新建一次配对，--credential-file 指向
@@ -77,6 +82,24 @@ func (o agentConnectOptions) validate() error {
 		return errors.New("--code and --credential-file are mutually exclusive")
 	}
 	return nil
+}
+
+// applyAgentDefaults 用显式 flag 与派生值补独立 agent 的空字段。
+//
+// 显式 flag 覆盖文件；文件没写 URL 时用 flag 的默认值，这样无配置文件也能
+// 启动。节点名只在为空时取主机名。
+func applyAgentDefaults(cfg *agentdconfig.Config, opts agentConnectOptions) {
+	if cfg == nil {
+		return
+	}
+	if opts.ControlPlaneURLExplicit || strings.TrimSpace(cfg.ControlPlaneURL) == "" {
+		if url := strings.TrimSpace(opts.ControlPlaneURL); url != "" {
+			cfg.ControlPlaneURL = url
+		}
+	}
+	if strings.TrimSpace(cfg.NodeName) == "" {
+		cfg.NodeName = resolveNodeName()
+	}
 }
 
 // agentRuntime 是已装配但尚未连接的节点 agent，供独立 agent 与进程内组合
@@ -417,15 +440,18 @@ func (a *agentRuntime) unpublishService() {
 // runAgent wires the daemon and runs it until ctx ends. Config errors are
 // returned before any network or process work happens, which keeps a broken
 // configuration from leaving a half-started node behind.
-func runAgent(ctx context.Context, configPath string, opts agentConnectOptions) error {
-	cfg, err := loadAgentConfig(configPath)
+func runAgent(ctx context.Context, configPath string, configExplicit bool, opts agentConnectOptions) error {
+	cfg, err := loadAgentConfigWithDefaults(configPath, configExplicit)
 	if err != nil {
 		return err
 	}
-	// agent.yaml 没写 workspace_roots 时沿用组合模式的默认目录；
-	// 显式配置的目录不受影响。
+	applyAgentDefaults(cfg, opts)
+	if strings.TrimSpace(cfg.ControlPlaneURL) == "" {
+		return fmt.Errorf("control plane url is not configured: pass --control-plane-url or set control_plane_url in %s", configPath)
+	}
+	// 没写 workspace_roots 时沿用组合模式的默认目录；显式目录不受影响。
 	if err := applyDefaultWorkspaceRoots(cfg); err != nil {
-		return fmt.Errorf("%w (set workspace_roots in %s)", err, configPath)
+		return fmt.Errorf("%w (set workspace_roots in %s or pass --workspace-root)", err, configPath)
 	}
 	// agentdconfig.Load fills defaults but deliberately does not validate; the
 	// daemon must reject an incomplete file before dialing.

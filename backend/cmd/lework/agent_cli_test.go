@@ -76,26 +76,26 @@ func TestRootVersionFlagUsesUnifiedName(t *testing.T) {
 	}
 }
 
-func TestAgentRequiresConfig(t *testing.T) {
+func TestAgentRejectsMissingExplicitConfig(t *testing.T) {
 	cmd := newAgentCommand()
-	cmd.SetArgs([]string{})
+	cmd.SetArgs([]string{"--config", filepath.Join(t.TempDir(), "absent.yaml")})
 	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "config") {
-		t.Fatalf("err = %v, want config error", err)
+	if err == nil || !strings.Contains(err.Error(), "read config") {
+		t.Fatalf("err = %v, want a read config error", err)
 	}
 }
 
-func TestAgentRejectsIncompleteConfig(t *testing.T) {
+func TestAgentRejectsInvalidConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.yaml")
-	if err := os.WriteFile(path, []byte("node_name: test-node\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("control_plane_url: http://x\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cmd := newAgentCommand()
 	cmd.SetArgs([]string{"--config", path})
 	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "control_plane_url") {
-		t.Fatalf("err = %v, want control_plane_url validation error", err)
+	if err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("err = %v, want a scheme validation error", err)
 	}
 }
 
@@ -118,7 +118,7 @@ func TestRootAgentConfigFlagIsAgentConfig(t *testing.T) {
 	if flag == nil {
 		t.Fatal("agent --config flag missing")
 	}
-	if flag.Usage != "path to lework.yaml or agent.yaml" {
+	if flag.Usage != "path to lework.yaml or agent.yaml; a missing default file falls back to built-in defaults" {
 		t.Fatalf("agent --config usage = %q, want agent config, not legacy CLI config", flag.Usage)
 	}
 }

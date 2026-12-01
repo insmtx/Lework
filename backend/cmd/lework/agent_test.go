@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	agentdconfig "github.com/insmtx/lework/backend/internal/agentd/config"
+	"github.com/insmtx/lework/backend/internal/agentd/credential"
 	"github.com/insmtx/lework/backend/internal/agentd/runner"
 	"github.com/insmtx/lework/backend/internal/agentd/transport"
 )
@@ -174,5 +177,87 @@ func TestRedactHidesSecret(t *testing.T) {
 	}
 	if got := redact(nil, "s3cret"); got != "" {
 		t.Fatalf("redact(nil) = %q, want empty", got)
+	}
+}
+
+func TestDefaultAgentControlPlaneURL(t *testing.T) {
+	if got, want := defaultAgentControlPlaneURL(), "ws://127.0.0.1:8787/api/agent/connect"; got != want {
+		t.Fatalf("default url = %q, want %q", got, want)
+	}
+}
+
+func TestAgentControlPlaneURLFlagDefault(t *testing.T) {
+	flag := newAgentCommand().Flags().Lookup("control-plane-url")
+	if flag == nil {
+		t.Fatal("--control-plane-url flag missing")
+	}
+	if flag.DefValue != defaultAgentControlPlaneURL() {
+		t.Fatalf("default = %q, want %q", flag.DefValue, defaultAgentControlPlaneURL())
+	}
+}
+
+func TestApplyAgentDefaultsExplicitURLWins(t *testing.T) {
+	cfg := &agentdconfig.Config{ControlPlaneURL: "ws://file"}
+	applyAgentDefaults(cfg, agentConnectOptions{ControlPlaneURL: "ws://flag", ControlPlaneURLExplicit: true})
+	if cfg.ControlPlaneURL != "ws://flag" {
+		t.Fatalf("url = %q, want ws://flag", cfg.ControlPlaneURL)
+	}
+}
+
+func TestApplyAgentDefaultsKeepsFileURL(t *testing.T) {
+	cfg := &agentdconfig.Config{ControlPlaneURL: "ws://file"}
+	applyAgentDefaults(cfg, agentConnectOptions{ControlPlaneURL: "ws://flag"})
+	if cfg.ControlPlaneURL != "ws://file" {
+		t.Fatalf("url = %q, want ws://file (flag default must not override the file)", cfg.ControlPlaneURL)
+	}
+}
+
+func TestApplyAgentDefaultsFillsNodeName(t *testing.T) {
+	orig := hostname
+	hostname = func() (string, error) { return "box", nil }
+	t.Cleanup(func() { hostname = orig })
+
+	cfg := &agentdconfig.Config{}
+	applyAgentDefaults(cfg, agentConnectOptions{})
+	if cfg.NodeName != "box" {
+		t.Fatalf("node_name = %q, want box", cfg.NodeName)
+	}
+}
+
+// TestApplyAgentDefaultsFillsEmptyURLFromFlagDefault 钉住真实启动路径：没有
+// 配置文件时 flag 未显式传入，但它的默认值仍要补上 URL。
+func TestApplyAgentDefaultsFillsEmptyURLFromFlagDefault(t *testing.T) {
+	cfg := &agentdconfig.Config{}
+	applyAgentDefaults(cfg, agentConnectOptions{ControlPlaneURL: "ws://default"})
+	if cfg.ControlPlaneURL != "ws://default" {
+		t.Fatalf("url = %q, want ws://default", cfg.ControlPlaneURL)
+	}
+}
+
+// TestRunAgentWorkspaceRootHint 钉住：默认目录建不出来时错误提示
+// --workspace-root，而不是一个裸 mkdir 错误。runAgent 在构造 agent 之前
+// 就返回，测试不会碰网络或子进程。
+func TestRunAgentWorkspaceRootHint(t *testing.T) {
+	origUser, origHost := currentUsername, hostname
+	currentUsername = func() (string, error) { return "", errors.New("no user") }
+	hostname = func() (string, error) { return "box", nil }
+	t.Cleanup(func() { currentUsername, hostname = origUser, origHost })
+
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+	err := runAgent(context.Background(), path, false, agentConnectOptions{
+		ControlPlaneURL:         defaultAgentControlPlaneURL(),
+		ControlPlaneURLExplicit: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "--workspace-root") {
+		t.Fatalf("err = %v, want a --workspace-root hint", err)
+	}
+}
+
+// TestResolveAgentCredentialPathWithoutConfig 钉住：没有配置文件时 claim 与
+// 启动解析到同一个凭证路径。
+func TestResolveAgentCredentialPathWithoutConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+	if got, want := resolveAgentCredentialPath(path, ""), credential.DefaultPath(path); got != want {
+		t.Fatalf("credential path = %q, want %q", got, want)
 	}
 }
