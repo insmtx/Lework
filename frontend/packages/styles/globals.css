@@ -1166,3 +1166,46 @@ html[data-lework-console="pc"] .lework-nav-icon svg {
 html[data-lework-console="pc"] .lework-profile-trigger {
 	font-size: 13px;
 }
+
+/*
+ * 内容区去线条化：区域之间靠底色和留白分层，不再用 1px 实线切块。
+ * 输入框、按钮和错误/警告边框保持原样，否则可点区域和状态会看不出来。
+ */
+html[data-lework-console="pc"] .lework-sidebar {
+	border-right-color: transparent;
+}
+
+html[data-lework-console="pc"] .lework-sidebar-footer {
+	border-top-color: transparent;
+}
+
+html[data-lework-console="pc"] .lework-page-header {
+	border-bottom-color: transparent;
+	background: transparent;
+}
+
+html[data-lework-console="pc"] .lework-card,
+html[data-lework-console="pc"] .lework-stat {
+	border-color: transparent;
+	box-shadow: var(--lework-shadow-sm);
+}
+
+html[data-lework-console="pc"] .lework-card-interactive:hover {
+	border-color: transparent;
+	box-shadow:
+		0 2px 4px rgba(30, 41, 59, 0.05),
+		0 18px 36px -26px rgba(79, 70, 229, 0.28);
+}
+
+html[data-lework-console="pc"] .lework-empty {
+	border-color: transparent;
+	background: var(--lework-surface-soft);
+}
+
+/* 列表行、面板头、列分隔都用间距和底色区分；border-* 仍保留宽度，避免布局跳动。 */
+html[data-lework-console="pc"] .border-b,
+html[data-lework-console="pc"] .border-t,
+html[data-lework-console="pc"] .border-y,
+html[data-lework-console="pc"] .border-r {
+	border-color: transparent;
+}

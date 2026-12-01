@@ -77,7 +77,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 			{showPreviewOnly ? null : (
 				<div
 					className={cn(
-						"flex flex-col border-r",
+						"flex flex-col bg-[var(--lework-surface-soft)]",
 						isMobile ? "min-h-0 flex-1 border-r-0" : "w-72 shrink-0",
 					)}
 				>
