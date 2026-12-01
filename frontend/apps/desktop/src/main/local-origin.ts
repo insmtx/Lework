@@ -10,8 +10,8 @@ import {
 import { request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import { extname, resolve, sep } from "node:path";
-import { connect as tlsConnect } from "node:tls";
 import type { Duplex } from "node:stream";
+import { connect as tlsConnect } from "node:tls";
 
 /**
  * 桌面渲染层从 file:// 改为固定的回环 http 源。
@@ -89,10 +89,7 @@ export function proxyRequestHeaders(incoming: IncomingHttpHeaders): OutgoingHttp
  * 本地源是 127.0.0.1 的 http，上游可能是带 Domain 的 https 控制面；不修
  * Domain/Secure 的话会话 cookie 会被浏览器直接丢弃。
  */
-export function rewriteSetCookie(
-	values: string[],
-	originProtocol: "http:" | "https:",
-): string[] {
+export function rewriteSetCookie(values: string[], originProtocol: "http:" | "https:"): string[] {
 	return values.map((value) => {
 		const parts = value.split(";").map((part) => part.trim());
 		const kept: string[] = [];
@@ -294,9 +291,11 @@ function proxyUpgrade(
 		return;
 	}
 
-	const upstream = (secure
-		? tlsConnect({ host: url.hostname, port, servername: url.hostname })
-		: netConnect(port, url.hostname)) as Socket;
+	const upstream = (
+		secure
+			? tlsConnect({ host: url.hostname, port, servername: url.hostname })
+			: netConnect(port, url.hostname)
+	) as Socket;
 
 	sockets.add(upstream);
 	upstream.on("close", () => sockets.delete(upstream));
@@ -362,14 +361,22 @@ function serveStatic(rootDir: string, req: IncomingMessage, res: ServerResponse)
 	}
 
 	res.statusCode = 200;
-	res.setHeader("content-type", MIME_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream");
+	res.setHeader(
+		"content-type",
+		MIME_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream",
+	);
 	res.setHeader("content-length", size);
 	if (relative.startsWith("/assets/")) {
 		res.setHeader("cache-control", "public, max-age=31536000, immutable");
+	} else {
+		// 入口 HTML 文件名不带 hash：被缓存住就会在升级后继续加载旧 renderer。
+		res.setHeader("cache-control", "no-cache");
 	}
 	if (req.method === "HEAD") {
 		res.end();
 		return;
 	}
-	createReadStream(filePath).on("error", () => res.destroy()).pipe(res);
+	createReadStream(filePath)
+		.on("error", () => res.destroy())
+		.pipe(res);
 }

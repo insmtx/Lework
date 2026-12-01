@@ -1,5 +1,5 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { type RequestListener, createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createHttpServer, type RequestListener, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +35,11 @@ async function startUpstream(handler: RequestListener): Promise<{ server: Server
 	return { server, base: `http://127.0.0.1:${address.port}` };
 }
 
-async function startProxy(options: { rootDir: string; apiBaseURL: string; controlPlaneBaseURL: string }) {
+async function startProxy(options: {
+	rootDir: string;
+	apiBaseURL: string;
+	controlPlaneBaseURL: string;
+}) {
 	const proxy = await startLocalOrigin({ ...options, port: 0 });
 	cleanups.push(() => proxy.close());
 	return proxy;
@@ -120,6 +124,7 @@ describe("local origin server", () => {
 
 		const page = await fetch(proxy.origin);
 		expect(await page.text()).toContain("renderer");
+		expect(page.headers.get("cache-control")).toBe("no-cache");
 
 		const response = await fetch(`${proxy.origin}/api/hello`, {
 			headers: { origin: "http://127.0.0.1:47830" },
@@ -163,14 +168,16 @@ describe("local origin server", () => {
 
 	it("forwards websocket upgrades", async () => {
 		const rootDir = mkdtempSync(join(tmpdir(), "lework-origin-"));
-		const { server, base } = await startUpstream(() => {});
+		const { server, base } = await startUpstream(() => undefined);
 		const upgraded = new Set<Duplex>();
 		cleanups.push(() => {
 			for (const socket of upgraded) socket.destroy();
 		});
 		server.on("upgrade", (_req, socket) => {
 			upgraded.add(socket);
-			socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+			socket.write(
+				"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+			);
 			socket.write("hello");
 		});
 		const proxy = await startProxy({

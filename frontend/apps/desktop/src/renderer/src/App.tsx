@@ -1,3 +1,4 @@
+import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
 import {
 	CLIENT_UPGRADE_REQUIRED_EVENT,
 	type ClientUpdatePolicy,
@@ -5,7 +6,6 @@ import {
 	clientUpdateApi,
 	isPrivateDeployment,
 } from "@lework/store";
-import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
 import { ThemeProvider } from "@lework/ui/components/common/theme-provider";
 import { Button } from "@lework/ui/components/ui/button";
 import {
@@ -47,6 +47,7 @@ export default function App() {
 					<AppRoutes />
 					{isPrivateDeployment ? null : <ClientUpdateGate />}
 				</DesktopShell>
+				<GlobalErrorToast />
 				<Toaster />
 			</ThemeProvider>
 		</HashRouter>
@@ -63,11 +64,7 @@ function DesktopShell({ children }: { children: ReactNode }) {
 	});
 
 	return (
-		<ConsoleShell
-			navigation={navigation}
-			canEditServerAddress
-			onReload={reloadDesktopRenderer}
-		>
+		<ConsoleShell navigation={navigation} canEditServerAddress onReload={reloadDesktopRenderer}>
 			{children}
 		</ConsoleShell>
 	);
@@ -86,6 +83,27 @@ function MacTitleBarDragRegion() {
 			document.body.classList.remove("lework-mac-titlebar");
 		};
 	}, [isMac]);
+
+	return null;
+}
+
+// 桌面端没有前端上报通道：未捕获异常过去只会表现成「点了没反应」。
+// 把错误直接弹出来，用户截图即可定位，不用再教他开 DevTools。
+function GlobalErrorToast() {
+	useEffect(() => {
+		const show = (reason: unknown) => {
+			const text = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+			toast.error(text.slice(0, 200), { duration: 20_000 });
+		};
+		const onError = (event: ErrorEvent) => show(event.error ?? event.message);
+		const onRejection = (event: PromiseRejectionEvent) => show(event.reason);
+		window.addEventListener("error", onError);
+		window.addEventListener("unhandledrejection", onRejection);
+		return () => {
+			window.removeEventListener("error", onError);
+			window.removeEventListener("unhandledrejection", onRejection);
+		};
+	}, []);
 
 	return null;
 }
