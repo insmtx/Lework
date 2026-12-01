@@ -1,6 +1,9 @@
 @import "@lework/styles/globals.css";
 
 @source "./**/*.{ts,tsx}";
+/* 控制台的会话/项目页组件在 control-ui 里，不扫到它们，会话页侧栏的
+   md:w-80 / min-w-80 等类不会生成，aside 会吃满宽度把会话面板压成 0。 */
+@source "../../../../../packages/control-ui/src/**/*.{ts,tsx}";
 
 /*
  * mac 沉浸式一体化标题栏（配合主进程 titleBarStyle: hiddenInset + trafficLightPosition）
