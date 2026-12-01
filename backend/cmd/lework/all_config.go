@@ -179,6 +179,30 @@ func loadAgentConfigFile(path string) (*agentdconfig.Config, error) {
 	return cfg, nil
 }
 
+// loadAgentConfigWithDefaults 读取独立 agent 的配置：显式路径必须存在且带
+// agent 段；默认路径缺失或只有 controlplane: 段时回退内置默认值。
+//
+// 独立 agent 没有配置文件也要能启动，默认值必须在进程入口补，配置包自己
+// 不知道路径。
+func loadAgentConfigWithDefaults(path string, explicit bool) (*agentdconfig.Config, error) {
+	if explicit {
+		return loadAgentConfig(path)
+	}
+	file, err := loadConfigFile(path, false)
+	if err != nil {
+		return nil, err
+	}
+	base, err := file.agentBase()
+	if err != nil {
+		return nil, err
+	}
+	if base == nil {
+		cfg := agentdconfig.Default()
+		return &cfg, nil
+	}
+	return base, nil
+}
+
 // deriveControlPlaneURL 把控制面的监听地址换算成节点 agent 拨打的 WSS 地址。
 //
 // 组合模式要求监听端口固定：端口为 0 时控制面会随机分配端口，agent 无法

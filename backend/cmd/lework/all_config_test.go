@@ -214,3 +214,58 @@ workspace_roots:
 		t.Fatalf("node = %q, want the file node", cfg.NodeName)
 	}
 }
+
+// TestLoadAgentConfigWithDefaultsMissingFile 钉住：默认路径没有文件时返回
+// 内置默认值，而不是让独立 agent 起不来。
+func TestLoadAgentConfigWithDefaultsMissingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent", "lework.yaml")
+	cfg, err := loadAgentConfigWithDefaults(path, false)
+	if err != nil {
+		t.Fatalf("loadAgentConfigWithDefaults: %v", err)
+	}
+	if cfg.OpenCode.Port != 4096 || cfg.OpenCode.ServiceMode != "shared" {
+		t.Fatalf("defaults not applied: port=%d mode=%q", cfg.OpenCode.Port, cfg.OpenCode.ServiceMode)
+	}
+	if cfg.ControlPlaneURL != "" {
+		t.Fatalf("url = %q, want empty (the flag supplies it)", cfg.ControlPlaneURL)
+	}
+}
+
+// TestLoadAgentConfigWithDefaultsControlPlaneOnly 钉住：只有 controlplane:
+// 段的统一文件不算 agent 配置，回退默认值。
+func TestLoadAgentConfigWithDefaultsControlPlaneOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lework.yaml")
+	if err := os.WriteFile(path, []byte("controlplane:\n  listen: 127.0.0.1:8787\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadAgentConfigWithDefaults(path, false)
+	if err != nil {
+		t.Fatalf("loadAgentConfigWithDefaults: %v", err)
+	}
+	if cfg.OpenCode.Port != 4096 {
+		t.Fatalf("port = %d, want 4096", cfg.OpenCode.Port)
+	}
+}
+
+func TestLoadAgentConfigWithDefaultsExplicitMissingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+	_, err := loadAgentConfigWithDefaults(path, true)
+	if err == nil || !strings.Contains(err.Error(), "read config") {
+		t.Fatalf("err = %v, want a read config error", err)
+	}
+}
+
+func TestLoadAgentConfigWithDefaultsReadsAgentSection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lework.yaml")
+	body := "agent:\n  node_name: file-node\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadAgentConfigWithDefaults(path, false)
+	if err != nil {
+		t.Fatalf("loadAgentConfigWithDefaults: %v", err)
+	}
+	if cfg.NodeName != "file-node" {
+		t.Fatalf("node_name = %q, want file-node", cfg.NodeName)
+	}
+}
