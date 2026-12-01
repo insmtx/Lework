@@ -348,8 +348,10 @@ lework agent --config /etc/lework/lework.yaml
 
 第一次启动且本地没有凭证时，agent 会连上 `/api/agent/connect` 并打印二维码与
 5 位短码。用账号登录浏览器（或手机）后扫码/输码确认，节点就归属到该账号，
-凭证由控制面经这条出站连接下发并写到 `~/.config/Lework/node.credential`
-（`0600`；配置在别处时与配置文件同目录）。
+凭证由控制面经这条出站连接下发并写到默认配置目录旁的 `node.credential`
+（`0600`；Linux 上是 `/etc/lework/node.credential`，裸 `lework` 组合启动则是
+`~/.config/Lework/node.credential`）。默认目录不可写时用 `--credential-file`
+指定可写位置。
 
 机器不在面前时，在网页「添加节点」出码，然后在机器上执行：
 

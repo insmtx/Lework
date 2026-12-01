@@ -513,10 +513,32 @@ func resolveCredentialPath(flagPath, configPath, configValue string) string {
 // agent.yaml 暂时不可读而拒绝工作。
 func resolveAgentCredentialPath(configPath, flagPath string) string {
 	configValue := ""
-	if cfg, err := loadAgentConfig(configPath); err == nil {
+	// 与 daemon 走同一个加载器：默认 lework.yaml 没有 agent 段时还要看
+	// 同目录的 agent.yaml，否则 claim 指向的路径会和实际凭证不同。
+	if cfg, err := loadAgentConfigWithDefaults(configPath, false); err == nil {
 		configValue = cfg.CredentialFile
 	}
 	return resolveCredentialPath(flagPath, configPath, configValue)
+}
+
+// credentialFlagHint 是无配置文件启动的逃生口提示：默认路径可能落在
+// /etc/lework，非 root 用户需要把凭证与配对文件放到可写位置。
+const credentialFlagHint = "；若该路径不可写，用 --credential-file 指定可写位置"
+
+// saveCredential 保存控制面下发的凭证，失败时点名路径并给出 flag 提示。
+// 保留 errPairCredentialSave 供 pairRetry 判断「落盘失败不要换码重试」。
+func saveCredential(path, raw string) error {
+	if err := credential.Save(path, raw); err != nil {
+		return fmt.Errorf("lework-agent: 保存节点凭证到 %s 失败%s：%w: %w",
+			path, credentialFlagHint, errPairCredentialSave, err)
+	}
+	return nil
+}
+
+// claimWriteError 包装配对文件写入失败，保留 errors.Is(err, pair.ErrClaimWrite)。
+func claimWriteError(claimPath string, err error) error {
+	return fmt.Errorf("lework-agent: 无法写入配对信息 %s%s，修复目录权限后重试：%w",
+		claimPath, credentialFlagHint, err)
 }
 
 // reconnect dials the control plane, runs one connection, and retries with
@@ -629,7 +651,7 @@ func reconnect(
 			}
 			if cfg.CredentialFile != "" {
 				runCfg.CredentialSink = func(issued string) error {
-					if err := credential.Save(cfg.CredentialFile, issued); err != nil {
+					if err := saveCredential(cfg.CredentialFile, issued); err != nil {
 						return err
 					}
 					// 路径不是秘密：记下来便于确认凭证落到了哪里。
@@ -856,8 +878,8 @@ func pairWithCode(ctx context.Context, cfg *agentdconfig.Config, opts agentConne
 		// 同上：pair.Run 的错误只来自关闭原因与协议校验，不含码或凭证。
 		return "", fmt.Errorf("lework-agent: 使用 --code 配对失败：%s：%w", pairFailureGuidance(pairErr), pairErr)
 	}
-	if err := credential.Save(cfg.CredentialFile, raw); err != nil {
-		return "", fmt.Errorf("lework-agent: 保存节点凭证到 %s 失败：%w", cfg.CredentialFile, err)
+	if err := saveCredential(cfg.CredentialFile, raw); err != nil {
+		return "", err
 	}
 	// --code 模式不写 claim 文件；清掉上次崩溃遗留的旧码，避免 `lework agent
 	// claim` 重印一张已经无效的配对信息。仍在使用中的文件属于另一个待定 agent，
@@ -908,9 +930,9 @@ func pairInteractive(ctx context.Context, cfg *agentdconfig.Config, opts agentCo
 	// 把修复动作写进日志，避免无限换码。
 	switch {
 	case errors.Is(err, pair.ErrClaimWrite):
-		logs.Errorf("lework-agent: 无法写入配对信息 %s：%s；修复目录权限后重试",
-			claimPath, redact(err))
-		return "", fmt.Errorf("lework-agent: 无法写入配对信息 %s，修复目录权限后重试：%w", claimPath, err)
+		err = claimWriteError(claimPath, err)
+		logs.Errorf("lework-agent: %s", redact(err))
+		return "", err
 	case errors.Is(err, pair.ErrCredentialAlreadyIssued):
 		return "", fmt.Errorf("lework-agent: 该节点已有凭证，请删除控制面里的该节点后重新配对：%w", err)
 	default:
@@ -985,8 +1007,8 @@ func pairOnce(ctx context.Context, cfg *agentdconfig.Config, opts agentConnectOp
 	if pairErr != nil {
 		return "", pairErr
 	}
-	if err := credential.Save(cfg.CredentialFile, raw); err != nil {
-		return "", fmt.Errorf("lework-agent: 保存节点凭证到 %s 失败：%w: %w", cfg.CredentialFile, errPairCredentialSave, err)
+	if err := saveCredential(cfg.CredentialFile, raw); err != nil {
+		return "", err
 	}
 	logs.Infof("lework-agent: 配对成功，已保存节点凭证到 %s", cfg.CredentialFile)
 	return raw, nil

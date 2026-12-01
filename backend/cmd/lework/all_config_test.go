@@ -218,6 +218,10 @@ workspace_roots:
 // TestLoadAgentConfigWithDefaultsMissingFile 钉住：默认路径没有文件时返回
 // 内置默认值，而不是让独立 agent 起不来。
 func TestLoadAgentConfigWithDefaultsMissingFile(t *testing.T) {
+	orig := defaultAgentConfigPath
+	defaultAgentConfigPath = func() string { return filepath.Join(t.TempDir(), "absent-agent.yaml") }
+	t.Cleanup(func() { defaultAgentConfigPath = orig })
+
 	path := filepath.Join(t.TempDir(), "absent", "lework.yaml")
 	cfg, err := loadAgentConfigWithDefaults(path, false)
 	if err != nil {
@@ -234,6 +238,10 @@ func TestLoadAgentConfigWithDefaultsMissingFile(t *testing.T) {
 // TestLoadAgentConfigWithDefaultsControlPlaneOnly 钉住：只有 controlplane:
 // 段的统一文件不算 agent 配置，回退默认值。
 func TestLoadAgentConfigWithDefaultsControlPlaneOnly(t *testing.T) {
+	orig := defaultAgentConfigPath
+	defaultAgentConfigPath = func() string { return filepath.Join(t.TempDir(), "absent-agent.yaml") }
+	t.Cleanup(func() { defaultAgentConfigPath = orig })
+
 	path := filepath.Join(t.TempDir(), "lework.yaml")
 	if err := os.WriteFile(path, []byte("controlplane:\n  listen: 127.0.0.1:8787\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -244,6 +252,35 @@ func TestLoadAgentConfigWithDefaultsControlPlaneOnly(t *testing.T) {
 	}
 	if cfg.OpenCode.Port != 4096 {
 		t.Fatalf("port = %d, want 4096", cfg.OpenCode.Port)
+	}
+}
+
+// TestLoadAgentConfigWithDefaultsFallsBackToAgentYAML 钉住优先级：默认路径的
+// lework.yaml 只有 controlplane: 段时，仍要使用同目录 agent.yaml（含凭证路径）。
+func TestLoadAgentConfigWithDefaultsFallsBackToAgentYAML(t *testing.T) {
+	dir := t.TempDir()
+	leworkPath := filepath.Join(dir, "lework.yaml")
+	agentPath := filepath.Join(dir, "agent.yaml")
+	if err := os.WriteFile(leworkPath, []byte("controlplane:\n  listen: 127.0.0.1:8787\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := "node_name: file-node\ncredential_file: /srv/creds/node.credential\n"
+	if err := os.WriteFile(agentPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := defaultAgentConfigPath
+	defaultAgentConfigPath = func() string { return agentPath }
+	t.Cleanup(func() { defaultAgentConfigPath = orig })
+
+	cfg, err := loadAgentConfigWithDefaults(leworkPath, false)
+	if err != nil {
+		t.Fatalf("loadAgentConfigWithDefaults: %v", err)
+	}
+	if cfg.NodeName != "file-node" {
+		t.Fatalf("node_name = %q, want file-node from agent.yaml", cfg.NodeName)
+	}
+	if got, want := resolveAgentCredentialPath(leworkPath, ""), "/srv/creds/node.credential"; got != want {
+		t.Fatalf("credential path = %q, want %q", got, want)
 	}
 }
 

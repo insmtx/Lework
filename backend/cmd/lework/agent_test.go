@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -259,5 +260,33 @@ func TestResolveAgentCredentialPathWithoutConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent.yaml")
 	if got, want := resolveAgentCredentialPath(path, ""), credential.DefaultPath(path); got != want {
 		t.Fatalf("credential path = %q, want %q", got, want)
+	}
+}
+
+// TestSaveCredentialFailureHintsFlag 钉住：默认凭证目录不可写时提示
+// --credential-file，且错误里不能出现凭证内容。
+func TestSaveCredentialFailureHintsFlag(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := saveCredential(filepath.Join(blocker, "node.credential"), "raw-secret")
+	if err == nil || !strings.Contains(err.Error(), "--credential-file") {
+		t.Fatalf("err = %v, want a --credential-file hint", err)
+	}
+	if strings.Contains(err.Error(), "raw-secret") {
+		t.Fatalf("err = %v, must not contain the credential", err)
+	}
+}
+
+// TestClaimWriteErrorHintsFlag 钉住：配对文件写不进去时也给出同一逃生口。
+func TestClaimWriteErrorHintsFlag(t *testing.T) {
+	sentinel := errors.New("claim dir")
+	err := claimWriteError("/etc/lework/node.claim", sentinel)
+	if !strings.Contains(err.Error(), "--credential-file") {
+		t.Fatalf("err = %v, want a --credential-file hint", err)
+	}
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("err = %v, want the original error wrapped", err)
 	}
 }

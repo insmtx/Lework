@@ -196,11 +196,18 @@ func loadAgentConfigWithDefaults(path string, explicit bool) (*agentdconfig.Conf
 	if err != nil {
 		return nil, err
 	}
-	if base == nil {
-		cfg := agentdconfig.Default()
-		return &cfg, nil
+	if base != nil {
+		return base, nil
 	}
-	return base, nil
+	// lework.yaml 存在但只有 controlplane: 段时，仍要回退默认路径的 agent.yaml，
+	// 否则 serve 的配置会让同机 agent 悄悄丢失自己的 node_name 与凭证路径。
+	if agentPath := defaultAgentConfigPath(); agentPath != path {
+		if _, statErr := os.Stat(agentPath); statErr == nil {
+			return loadAgentConfigFile(agentPath)
+		}
+	}
+	cfg := agentdconfig.Default()
+	return &cfg, nil
 }
 
 // deriveControlPlaneURL 把控制面的监听地址换算成节点 agent 拨打的 WSS 地址。
