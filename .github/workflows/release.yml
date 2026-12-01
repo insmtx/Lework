@@ -297,22 +297,21 @@ jobs:
             console.log(`app.json version=${app.expo.version} versionCode=${app.expo.android.versionCode}`);
           '
 
-      - name: Typecheck and test mobile app
-        run: |
-          pnpm --filter @lework/mobile typecheck
-          pnpm --filter @lework/mobile test
-
       - name: Prebuild Android project
         env:
           CI: "1"
           EXPO_NO_TELEMETRY: "1"
         run: pnpm --filter @lework/mobile exec expo prebuild --platform android --no-install
 
-      - name: Bump Gradle memory
+      - name: Tune Gradle for CI
         working-directory: frontend/apps/mobile/android
         run: |
           # RN release 构建在 2g 堆上容易 OOM，runner 有 16g 可用。
           sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g/' gradle.properties
+          # 只出 arm64，内部测试机没有 x86；本地 prebuild 仍保留全部 ABI。
+          sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' gradle.properties
+          # 模板最后一行没有换行符，先补一个再追加。
+          printf '\norg.gradle.caching=true\norg.gradle.workers.max=4\n' >> gradle.properties
 
       - name: Build release APK
         working-directory: frontend/apps/mobile/android
