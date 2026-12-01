@@ -203,11 +203,13 @@ agent:
 
 - `controlplane:` 段供 `serve` 与裸 `lework` 使用；`serve token` 也会读
   `token_file`，保证两边打印同一个令牌。
-- `agent:` 段供 `agent` 与裸 `lework` 使用。在裸 `lework` 组合模式下，
-  `control_plane_url`、`enrollment_token`、`node_name`、`workspace_roots`
-  留空时分别由 `controlplane.listen`、控制面注册令牌、主机名、
-  `/opt/lework/<用户>/workspace` 派生——这就是「能复用就复用」的部分；
-  独立运行 `agent` 时前三项仍需显式配置。
+- `agent:` 段供 `agent` 与裸 `lework` 使用，优先级为 **flag > 文件 > 派生默认**。
+  没有配置文件时，独立 `agent` 也能启动：控制面地址取 `--control-plane-url`
+  （默认 `ws://127.0.0.1:8787/api/agent/connect`，与本机 `lework serve` 的默认
+  监听一致），节点名取主机名，工作目录取 `/opt/lework/<用户名>/workspace`
+  （首启自动创建），其余字段用内置默认值。显式 `--config` 指向的文件仍然必须
+  存在；默认路径下的 `lework.yaml` 若只有 `controlplane:` 段，按没有 agent
+  配置处理。
 - 旧的扁平 `agent.yaml`（顶层直接写 `control_plane_url` 等，没有
   `controlplane:` 段）仍然被识别，不需要一次性迁移。
 - 只有 `controlplane:` 段的文件不会被误读成空的 agent 配置，此时 agent 仍会
@@ -314,11 +316,12 @@ agent 的配置，详见上文「配置文件」。
 
 ## 启动节点 Agent
 
-节点 agent 与控制面共用同一个 `lework.yaml`，但独立运行的 agent 仍然需要
-显式的控制面地址（它可能连的是另一台机器上的控制面，不能从本文件的
-`controlplane:` 段猜测）。`enrollment_token` 只在旧直通路径里用到，可以不写：
-没有本地凭证时 agent 会自己进入配对流程。`workspace_roots` 可以省略，省略时
-使用 `/opt/lework/<用户>/workspace` 并自动创建：
+节点 agent 与控制面共用同一个 `lework.yaml`，也可以完全不写配置文件。独立
+运行的 agent 默认连本机 `ws://127.0.0.1:8787/api/agent/connect`（与控制面默认
+监听一致）；连别的机器时用 `--control-plane-url` 显式指定。`enrollment_token`
+只在旧直通路径里用到，可以不写：没有本地凭证时 agent 会自己进入配对流程。
+`node_name` 省略时取主机名；`workspace_roots` 可以省略，省略时使用
+`/opt/lework/<用户>/workspace` 并自动创建：
 
 ```yaml
 # /etc/lework/lework.yaml（Linux）
@@ -337,6 +340,7 @@ agent:
 ```
 
 ```bash
+lework agent --control-plane-url ws://127.0.0.1:8787/api/agent/connect
 lework agent --config /etc/lework/lework.yaml
 ```
 
