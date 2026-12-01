@@ -269,44 +269,48 @@ export function NodesView() {
 				) : null}
 
 				<div className="space-y-6">
-					<section className="lework-card p-5">
-						<h2 className="lework-card-title">连接新机器</h2>
-						<p className="mt-1 lework-text-caption">
-							在目标机器上启动 lework agent 会显示 5 位配对码，在这里输入即可认领。
-						</p>
-						{needsAccount ? (
-							<div className="mt-3 flex items-center gap-3 rounded-xl border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-2.5 text-sm text-[var(--lework-warning)]">
-								需要控制面账号：请先登录控制面后再认领
-								<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-									重新加载
-								</Button>
+					<section className="lework-card px-4 py-3">
+						<div className="flex flex-wrap items-center gap-3">
+							<div className="min-w-0 flex-1">
+								<h2 className="lework-card-title">连接新机器</h2>
+								<p className="mt-0.5 lework-text-caption">
+									在目标机器上启动 lework agent，会显示 5 位配对码，在这里输入即可认领。
+								</p>
 							</div>
-						) : (
-							<div className="mt-3 flex items-center gap-2">
-								<Input
-									aria-label="配对码"
-									inputMode="numeric"
-									maxLength={5}
-									value={claimCode}
-									onChange={(event) => {
-										setClaimCode(event.target.value);
-										// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
-										setPreview(null);
-									}}
-									placeholder="5 位配对码"
-									className="h-9 w-40 font-mono tracking-[0.3em]"
-								/>
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={previewing || claimCode.trim().length === 0}
-									onClick={() => void previewClaim()}
-								>
-									{previewing ? <Loader2 className="size-3.5 animate-spin" /> : null}
-									预览
-								</Button>
-							</div>
-						)}
+							{needsAccount ? (
+								<div className="flex items-center gap-3 rounded-xl border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-2 text-sm text-[var(--lework-warning)]">
+									需要控制面账号：请先登录控制面后再认领
+									<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+										重新加载
+									</Button>
+								</div>
+							) : (
+								<div className="flex items-center gap-2">
+									<Input
+										aria-label="配对码"
+										inputMode="numeric"
+										maxLength={5}
+										value={claimCode}
+										onChange={(event) => {
+											setClaimCode(event.target.value);
+											// 预览只属于生成它的那个码，输入一变就作废，避免认领旧码。
+											setPreview(null);
+										}}
+										placeholder="5 位配对码"
+										className="h-9 w-40 font-mono tracking-[0.3em]"
+									/>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={previewing || claimCode.trim().length === 0}
+										onClick={() => void previewClaim()}
+									>
+										{previewing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+										预览
+									</Button>
+								</div>
+							)}
+						</div>
 						{preview ? (
 							<div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[var(--lework-surface-soft)] px-3 py-2.5">
 								<div className="min-w-0 flex-1">
@@ -372,14 +376,14 @@ export function NodesView() {
 							</p>
 						</div>
 					) : (
-						<div className="grid gap-4 xl:grid-cols-2">
+						<div className="flex flex-col gap-3">
 							{nodes.map((node) => {
 								const state = health[node.id];
 								const lifecycleBusy = busy?.startsWith(`${node.id}:`);
 								return (
-									<article key={node.id} className="lework-card p-4">
-										<div className="flex items-start justify-between gap-3">
-											<div className="min-w-0">
+									<article key={node.id} className="lework-card px-4 py-3">
+										<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+											<div className="flex min-w-0 flex-1 items-center gap-2">
 												{renamingNodeID === node.id ? (
 													<form
 														onSubmit={(event) => {
@@ -422,10 +426,10 @@ export function NodesView() {
 														</Button>
 													</form>
 												) : (
-													<div className="flex items-center gap-2">
+													<>
 														<span
 															className={cn(
-																"size-2 rounded-full",
+																"size-2 shrink-0 rounded-full",
 																node.connected
 																	? "bg-[var(--lework-success)]"
 																	: "bg-[var(--lework-text-subtle)]",
@@ -434,21 +438,26 @@ export function NodesView() {
 														<h2 className="truncate lework-card-title">{node.name}</h2>
 														<span
 															className={cn(
-																"lework-chip",
+																"lework-chip shrink-0",
 																node.connected ? "lework-chip-online" : "lework-chip-neutral",
 															)}
 														>
 															{node.connected ? "在线" : "离线"}
 														</span>
-													</div>
+													</>
 												)}
-												<p className="mt-1 lework-text-caption">
-													{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
-													{shortTime(node.last_seen)}
-												</p>
 											</div>
-											<div className="flex shrink-0 items-center gap-2">
-												{renamingNodeID === node.id ? null : (
+
+											<Badge variant={state?.running ? "secondary" : "outline"}>
+												{state
+													? state.running
+														? "OpenCode 运行中"
+														: "OpenCode 已停止"
+													: "状态未知"}
+											</Badge>
+
+											{renamingNodeID === node.id ? null : (
+												<div className="flex shrink-0 items-center gap-1">
 													<Button
 														size="icon-xs"
 														variant="ghost"
@@ -457,76 +466,57 @@ export function NodesView() {
 													>
 														<Pencil className="size-3.5" />
 													</Button>
-												)}
-												<NodeColorPicker
-													nodeName={node.name}
-													value={node.color}
-													onSelect={(color) => applyNodeColor(node, color)}
-												/>
-												<Badge variant={state?.running ? "secondary" : "outline"}>
-													{state
-														? state.running
-															? "OpenCode 运行中"
-															: "OpenCode 已停止"
-														: "状态未知"}
-												</Badge>
-											</div>
-										</div>
+													<NodeColorPicker
+														nodeName={node.name}
+														value={node.color}
+														onSelect={(color) => applyNodeColor(node, color)}
+													/>
+												</div>
+											)}
 
-										{node.workspace_roots?.length ? (
-											<div className="mt-3 flex flex-wrap gap-1.5">
-												{node.workspace_roots.map((root) => (
-													<code
-														key={root}
-														className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 lework-text-micro text-[var(--lework-text-muted)]"
-													>
-														{root}
-													</code>
-												))}
+											<div className="flex shrink-0 items-center gap-1.5">
+												<Button
+													size="sm"
+													variant="outline"
+													disabled={!node.connected || lifecycleBusy || state?.running === true}
+													onClick={() => void runLifecycle(node, "start")}
+												>
+													{busy === `${node.id}:start` ? (
+														<Loader2 className="size-3.5 animate-spin" />
+													) : (
+														<Play className="size-3.5" />
+													)}
+													启动
+												</Button>
+												<Button
+													size="sm"
+													variant="outline"
+													disabled={!node.connected || lifecycleBusy}
+													onClick={() => void runLifecycle(node, "restart")}
+												>
+													{busy === `${node.id}:restart` ? (
+														<Loader2 className="size-3.5 animate-spin" />
+													) : (
+														<RotateCcw className="size-3.5" />
+													)}
+													重启
+												</Button>
+												<Button
+													size="sm"
+													variant="outline"
+													disabled={!node.connected || lifecycleBusy || state?.running === false}
+													onClick={() => void runLifecycle(node, "stop")}
+												>
+													{busy === `${node.id}:stop` ? (
+														<Loader2 className="size-3.5 animate-spin" />
+													) : (
+														<Square className="size-3.5" />
+													)}
+													停止
+												</Button>
 											</div>
-										) : null}
 
-										<div className="mt-4 flex flex-wrap items-center gap-2">
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={!node.connected || lifecycleBusy || state?.running === true}
-												onClick={() => void runLifecycle(node, "start")}
-											>
-												{busy === `${node.id}:start` ? (
-													<Loader2 className="size-3.5 animate-spin" />
-												) : (
-													<Play className="size-3.5" />
-												)}
-												启动
-											</Button>
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={!node.connected || lifecycleBusy}
-												onClick={() => void runLifecycle(node, "restart")}
-											>
-												{busy === `${node.id}:restart` ? (
-													<Loader2 className="size-3.5 animate-spin" />
-												) : (
-													<RotateCcw className="size-3.5" />
-												)}
-												重启
-											</Button>
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={!node.connected || lifecycleBusy || state?.running === false}
-												onClick={() => void runLifecycle(node, "stop")}
-											>
-												{busy === `${node.id}:stop` ? (
-													<Loader2 className="size-3.5 animate-spin" />
-												) : (
-													<Square className="size-3.5" />
-												)}
-												停止
-											</Button>
-											<div className="ml-auto">
+											<div className="shrink-0">
 												{confirmDelete === node.id ? (
 													<div className="flex items-center gap-1">
 														<Button
@@ -562,6 +552,24 @@ export function NodesView() {
 												)}
 											</div>
 										</div>
+
+										<p className="mt-1 lework-text-caption">
+											{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
+											{shortTime(node.last_seen)}
+										</p>
+
+										{node.workspace_roots?.length ? (
+											<div className="mt-2 flex flex-wrap gap-1.5">
+												{node.workspace_roots.map((root) => (
+													<code
+														key={root}
+														className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 lework-text-micro text-[var(--lework-text-muted)]"
+													>
+														{root}
+													</code>
+												))}
+											</div>
+										) : null}
 									</article>
 								);
 							})}

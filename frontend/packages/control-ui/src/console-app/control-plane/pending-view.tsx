@@ -165,9 +165,6 @@ export function PendingView({
 											{session.title || session.session_id}
 										</span>
 									</div>
-									<code className="mt-1 block truncate font-mono text-[11px] text-[var(--lework-text-muted)]">
-										{session.session_id}
-									</code>
 								</div>
 								<span className="lework-chip lework-chip-warn shrink-0">
 									{sessionTotal(session)} 条待处理

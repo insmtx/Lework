@@ -44,7 +44,6 @@ export function WorkspacesView({
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [savingKey, setSavingKey] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
 		try {
@@ -72,23 +71,6 @@ export function WorkspacesView({
 	}, [load]);
 
 	const onlineCount = useMemo(() => nodes.filter((node) => node.connected).length, [nodes]);
-
-	const setPrimaryNode = async (project: ProjectSummary, nodeID: string) => {
-		setSavingKey(project.key);
-		setError(null);
-		try {
-			await client.setProjectPrimaryNode(project.key, nodeID);
-			setProjects((current) =>
-				current.map((item) =>
-					item.key === project.key ? { ...item, primary_node_id: nodeID } : item,
-				),
-			);
-		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "无法设置主节点");
-		} finally {
-			setSavingKey(null);
-		}
-	};
 
 	return (
 		<div className="lework-page">
@@ -138,91 +120,68 @@ export function WorkspacesView({
 						</Button>
 					</div>
 				) : (
-					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+					<div className="grid gap-3 xl:grid-cols-2">
 						{projects.map((project) => {
-							const primary =
+							const primaryID =
 								project.primary_node_id ??
 								project.nodes.find((node) => node.online)?.node_id ??
 								project.nodes[0]?.node_id ??
 								"";
+							const primaryNode = project.nodes.find((node) => node.node_id === primaryID);
+							const nodeStyle = nodeColorStyle(nodes.find((item) => item.id === primaryID)?.color);
 							const onlineNodes = project.nodes.filter((node) => node.online);
+							const nodeTitle = project.nodes
+								.map(
+									(node) =>
+										`${nodeName(nodes, node.node_id)}${node.online ? "（在线）" : "（离线）"}`,
+								)
+								.join("、");
 							return (
 								<article
 									key={project.key}
-									className="lework-card lework-card-interactive flex flex-col gap-3 p-4"
+									className="lework-card lework-card-interactive flex items-center gap-3 px-4 py-3"
 								>
-									<div className="flex items-start justify-between gap-3">
-										<div className="min-w-0">
+									<div className="min-w-0 flex-1">
+										<div className="flex min-w-0 items-center gap-2">
 											<h2 className="truncate lework-card-title">{workspaceName(project)}</h2>
-											<code className="mt-1 block truncate lework-text-caption">
-												{project.canonical}
-											</code>
+											{project.vcs ? (
+												<Badge variant="secondary" className="shrink-0">
+													{project.vcs}
+												</Badge>
+											) : null}
 										</div>
-										{project.vcs ? (
-											<Badge variant="secondary" className="shrink-0">
-												{project.vcs}
-											</Badge>
-										) : null}
-									</div>
-
-									<div className="flex flex-wrap items-center gap-1.5">
-										{project.nodes.length === 0 ? (
-											<Badge variant="outline">暂无节点</Badge>
-										) : (
-											project.nodes.map((node) => {
-												const nodeStyle = nodeColorStyle(
-													nodes.find((item) => item.id === node.node_id)?.color,
-												);
-												return (
-													<Badge
-														key={node.node_id}
-														variant={node.online ? "secondary" : "outline"}
-														title={node.online ? "在线" : `最后在线 ${node.last_seen}`}
-														className="relative"
-													>
-														{nodeStyle ? (
-															<span
-																aria-hidden
-																className={cn(
-																	"pointer-events-none absolute inset-0",
-																	nodeStyle.wash,
-																)}
-															/>
-														) : null}
-														<span
-															className={cn(
-																"relative mr-1 inline-block size-1.5 rounded-full",
-																node.online
-																	? "bg-[var(--lework-success)]"
-																	: "bg-[var(--lework-text-subtle)]",
-															)}
-														/>
-														<span className="relative">{nodeName(nodes, node.node_id)}</span>
-													</Badge>
-												);
-											})
-										)}
-									</div>
-
-									<div className="mt-auto flex items-center gap-2">
-										<select
-											className="lework-select min-w-0 flex-1"
-											value={primary}
-											disabled={savingKey === project.key || project.nodes.length === 0}
-											onChange={(event) => void setPrimaryNode(project, event.target.value)}
-											aria-label={`${workspaceName(project)} 的主节点`}
+										<code
+											title={project.canonical}
+											className="mt-0.5 block truncate lework-text-caption"
 										>
-											{project.nodes.length === 0 ? <option value="">无节点</option> : null}
-											{project.nodes.map((node) => (
-												<option key={node.node_id} value={node.node_id}>
-													{nodeName(nodes, node.node_id)}
-													{node.online ? "" : "（离线）"}
-												</option>
-											))}
-										</select>
+											{project.canonical}
+										</code>
+									</div>
+
+									{primaryNode ? (
+										<span
+											title={nodeTitle}
+											className="flex max-w-32 shrink-0 items-center gap-1 lework-text-micro text-[var(--lework-text-muted)]"
+										>
+											<span
+												className={cn(
+													"size-1.5 shrink-0 rounded-full",
+													nodeStyle?.dot ?? "bg-[var(--lework-text-subtle)]",
+												)}
+											/>
+											<span className="truncate">{nodeName(nodes, primaryNode.node_id)}</span>
+											{project.nodes.length > 1 ? `+${project.nodes.length - 1}` : null}
+										</span>
+									) : (
+										<span className="shrink-0 lework-text-micro text-[var(--lework-text-subtle)]">
+											暂无节点
+										</span>
+									)}
+
+									<div className="flex shrink-0 items-center gap-1.5">
 										{onBrowseWorkspace ? (
 											<Button
-												variant="outline"
+												variant="ghost"
 												size="sm"
 												className="gap-1.5"
 												disabled={onlineNodes.length === 0}
