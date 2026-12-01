@@ -55,12 +55,10 @@ RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 ENV TZ=Asia/Shanghai
 
 COPY --from=builder /build/lework /lework
-COPY --from=builder /build/backend/skills /app/backend/skills
-COPY --from=builder /build/deployments/dev/seed /app/deployments/dev/seed
 
 WORKDIR /app
 
-EXPOSE 8080
+EXPOSE 8787
 
 USER appuser
 

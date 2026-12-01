@@ -43,7 +43,7 @@
 
 「企业级」描述的是工程质量、私有化与可自托管能力，它属于品牌与宣传层，**不代表当前已提供服务**。
 
-组织、部门、RBAC、多租户、计费、内置知识库不在当前阶段范围，也不作为现成能力宣传。旧企业版阶段的文档已归档到 [docs/archive/](docs/archive/README.md)。
+组织、部门、RBAC、多租户、计费、内置知识库不在当前阶段范围，也不作为现成能力宣传。旧企业版产品线已在 2026-12 移除，历史见 `CHANGELOG.md`。
 
 ## 一分钟理解
 
@@ -77,13 +77,13 @@
 Browser (Next.js: frontend/apps/control-plane)
     │ HTTP + SSE + WebSocket
     ▼
-Lework Control Plane (Go + SQLite, `lework serve`)
+Lework Control Plane (Go + PostgreSQL + NATS, `lework serve`)
     │ WSS outbound
     ▼
 lework agent (`lework agent`) ──► opencode serve (127.0.0.1)
 ```
 
-- 控制面：节点注册表、事件中心、浏览器 API、agent 网关、SQLite 存储；
+- 控制面：节点注册表、事件中心、浏览器 API、agent 网关、PostgreSQL 存储与 NATS 事件扇出；
 - 节点侧：`lework agent` 负责注册、心跳、OpenCode 监管、PTY 与本地代理（Git/配置能力见 I3/I4）；
 - 数据真相：Session、消息、diff、权限、文件均以 OpenCode 为准。
 
@@ -94,16 +94,6 @@ lework agent (`lework agent`) ──► opencode serve (127.0.0.1)
 预构建产物发布在 COS，当前稳定版为 **v0.13.5**（最新版本号以
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt) 为准）。
 换版本时把链接路径里的 `0.13.5` 替换成目标版本即可。
-
-### 桌面端
-
-| 平台 | 安装包 |
-|---|---|
-| macOS（Apple silicon） | [Lework-0.13.5-mac-arm64.dmg](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-mac-arm64.dmg) |
-| macOS（Intel） | [Lework-0.13.5-mac-x64.dmg](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-mac-x64.dmg) |
-| Windows x64 | [Lework-0.13.5-win-x64.exe](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-win-x64.exe) |
-| Linux x64（AppImage） | [Lework-0.13.5-linux-x86_64.AppImage](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/linux/x64/Lework-0.13.5-linux-x86_64.AppImage) |
-| Linux x64（deb） | [Lework-0.13.5-linux-amd64.deb](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-linux-amd64.deb) |
 
 ### 移动端
 
@@ -131,6 +121,7 @@ COS 不提供 `.apk` 直接下载，Android 安装包以 zip 分发，解压后�
 
 - Go 1.25+
 - Node.js / pnpm（构建控制面界面）
+- PostgreSQL 与启用 JetStream 的 NATS（可用 `make run` 起本地依赖栈）
 - 目标节点已安装 `opencode`
 
 ### 构建
@@ -154,7 +145,8 @@ go build -o ./bundles/lework ./backend/cmd/lework/
 ```bash
 ./bundles/lework serve \
   --listen 127.0.0.1:8787 \
-  --db ~/.config/Lework/controlplane.db \
+  --nats-url nats://127.0.0.1:4222 \
+  --database-url postgres://lework@127.0.0.1:5432/lework \
   --enrollment-token "$LEWORK_ENROLLMENT_TOKEN"
 ```
 
@@ -189,15 +181,17 @@ opencode:
 Lework/
 ├── backend/
 │   ├── cmd/lework/              # serve / agent 等进程入口
-│   ├── internal/controlplane/   # 控制面：节点、事件、浏览器 API、agent 网关、SQLite
-│   ├── internal/agentd/         # 节点 agent：注册、OpenCode 监管、PTY、WSS 传输
-│   ├── agent/ tools/ types/     # 旧企业版执行内核（控制面不依赖）
-│   └── config/
+│   ├── internal/controlplane/   # 控制面：节点、事件、浏览器 API、agent 网关、PostgreSQL
+│   ├── internal/agentd/         # 节点 agent：注册、OpenCode/Codex 监管、PTY、WSS 传输
+│   ├── internal/infra/mq/       # NATS 发布/订阅
+│   ├── pkg/messaging/           # 进程间协议类型与主题
+│   └── config/                  # nats: / database: 两段共享配置
 ├── frontend/
-│   ├── apps/control-plane/      # 当前主线浏览器界面
-│   └── apps/web, apps/desktop/  # 旧产品，暂不维护
-├── deployments/
-├── docs/                        # product / architecture / design / frontend / operations / archive
+│   ├── apps/control-plane/      # 浏览器控制面
+│   ├── apps/mobile/             # 移动端（一等公民）
+│   └── packages/                # 共享前端包
+├── deployments/                 # build（镜像）、env（本地依赖栈）
+├── docs/                        # product / architecture / design / frontend / operations
 ├── Makefile / go.mod / AGENTS.md / CONTRIBUTING.md / LICENSE
 ```
 

@@ -337,9 +337,6 @@ func TestRootRegistersOpenCodeCommand(t *testing.T) {
 	if cmd.Flags().Lookup("config") != nil {
 		t.Fatal("legacy --config flag was added to lework opencode")
 	}
-	if !isStandaloneCommand(cmd) {
-		t.Fatal("lework opencode must skip the legacy CLI config setup")
-	}
 }
 
 func TestRootHelpMentionsOpenCode(t *testing.T) {

@@ -54,7 +54,7 @@ example/
 # Note: Actual Go test files should be in backend/tests or appropriate package directories
 docs/superpowers
 
-# Swagger generated files (only keep docs/swagger/)
+# Swagger generated files
 docs/docs.go
 docs/swagger.json
 docs/swagger.yaml
@@ -71,9 +71,6 @@ lework-storage/
 .codex-local/
 .idea
 .codegraph
-deployments/dev/server.config.yaml
-deployments/dev/worker.config.yaml
-deployments/helm/lework/values.yaml
 .opencode
 .cursor
 .dsh/
@@ -93,7 +90,6 @@ frontend/apps/control-plane/next-env.d.ts
 frontend/apps/mobile/expo-env.d.ts
 backend/internal/controlplane/webui/dist/*
 !backend/internal/controlplane/webui/dist/.gitkeep
-deployments/dev*/
 
 # SDD 临时工作区（subagent-driven-development 的 ledger 与 review 包）
 .superpowers/

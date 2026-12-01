@@ -1,5 +1,7 @@
 version: '3.8'
 
+# `lework` / `lework serve` 需要的本地依赖：PostgreSQL + 启用 JetStream 的 NATS。
+# 业务进程由 `lework`（组合模式）或 `lework serve` 在本机启动，不放进 compose。
 services:
   postgresql:
     image: registry.yygu.cn/library/postgres:17.9
@@ -22,8 +24,8 @@ services:
   nats:
     image: registry.yygu.cn/library/nats:2.12.7
     container_name: lework-nats
-    command: ["--jetstream"]
-    environment: []
+    # -m 8388608：agent 单帧上限 8 MiB，跨实例转发大响应需要足够的 max_payload。
+    command: ["--jetstream", "-m", "8388608"]
     ports:
       - "4222:4222"
       - "8222:8222"
@@ -36,46 +38,6 @@ services:
       retries: 3
       start_period: 5s
 
-  lework:
-    image: localhost/env_lework:latest
-    container_name: lework-app
-    ports:
-      - "8080:8080"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      nats:
-        condition: service_healthy
-    environment:
-      - DATABASE_URL=postgres://lework_user:lework_password@postgresql:5432/lework_db
-      - NATS_URL=nats://nats:4222
-      - GIN_MODE=release
-      - LEWORK_STORAGE_LOCAL_DIR=/app/lework-storage
-    volumes:
-      - ./config.yaml:/app/config.yaml
-      - lework_storage:/app/lework-storage
-    command: ["server", "--config", "/app/config.yaml"]
-    restart: unless-stopped
-
-  worker:
-    image: localhost/env_lework:latest
-    container_name: lework-worker
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      nats:
-        condition: service_healthy
-    environment:
-      - DATABASE_URL=postgres://lework_user:lework_password@postgresql:5432/lework_db
-      - NATS_URL=nats://nats:4222
-      - LEWORK_STORAGE_LOCAL_DIR=/app/lework-storage
-    volumes:
-      - ./config.yaml:/app/config.yaml
-      - lework_storage:/app/lework-storage
-    command: ["worker", "--config", "/app/config.yaml"]
-    restart: unless-stopped
-
 volumes:
   postgres_data:
   nats_data:
-  lework_storage:

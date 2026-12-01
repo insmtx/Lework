@@ -1,43 +1,25 @@
-# Lework Development Environment
+# 本地依赖栈
 
-Docker Compose setup for Lework development environment.
+`lework`（裸执行）与 `lework serve` 都需要 PostgreSQL 和启用 JetStream 的 NATS，
+缺一个都会拒绝启动。这套 compose 只起这两个依赖：
 
-## Services
-
-This setup brings up the following services:
-- **lework**: Main application server
-- **postgresql**: Database server
-- **nats**: Message broker with JetStream
-
-## Usage
-
-Start all services:
 ```bash
-docker-compose up
+make run      # 前台
+make run-detached
+make stop
+make logs
 ```
 
-Start all services in background:
+或直接：
+
 ```bash
-docker-compose up -d
+docker-compose -f deployments/env/docker-compose.yml up -d
 ```
 
-Stop all services:
-```bash
-docker-compose down
-```
+## 端口
 
-View logs:
-```bash
-docker-compose logs -f
-```
+- `5432`：PostgreSQL
+- `4222`：NATS 客户端
+- `8222`：NATS 监控
 
-## Ports
-
-- `8080`: Lework API server
-- `5432`: PostgreSQL server
-- `4222`: NATS server (Client)
-- `8222`: NATS Monitoring
-
-## Health Checks
-
-The services have built-in health checks to ensure they are ready before dependent services start.
+业务进程不在 compose 里，用 `lework` / `lework serve` / `lework agent` 启动。

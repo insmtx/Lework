@@ -15,8 +15,8 @@ export type ThemeMode = "system" | "light" | "dark";
  * 页面只引用语义名，不直接写色值：亮色和暗色各给一套实现，组件不需要知道
  * 自己当前处在哪种主题里，也不会出现「页面亮、代码块暗」的混搭。
  *
- * 亮色取值来自 @lework/design-tokens，与 apps/web 的 --lework-* 保持同源；
- * 暗色由 design-tokens 维护（Web 目前只有亮色壳）。
+ * 亮色取值来自 @lework/design-tokens，与 control-plane 的 --lework-* 保持同源；
+ * 暗色由 design-tokens 维护（控制面目前只有亮色壳）。
  */
 export interface ThemeColors {
 	/** 页面底色，也是导航器的 scene 背景。 */

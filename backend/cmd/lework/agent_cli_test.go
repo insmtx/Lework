@@ -122,23 +122,3 @@ func TestRootAgentConfigFlagIsAgentConfig(t *testing.T) {
 		t.Fatalf("agent --config usage = %q, want agent config, not legacy CLI config", flag.Usage)
 	}
 }
-
-func TestIsStandaloneCommand(t *testing.T) {
-	root := newRootCommand()
-	for _, args := range [][]string{{"agent"}, {"agent", "version"}, {"serve"}} {
-		cmd, _, err := root.Find(args)
-		if err != nil || cmd == nil {
-			t.Fatalf("find %v: %v", args, err)
-		}
-		if !isStandaloneCommand(cmd) {
-			t.Fatalf("%v was not recognized as a standalone command", args)
-		}
-	}
-	server, _, err := root.Find([]string{"server"})
-	if err != nil || server == nil {
-		t.Fatalf("find server: %v", err)
-	}
-	if isStandaloneCommand(server) {
-		t.Fatal("server was incorrectly recognized as a standalone command")
-	}
-}

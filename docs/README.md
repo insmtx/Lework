@@ -20,7 +20,6 @@
 | `frontend/` | 控制面浏览器界面架构与工程规范 | 前端开发者 |
 | `operations/` | 安装、协议、排障、仓库结构索引 | 全体开发者 |
 | `opencode/` | OpenCode V2 官方文档的中文整理，作为控制面 Agent 层扩展依据 | 控制面后端、集成、运维 |
-| `archive/` | 历史文档，不维护，仅作参考 | 需要追溯历史的人 |
 
 ## 文档索引
 
@@ -55,7 +54,6 @@
 | 文档 | 说明 |
 |------|------|
 | [frontend/overview.md](frontend/overview.md) | 控制面浏览器界面架构 |
-| [frontend/engineering-standards.md](frontend/engineering-standards.md) | 旧 Web/Desktop 工程规范（历史，控制面见 overview.md） |
 
 ### 运维与规范
 
@@ -96,15 +94,9 @@
 | [opencode/附录A-配置字段速查.md](opencode/附录A-配置字段速查.md) | 49 个顶层配置字段与实验项 |
 | [opencode/附录B-事件与权限动作速查.md](opencode/附录B-事件与权限动作速查.md) | 96 个业务事件、权限 action 与策略 |
 
-### 归档
-
-| 目录 | 说明 |
-|------|------|
-| [archive/README.md](archive/README.md) | 企业版阶段历史文档，仅历史参考 |
-
 ## 新增文档指引
 
-1. 确定文档所属分类，放入对应子目录；已废弃内容放入 `archive/`。
+1. 确定文档所属分类，放入对应子目录；已废弃内容直接删除，历史留在 git 与 `CHANGELOG.md`。
 2. 文件名使用 kebab-case；稳定文档不用日期前缀，计划/快照类使用 `YYYY-MM-DD-`。
 3. 在本文档的索引表格中添加条目。
 4. 如新增分类，需在 `AGENTS.md` 和本文档同步更新。
