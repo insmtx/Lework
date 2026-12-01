@@ -7,7 +7,7 @@ import { useThemePreference } from "../theme/theme-context";
 import { useTheme, useThemedStyles } from "../theme/use-theme";
 import { ToolCallCard } from "../ui/tool-call/tool-call-card";
 import { MarkdownBody } from "./markdown";
-import { messageText, rendersMarkdown, toolParts } from "./messages";
+import { messageText, rendersMarkdown, visibleToolParts } from "./messages";
 import { reasoningText, visibleReasoning } from "./process";
 
 /**
@@ -83,7 +83,7 @@ export const MessageRow = memo(function MessageRow({
 
 	const isUser = message.role === "user";
 	const text = messageText(message);
-	const tools = preferences.toolDisplay === "hidden" ? [] : toolParts(message);
+	const tools = visibleToolParts(message, preferences.toolDisplay);
 	// 助手回复可能是 Markdown；用户输入保持纯文本。
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =

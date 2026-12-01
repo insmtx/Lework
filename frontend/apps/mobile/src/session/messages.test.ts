@@ -7,6 +7,7 @@ import {
 	rendersMarkdown,
 	shouldRenderMessage,
 	toolParts,
+	visibleToolParts,
 } from "./messages";
 
 function message(overrides: Partial<Message>): Message {
@@ -129,5 +130,29 @@ describe("filterVisibleMessages", () => {
 	it("工具调用可见时保留只有工具的消息", () => {
 		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
 		expect(filterVisibleMessages(messages, options).map((item) => item.id)).toEqual(["m1"]);
+	});
+
+	it("过程内容全部隐藏时，需要回答的 question 仍然保留", () => {
+		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "question" }] })];
+		expect(
+			filterVisibleMessages(messages, { toolDisplay: "hidden", processDisplay: "hidden" }).map(
+				(item) => item.id,
+			),
+		).toEqual(["m1"]);
+	});
+});
+
+describe("visibleToolParts", () => {
+	it("工具隐藏时只保留 question", () => {
+		const parts = visibleToolParts(
+			message({
+				parts: [
+					{ type: "tool", tool: "bash", callID: "call_1" },
+					{ type: "tool", tool: "question", callID: "call_2" },
+				],
+			}),
+			"hidden",
+		);
+		expect(parts.map((part) => part.callID)).toEqual(["call_2"]);
 	});
 });

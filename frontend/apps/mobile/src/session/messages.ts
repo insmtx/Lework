@@ -23,6 +23,20 @@ export function toolParts(message: Message): ContentPart[] {
 	return message.parts.filter((part) => part.type === "tool");
 }
 
+/** isInteractiveTool 标记需要用户回应的工具，过程展示隐藏时也不能一并藏掉。 */
+function isInteractiveTool(part: ContentPart): boolean {
+	return part.type === "tool" && part.tool === "question";
+}
+
+/**
+ * visibleToolParts 按工具展示偏好挑出要渲染的工具。
+ *
+ * question 承载待回答的题干，隐藏它会让人无从作答，所以始终保留。
+ */
+export function visibleToolParts(message: Message, toolDisplay: ToolDisplay): ContentPart[] {
+	return toolParts(message).filter((part) => toolDisplay !== "hidden" || isInteractiveTool(part));
+}
+
 /**
  * rendersMarkdown 决定正文是否按 Markdown 渲染。
  *
@@ -56,7 +70,7 @@ export function shouldRenderMessage(message: Message): boolean {
  * filterVisibleMessages 按展示偏好挑出会话流里真正要渲染的消息。
  *
  * 会话页与子代理页共用同一套规则：只有被隐藏的过程内容（工具/思考）的消息
- * 不该占位；失败的 idle 结束标记仍要显示错误。
+ * 不该占位；需要回答的 question 与失败的 idle 结束标记仍要显示。
  */
 export function filterVisibleMessages(
 	messages: Message[],
@@ -66,7 +80,7 @@ export function filterVisibleMessages(
 		if (message.role === "idle") return shouldRenderMessage(message);
 		if (messageText(message) !== "") return true;
 		if (message.error) return true;
-		if (options.toolDisplay !== "hidden" && toolParts(message).length > 0) return true;
+		if (visibleToolParts(message, options.toolDisplay).length > 0) return true;
 		return visibleReasoning(message, options.processDisplay) !== null;
 	});
 }
