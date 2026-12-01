@@ -4,6 +4,7 @@ import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
+import { isCompletionEvent, playCompletionSound } from "./completion-sound";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
@@ -344,6 +345,8 @@ export function ControlConsole({
 	}, []);
 
 	const handleEvent = (event: ControlEvent) => {
+		// 提示音只认执行终态，所有节点/会话都响，与移动端推送范围一致。
+		if (isCompletionEvent(event.type)) playCompletionSound();
 		// 概览由服务端投影：客户端只防抖重拉，避免复制一份状态机。
 		if (affectsOverview(event.type)) {
 			if (overviewTimer.current) clearTimeout(overviewTimer.current);
