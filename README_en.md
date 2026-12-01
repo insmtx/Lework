@@ -96,17 +96,17 @@ See [Architecture overview](docs/architecture/overview.md) and [As-built baselin
 
 ## Download
 
-Prebuilt artifacts are published to COS. The current stable version is **v0.17.6**;
+Prebuilt artifacts are published to COS. The current stable version is **v0.18.0**;
 the latest version number is always in
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt).
-To fetch another version, replace `0.17.6` in the URLs below.
+To fetch another version, replace `0.18.0` in the URLs below.
 
 ### Mobile
 
 COS does not serve `.apk` files directly, so the Android build is distributed as a
 zip; unzip it to install:
 
-- [lework-android-0.17.6.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/android/lework-android-0.17.6.zip)
+- [lework-android-0.18.0.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/android/lework-android-0.18.0.zip)
 
 ### Server / node binaries
 
@@ -115,13 +115,13 @@ control plane UI embedded.
 
 | Platform | Archive |
 |---|---|
-| Linux amd64 | [lework-linux_amd64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-linux_amd64-0.17.6.tar.gz) |
-| Linux arm64 | [lework-linux_arm64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-linux_arm64-0.17.6.tar.gz) |
-| macOS arm64 | [lework-darwin_arm64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-darwin_arm64-0.17.6.tar.gz) |
-| macOS amd64 | [lework-darwin_amd64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-darwin_amd64-0.17.6.tar.gz) |
-| Windows amd64 | [lework-windows_amd64-0.17.6.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-windows_amd64-0.17.6.zip) |
+| Linux amd64 | [lework-linux_amd64-0.18.0.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/server/lework-linux_amd64-0.18.0.tar.gz) |
+| Linux arm64 | [lework-linux_arm64-0.18.0.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/server/lework-linux_arm64-0.18.0.tar.gz) |
+| macOS arm64 | [lework-darwin_arm64-0.18.0.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/server/lework-darwin_arm64-0.18.0.tar.gz) |
+| macOS amd64 | [lework-darwin_amd64-0.18.0.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/server/lework-darwin_amd64-0.18.0.tar.gz) |
+| Windows amd64 | [lework-windows_amd64-0.18.0.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/server/lework-windows_amd64-0.18.0.zip) |
 
-Checksums: [0.17.6/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/SHA256SUMS.txt)
+Checksums: [0.18.0/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.0/SHA256SUMS.txt)
 
 ## Quick Start
 
