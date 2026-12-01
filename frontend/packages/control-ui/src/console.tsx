@@ -345,8 +345,15 @@ export function ControlConsole({
 	}, []);
 
 	const handleEvent = (event: ControlEvent) => {
-		// 提示音只认执行终态，所有节点/会话都响，与移动端推送范围一致。
-		if (isCompletionEvent(event.type)) playCompletionSound();
+		if (isCompletionEvent(event.type)) {
+			// 子会话完成不响：主会话这一轮可能还在跑，提前提醒会误导（与移动端一致）。
+			const childSession = overview
+				.find((node) => node.node_id === event.node_id)
+				?.sessions.some((session) => session.session_id === event.session_id && session.parent_id);
+			if (!childSession) {
+				playCompletionSound(`${event.node_id}:${event.session_id ?? ""}:${event.type}`);
+			}
+		}
 		// 概览由服务端投影：客户端只防抖重拉，避免复制一份状态机。
 		if (affectsOverview(event.type)) {
 			if (overviewTimer.current) clearTimeout(overviewTimer.current);
