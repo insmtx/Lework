@@ -184,7 +184,7 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 			<div className="flex items-center gap-2 border-b px-4 py-2">
 				<TerminalSquare className="size-4 text-muted-foreground" />
 				<span className="text-xs font-medium">会话终端</span>
-				<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+				<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
 					{statusLabel[status]}
 				</span>
 				{error ? <span className="truncate text-[11px] text-destructive">{error}</span> : null}

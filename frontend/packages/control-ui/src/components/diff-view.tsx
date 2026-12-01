@@ -207,8 +207,8 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 								<span className="max-w-[12rem] min-w-0 flex-1 truncate font-mono md:max-w-none">
 									{file.file}
 								</span>
-								<span className="shrink-0 text-[10px] text-emerald-600">+{file.additions}</span>
-								<span className="shrink-0 text-[10px] text-destructive">-{file.deletions}</span>
+								<span className="shrink-0 text-[11px] text-emerald-600">+{file.additions}</span>
+								<span className="shrink-0 text-[11px] text-destructive">-{file.deletions}</span>
 							</button>
 						))}
 					</div>

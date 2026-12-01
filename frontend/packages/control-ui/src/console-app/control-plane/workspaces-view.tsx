@@ -129,8 +129,9 @@ export function WorkspacesView({
 						</span>
 						<h2 className="lework-empty-title">还没有工作区</h2>
 						<p className="lework-empty-description">
-							先启动 <code className="rounded bg-slate-100 px-1">lework agent</code>，并在节点上打开
-							过至少一个 Git 仓库；OpenCode 上报后工作区会出现在这里。
+							先启动{" "}
+							<code className="rounded bg-[var(--lework-surface-soft)] px-1">lework agent</code>
+							，并在节点上打开 过至少一个 Git 仓库；OpenCode 上报后工作区会出现在这里。
 						</p>
 						<Button className="mt-2" variant="outline" onClick={onOpenNodes}>
 							<Server className="size-4" /> 管理节点
@@ -152,10 +153,8 @@ export function WorkspacesView({
 								>
 									<div className="flex items-start justify-between gap-3">
 										<div className="min-w-0">
-											<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
-												{workspaceName(project)}
-											</h2>
-											<code className="mt-1 block truncate text-xs text-[var(--lework-text-muted)]">
+											<h2 className="truncate lework-card-title">{workspaceName(project)}</h2>
+											<code className="mt-1 block truncate lework-text-caption">
 												{project.canonical}
 											</code>
 										</div>
@@ -193,7 +192,9 @@ export function WorkspacesView({
 														<span
 															className={cn(
 																"relative mr-1 inline-block size-1.5 rounded-full",
-																node.online ? "bg-emerald-500" : "bg-slate-400",
+																node.online
+																	? "bg-[var(--lework-success)]"
+																	: "bg-[var(--lework-text-subtle)]",
 															)}
 														/>
 														<span className="relative">{nodeName(nodes, node.node_id)}</span>
@@ -205,7 +206,7 @@ export function WorkspacesView({
 
 									<div className="mt-auto flex items-center gap-2">
 										<select
-											className="h-8 min-w-0 flex-1 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs text-[var(--lework-text)]"
+											className="lework-select min-w-0 flex-1"
 											value={primary}
 											disabled={savingKey === project.key || project.nodes.length === 0}
 											onChange={(event) => void setPrimaryNode(project, event.target.value)}

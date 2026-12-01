@@ -368,3 +368,12 @@ export {
 	buildMessageMetadata,
 	latencyFromRunCompletedTimes,
 } from "./utils/messageMetrics";
+export {
+	type ColorScheme,
+	isThemeMode,
+	readStoredThemeMode,
+	resolveThemeScheme,
+	THEME_MODE_STORAGE_KEY,
+	type ThemeMode,
+	writeStoredThemeMode,
+} from "./utils/themeStorage";

@@ -52,11 +52,11 @@ export function ToolCard({ part }: { part: ContentPart }) {
 					<span className="w-3 shrink-0 font-mono text-muted-foreground">
 						{expandable ? (detail ? "›" : expanded ? "▾" : "▸") : "•"}
 					</span>
-					<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+					<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
 						tool
 					</span>
 					<span className="truncate font-mono font-medium">{view.tool}</span>
-					<span className={cn("ml-auto shrink-0 text-[10px]", toneClass)}>{view.status}</span>
+					<span className={cn("ml-auto shrink-0 text-[11px]", toneClass)}>{view.status}</span>
 				</button>
 
 				{(detail || !expanded) && view.summary !== "" ? (

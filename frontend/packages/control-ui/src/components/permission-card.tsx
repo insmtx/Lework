@@ -31,24 +31,22 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 	};
 
 	return (
-		<div className="rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm shadow-sm dark:border-amber-900/60 dark:bg-amber-950/30">
+		<div className="rounded-xl border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] p-3 text-sm shadow-sm">
 			<div className="flex items-start gap-2">
-				<ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+				<ShieldAlert className="mt-0.5 size-4 shrink-0 text-[var(--lework-warning)]" />
 				<div className="min-w-0 flex-1">
-					<div className="font-medium text-amber-950 dark:text-amber-100">
+					<div className="font-medium text-[var(--lework-text-strong)]">
 						需要审批：<span className="font-mono">{permission.action}</span>
 					</div>
 					{permission.message ? (
-						<p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
-							{permission.message}
-						</p>
+						<p className="mt-1 text-xs text-[var(--lework-text-muted)]">{permission.message}</p>
 					) : null}
 					{permission.resources?.length ? (
 						<div className="mt-2 flex flex-wrap gap-1">
 							{permission.resources.slice(0, 6).map((resource) => (
 								<code
 									key={resource}
-									className="max-w-full truncate rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-950 dark:bg-amber-900/60 dark:text-amber-100"
+									className="max-w-full truncate rounded border border-[var(--lework-warning-border)] bg-[var(--lework-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--lework-warning)]"
 								>
 									{resource}
 								</code>
@@ -83,7 +81,7 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							拒绝
 						</Button>
 					</div>
-					<p className="mt-2 text-[11px] text-amber-900/70 dark:text-amber-200/70">
+					<p className="mt-2 text-[11px] text-[var(--lework-text-muted)]">
 						「总是允许」会保存为项目级规则；「拒绝」也会拒绝本会话中其他待处理请求。
 					</p>
 					{error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}

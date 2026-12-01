@@ -68,7 +68,7 @@ export function Composer({
 					{error}
 				</div>
 			) : null}
-			<div className="rounded-xl border bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
+			<div className="rounded-xl border bg-card p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
 				<input
 					ref={fileInputRef}
 					type="file"
@@ -109,7 +109,7 @@ export function Composer({
 						}
 					}}
 					placeholder={placeholder}
-					className="min-h-14 resize-none border-0 bg-transparent px-2 py-1 text-base shadow-none focus-visible:ring-0 md:text-sm"
+					className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
 					disabled={blocked}
 					aria-label={textareaLabel}
 					autoFocus={autoFocus}
@@ -125,7 +125,7 @@ export function Composer({
 						>
 							<Paperclip className="size-4" />
 						</Button>
-						<span className="truncate text-[10px] text-muted-foreground">
+						<span className="truncate text-[11px] text-muted-foreground">
 							{disabledReason ? (
 								disabledReason
 							) : nodeConnected === false ? (
@@ -158,7 +158,7 @@ export function Composer({
 						) : null}
 						<Button
 							size="icon"
-							className="size-9 md:size-8"
+							className="size-8"
 							onClick={() => void submit()}
 							disabled={sending || (!text.trim() && files.length === 0) || blocked}
 							aria-label={sendLabel ?? "发送"}

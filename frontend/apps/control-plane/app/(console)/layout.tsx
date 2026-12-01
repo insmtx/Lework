@@ -1,6 +1,6 @@
 "use client";
 
-import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
+import { ConsoleShell, createConsoleNavigation, ThemeProvider } from "@lework/control-ui";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -12,10 +12,12 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
 	const router = useRouter();
 	return (
-		<ConsoleShell
-			navigation={createConsoleNavigation({ pathname, push: (path) => router.push(path) })}
-		>
-			{children}
-		</ConsoleShell>
+		<ThemeProvider>
+			<ConsoleShell
+				navigation={createConsoleNavigation({ pathname, push: (path) => router.push(path) })}
+			>
+				{children}
+			</ConsoleShell>
+		</ThemeProvider>
 	);
 }

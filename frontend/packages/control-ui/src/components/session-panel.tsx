@@ -180,7 +180,7 @@ export function SessionPanel({
 						<span
 							className={cn(
 								"mr-0.5 size-1.5 shrink-0 rounded-full md:mr-1",
-								streamConnected ? "bg-emerald-500" : "bg-amber-500",
+								streamConnected ? "bg-[var(--lework-success)]" : "bg-[var(--lework-warning)]",
 							)}
 							title={streamConnected ? "实时连接已建立" : "实时连接重连中 — 仍可发送"}
 						/>
@@ -237,7 +237,7 @@ export function SessionPanel({
 			</header>
 
 			{activeTab !== "conversation" && directoryMissing ? (
-				<div className="m-4 rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+				<div className="m-4 rounded-lg border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] p-3 text-xs text-[var(--lework-warning)]">
 					这个会话没有工作目录。Diff、文件和终端需要会话目录。
 				</div>
 			) : activeTab === "conversation" ? (

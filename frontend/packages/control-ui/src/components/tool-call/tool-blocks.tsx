@@ -12,7 +12,7 @@ const DIFF_LINE_LIMIT = 300;
 function BlockLabel({ label }: { label?: string }) {
 	if (!label) return null;
 	return (
-		<div className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+		<div className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
 			{label}
 		</div>
 	);
@@ -37,7 +37,7 @@ function TerminalBlock({ block }: { block: Extract<ToolBlock, { kind: "terminal"
 			<div className="rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
 				<div className="font-semibold break-words">$ {block.command}</div>
 				{block.workdir ? (
-					<div className="text-[10px] text-muted-foreground">{block.workdir}</div>
+					<div className="text-[11px] text-muted-foreground">{block.workdir}</div>
 				) : null}
 				{block.output ? (
 					<pre className="mt-1 whitespace-pre-wrap break-words font-mono">
@@ -47,7 +47,7 @@ function TerminalBlock({ block }: { block: Extract<ToolBlock, { kind: "terminal"
 				{meta ? (
 					<div
 						className={cn(
-							"mt-1 text-[10px]",
+							"mt-1 text-[11px]",
 							failed ? "text-destructive" : "text-muted-foreground",
 						)}
 					>
@@ -144,7 +144,7 @@ function FieldsBlock({ block }: { block: Extract<ToolBlock, { kind: "fields" }> 
 			<dl className="grid grid-cols-[minmax(5rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
 				{block.fields.map((field) => (
 					<div key={field.label} className="contents">
-						<dt className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+						<dt className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
 							{field.label}
 						</dt>
 						<dd className="break-words font-mono text-[11px]">{clipText(field.value, 1200)}</dd>

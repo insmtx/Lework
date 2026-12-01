@@ -153,7 +153,7 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 									)}
 								>
 									{entry.type === "directory" ? (
-										<Folder className="size-3.5 shrink-0 text-amber-600" />
+										<Folder className="size-3.5 shrink-0 text-[var(--lework-warning)]" />
 									) : (
 										<FileText className="size-3.5 shrink-0 text-muted-foreground" />
 									)}

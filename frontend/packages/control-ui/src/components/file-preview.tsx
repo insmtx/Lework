@@ -15,7 +15,7 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 					</Button>
 				) : null}
 				<code className="min-w-0 flex-1 truncate text-xs">{file.path}</code>
-				<span className="text-[10px] text-muted-foreground">{formatBytes(file.size)}</span>
+				<span className="text-[11px] text-muted-foreground">{formatBytes(file.size)}</span>
 				{file.encoding === "base64" && !file.truncated ? (
 					<a
 						className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted"
@@ -27,7 +27,7 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 				) : null}
 			</div>
 			{file.truncated ? (
-				<div className="border-b bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+				<div className="border-b border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-1.5 text-[11px] text-[var(--lework-warning)]">
 					仅显示文件前 512 KiB。
 				</div>
 			) : null}

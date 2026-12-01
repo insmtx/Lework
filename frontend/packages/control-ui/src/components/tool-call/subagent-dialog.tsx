@@ -66,7 +66,7 @@ export function SubagentDialog({
 					</Button>
 				</header>
 				<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
-					<div className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+					<div className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
 						{meta}
 					</div>
 					{detail.sessionID ? (

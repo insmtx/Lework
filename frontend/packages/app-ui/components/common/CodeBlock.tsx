@@ -22,15 +22,25 @@ export function CodeBlock({ children, className, containerClassName }: CodeBlock
 	const [theme, setTheme] = useState<CodeBlockTheme>("light");
 
 	useEffect(() => {
-		setTheme(readCodeBlockTheme());
+		const sync = () => setTheme(readCodeBlockTheme());
 		const onThemeChange = (event: Event) => {
 			const next = (event as CustomEvent<CodeBlockTheme>).detail;
 			if (next === "light" || next === "dark") {
 				setTheme(next);
 			}
 		};
+		sync();
 		window.addEventListener(CODE_BLOCK_THEME_EVENT, onThemeChange);
-		return () => window.removeEventListener(CODE_BLOCK_THEME_EVENT, onThemeChange);
+		// 未手动拨过开关时，代码块跟随页面亮/暗主题。
+		const observer = typeof MutationObserver === "undefined" ? null : new MutationObserver(sync);
+		observer?.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+		return () => {
+			window.removeEventListener(CODE_BLOCK_THEME_EVENT, onThemeChange);
+			observer?.disconnect();
+		};
 	}, []);
 
 	const isDark = theme === "dark";

@@ -280,11 +280,11 @@ export function FormCard({ form, disabled, onSubmit, onCancel }: FormCardProps) 
 	};
 
 	return (
-		<div className="space-y-3 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm shadow-sm dark:border-amber-900/60 dark:bg-amber-950/30">
+		<div className="space-y-3 rounded-xl border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] p-3 text-sm shadow-sm">
 			<div>
-				<div className="font-medium text-amber-950 dark:text-amber-100">需要回答</div>
+				<div className="font-medium text-[var(--lework-text-strong)]">需要回答</div>
 				{form.title && form.title !== "Questions" ? (
-					<p className="mt-0.5 text-xs text-amber-900/80 dark:text-amber-200/80">{form.title}</p>
+					<p className="mt-0.5 text-xs text-[var(--lework-text-muted)]">{form.title}</p>
 				) : null}
 			</div>
 

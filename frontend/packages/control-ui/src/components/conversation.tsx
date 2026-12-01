@@ -46,7 +46,7 @@ function MessageTurn({ message }: { message: Message }) {
 	if (message.role === "user") {
 		return (
 			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
-				<div className="mb-1 text-[10px] font-medium tracking-wider text-[var(--lework-text-muted)]">
+				<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
 					你
 				</div>
 				<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
@@ -64,7 +64,10 @@ function MessageTurn({ message }: { message: Message }) {
 				)}
 			>
 				<span
-					className={cn("size-1.5 rounded-full", failed ? "bg-destructive" : "bg-emerald-500")}
+					className={cn(
+						"size-1.5 rounded-full",
+						failed ? "bg-destructive" : "bg-[var(--lework-success)]",
+					)}
 				/>
 				{failed ? message.error?.message || "执行失败" : "执行完成"}
 				{message.outcome && !failed ? <span className="font-mono">{message.outcome}</span> : null}
@@ -79,7 +82,7 @@ function MessageTurn({ message }: { message: Message }) {
 					{roleLabel(message.role)}
 				</span>
 				{message.finish ? (
-					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
 						{message.finish}
 					</span>
 				) : null}

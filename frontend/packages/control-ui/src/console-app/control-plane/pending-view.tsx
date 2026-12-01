@@ -144,7 +144,7 @@ export function PendingView({
 				) : pending.length === 0 && globalItems.length === 0 ? (
 					<div className="lework-empty">
 						<span className="lework-empty-icon">
-							<CheckCircle2 className="size-7 text-emerald-500" />
+							<CheckCircle2 className="size-7 text-[var(--lework-success)]" />
 						</span>
 						<h2 className="lework-empty-title">没有待处理</h2>
 						<p className="lework-empty-description">需要你确认或回答的内容会出现在这里。</p>
@@ -228,7 +228,9 @@ export function PendingView({
 						<DialogTitle>全局表单</DialogTitle>
 						<DialogDescription>{active?.node.name}</DialogDescription>
 					</DialogHeader>
-					{dialogError ? <p className="text-xs text-red-600">{dialogError}</p> : null}
+					{dialogError ? (
+						<p className="text-xs text-[var(--lework-danger)]">{dialogError}</p>
+					) : null}
 					{active ? (
 						<FormCard
 							form={active.form}

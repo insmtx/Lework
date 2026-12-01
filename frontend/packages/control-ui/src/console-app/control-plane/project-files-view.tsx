@@ -223,7 +223,7 @@ export function ProjectFilesView({
 							<span className="size-3.5 shrink-0" />
 						)}
 						{isDir ? (
-							<Folder className="size-3.5 shrink-0 text-amber-600" />
+							<Folder className="size-3.5 shrink-0 text-[var(--lework-warning)]" />
 						) : (
 							<FileText className="size-3.5 shrink-0 text-muted-foreground" />
 						)}
@@ -304,7 +304,7 @@ export function ProjectFilesView({
 						{project && project.nodes.length > 1 ? (
 							<select
 								aria-label="选择节点"
-								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
+								className="lework-select max-w-40"
 								value={selectedNodeID ?? ""}
 								onChange={(event) => setSelectedNodeID(event.target.value)}
 							>

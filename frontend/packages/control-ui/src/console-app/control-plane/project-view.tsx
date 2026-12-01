@@ -11,7 +11,15 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import { Archive, ArchiveRestore, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import {
+	Archive,
+	ArchiveRestore,
+	ChevronDown,
+	Loader2,
+	Pencil,
+	RefreshCw,
+	Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
 import { PageHeader } from "../../components/page-header";
@@ -306,21 +314,24 @@ export function ProjectView({
 				) : null}
 
 				<section className="lework-card space-y-3 p-4 md:p-5">
-					<div className="flex flex-wrap items-center gap-2 text-xs">
-						<label className="flex items-center gap-1.5">
-							<span className="text-[var(--lework-text-muted)]">主节点</span>
-							<select
-								aria-label="主节点"
-								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-								value={primaryValue}
-								onChange={(event) => void changePrimaryNode(event.target.value)}
-							>
-								{project.nodes.map((node) => (
-									<option key={node.node_id} value={node.node_id}>
-										{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
-									</option>
-								))}
-							</select>
+					<div className="flex flex-wrap items-center gap-2 lework-text-caption">
+						<label className="flex items-center gap-2">
+							<span>主节点</span>
+							<span className="lework-select-wrap">
+								<select
+									aria-label="主节点"
+									className="lework-select max-w-40"
+									value={primaryValue}
+									onChange={(event) => void changePrimaryNode(event.target.value)}
+								>
+									{project.nodes.map((node) => (
+										<option key={node.node_id} value={node.node_id}>
+											{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
+										</option>
+									))}
+								</select>
+								<ChevronDown aria-hidden />
+							</span>
 						</label>
 						{engines.length > 1 ? (
 							<div className="ml-auto flex items-center gap-1">
@@ -406,7 +417,7 @@ export function ProjectView({
 												{formatRelativeTime(ref.session.updatedAt)}
 											</span>
 											{pendingCount > 0 ? (
-												<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+												<span className="lework-chip lework-chip-warn shrink-0">
 													{pendingCount} 待处理
 												</span>
 											) : null}

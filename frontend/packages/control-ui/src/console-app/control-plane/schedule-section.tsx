@@ -335,7 +335,7 @@ export function ScheduleSection({
 							<span className="text-xs text-[var(--lework-text-muted)]">频率</span>
 							<select
 								aria-label="频率"
-								className="h-9 w-full rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-sm"
+								className="lework-select w-full"
 								value={draft.cadence}
 								disabled={saving}
 								onChange={(event) =>
@@ -419,7 +419,7 @@ export function ScheduleSection({
 							<span className="text-xs text-[var(--lework-text-muted)]">推送方式</span>
 							<select
 								aria-label="推送方式"
-								className="h-9 w-full rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-sm"
+								className="lework-select w-full"
 								value={draft.notifyMode}
 								disabled={saving}
 								onChange={(event) =>

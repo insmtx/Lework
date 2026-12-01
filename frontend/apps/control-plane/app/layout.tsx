@@ -17,7 +17,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
 	return (
-		<html lang="zh-CN" className="h-full">
+		<html lang="zh-CN" className="h-full" suppressHydrationWarning>
+			<head>
+				{/* 首帧前定好主题，避免亮色页面闪一下再变暗。 */}
+				<script
+					dangerouslySetInnerHTML={{
+						__html: `(function(){try{document.documentElement.setAttribute("data-lework-console","pc");var m=localStorage.getItem("lework-theme-mode");if(m!=="light"&&m!=="dark")m="system";var d=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";}catch(e){}})();`,
+					}}
+				/>
+			</head>
 			<body className="h-full bg-background text-foreground antialiased">{children}</body>
 		</html>
 	);

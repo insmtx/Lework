@@ -87,7 +87,7 @@ export function ControlAuthGate({
 
 	return (
 		<div className="flex h-full items-center justify-center bg-[var(--lework-app-bg)] p-6">
-			<div className="w-full max-w-sm rounded-2xl border border-[var(--lework-control-border)] bg-white p-6 shadow-sm">
+			<div className="w-full max-w-sm rounded-2xl border border-[var(--lework-control-border)] bg-[var(--lework-surface)] p-6 shadow-sm">
 				<div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-[var(--lework-primary-soft)] text-[var(--lework-primary)]">
 					{status === "unreachable" ? (
 						<ServerCrash className="size-5" />
@@ -207,7 +207,10 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 				/>
 			</label>
 			{error ? (
-				<p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+				<p
+					className="rounded-lg border border-[var(--lework-danger-border)] bg-[var(--lework-danger-soft)] px-3 py-2 text-xs text-[var(--lework-danger)]"
+					role="alert"
+				>
 					{error}
 				</p>
 			) : null}

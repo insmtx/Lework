@@ -10,7 +10,7 @@ export function RawJson({ text }: { text: string }) {
 
 	return (
 		<details className="group">
-			<summary className="cursor-pointer list-none font-mono text-[10px] uppercase tracking-wide text-muted-foreground hover:text-foreground">
+			<summary className="cursor-pointer list-none font-mono text-[11px] uppercase tracking-wide text-muted-foreground hover:text-foreground">
 				<span className="group-open:hidden">▸ </span>
 				<span className="hidden group-open:inline">▾ </span>
 				Raw data

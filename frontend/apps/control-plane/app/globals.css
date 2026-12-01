@@ -5,6 +5,12 @@
 
 /* 控制面内容区与左侧栏共用一套靛蓝语义色；只作用于本应用，不影响旧 web/desktop。 */
 :root {
+	--background: var(--lework-app-bg);
+	--foreground: var(--lework-text);
+	--card: var(--lework-surface);
+	--card-foreground: var(--lework-text);
+	--popover: var(--lework-surface);
+	--popover-foreground: var(--lework-text);
 	--primary: var(--lework-primary);
 	--primary-foreground: #ffffff;
 	--ring: var(--lework-focus-ring);
@@ -12,8 +18,14 @@
 	--accent-foreground: var(--lework-text-strong);
 	--border: var(--lework-control-border);
 	--input: var(--lework-control-border);
-	--muted: #eef1f7;
+	--muted: var(--lework-surface-soft);
 	--muted-foreground: var(--lework-text-muted);
 	--secondary: var(--lework-surface-soft);
 	--secondary-foreground: var(--lework-text);
+	--destructive: var(--lework-danger);
+}
+
+/* 暗色的主色是浅靛蓝，按钮前景改用页面底色才够对比。 */
+.dark {
+	--primary-foreground: var(--lework-app-bg);
 }

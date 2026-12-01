@@ -270,12 +270,12 @@ export function NodesView() {
 
 				<div className="space-y-6">
 					<section className="lework-card p-5">
-						<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">连接新机器</h2>
-						<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+						<h2 className="lework-card-title">连接新机器</h2>
+						<p className="mt-1 lework-text-caption">
 							在目标机器上启动 lework agent 会显示 5 位配对码，在这里输入即可认领。
 						</p>
 						{needsAccount ? (
-							<div className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+							<div className="mt-3 flex items-center gap-3 rounded-xl border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-2.5 text-sm text-[var(--lework-warning)]">
 								需要控制面账号：请先登录控制面后再认领
 								<Button size="sm" variant="outline" onClick={() => window.location.reload()}>
 									重新加载
@@ -334,10 +334,8 @@ export function NodesView() {
 						<section className="lework-card p-5">
 							<div className="flex items-start justify-between gap-4">
 								<div>
-									<h2 className="text-sm font-semibold text-[var(--lework-text-strong)]">
-										在这台机器上执行
-									</h2>
-									<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+									<h2 className="lework-card-title">在这台机器上执行</h2>
+									<p className="mt-1 lework-text-caption">
 										代码{" "}
 										{claim.expires_at ? `在 ${shortTime(claim.expires_at)} 前有效` : "短期有效"}；
 										节点连上后会自动出现在列表里。
@@ -428,12 +426,12 @@ export function NodesView() {
 														<span
 															className={cn(
 																"size-2 rounded-full",
-																node.connected ? "bg-emerald-500" : "bg-slate-400",
+																node.connected
+																	? "bg-[var(--lework-success)]"
+																	: "bg-[var(--lework-text-subtle)]",
 															)}
 														/>
-														<h2 className="truncate text-sm font-semibold text-[var(--lework-text-strong)]">
-															{node.name}
-														</h2>
+														<h2 className="truncate lework-card-title">{node.name}</h2>
 														<span
 															className={cn(
 																"lework-chip",
@@ -444,7 +442,7 @@ export function NodesView() {
 														</span>
 													</div>
 												)}
-												<p className="mt-1 text-xs text-[var(--lework-text-muted)]">
+												<p className="mt-1 lework-text-caption">
 													{node.os}/{node.arch} · v{node.agent_version} · 最后在线{" "}
 													{shortTime(node.last_seen)}
 												</p>
@@ -480,7 +478,7 @@ export function NodesView() {
 												{node.workspace_roots.map((root) => (
 													<code
 														key={root}
-														className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 text-[11px] text-[var(--lework-text-muted)]"
+														className="max-w-full truncate rounded bg-[var(--lework-surface-soft)] px-1.5 py-0.5 lework-text-micro text-[var(--lework-text-muted)]"
 													>
 														{root}
 													</code>
@@ -556,7 +554,7 @@ export function NodesView() {
 													<Button
 														size="sm"
 														variant="ghost"
-														className="text-red-600"
+														className="text-[var(--lework-danger)]"
 														onClick={() => setConfirmDelete(node.id)}
 													>
 														<Trash2 className="size-3.5" /> 移除

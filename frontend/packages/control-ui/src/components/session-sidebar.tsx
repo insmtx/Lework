@@ -104,7 +104,7 @@ export function SessionSidebar({
 								>
 									{ref.session.title || ref.session.id}
 								</span>
-								<span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+								<span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
 									<span
 										className={cn(
 											"size-2 shrink-0 rounded-full",
@@ -119,8 +119,8 @@ export function SessionSidebar({
 								</span>
 							</span>
 							{pending > 0 ? (
-								<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
-									<span className="size-1.5 rounded-full bg-amber-500" />
+								<span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--lework-warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--lework-warning)]">
+									<span className="size-1.5 rounded-full bg-[var(--lework-warning)]" />
 									{pending}
 								</span>
 							) : null}
@@ -189,7 +189,7 @@ export function SessionSidebar({
 									{projectDisplayName(group.project)}
 								</span>
 							)}
-							<span className="shrink-0 text-[10px] text-muted-foreground">{group.total}</span>
+							<span className="shrink-0 text-[11px] text-muted-foreground">{group.total}</span>
 						</div>
 						<div className="space-y-1">{renderRecent(group.recent)}</div>
 						{onOpenProject && group.total > group.recent.length ? (
@@ -209,7 +209,7 @@ export function SessionSidebar({
 					<section>
 						<div className="flex items-center justify-between gap-2 px-2 pb-1 pt-3">
 							<span className="text-xs font-medium text-muted-foreground">未分组</span>
-							<span className="shrink-0 text-[10px] text-muted-foreground">{ungrouped.total}</span>
+							<span className="shrink-0 text-[11px] text-muted-foreground">{ungrouped.total}</span>
 						</div>
 						<div className="space-y-1">{renderRecent(ungrouped.recent)}</div>
 					</section>

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
+import { useThemeMode } from "../../theme/theme-context";
 
 type Status = "checking" | "connected" | "failed" | "offline";
 
@@ -60,6 +61,7 @@ export function ControlSettingsView({
 	onReload?: () => void;
 }) {
 	const { client, cache } = useControlApi();
+	const theme = useThemeMode();
 	const [account, setAccount] = useState("未登录");
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
 	const [status, setStatus] = useState<Status>("checking");
@@ -154,6 +156,35 @@ export function ControlSettingsView({
 						) : null}
 					</div>
 				</section>
+
+				{theme ? (
+					<section className="lework-card max-w-2xl space-y-3 p-5">
+						<div>
+							<h2 className="lework-card-title">外观</h2>
+							<p className="mt-1 lework-text-caption">跟随系统，或固定亮色 / 暗色。</p>
+						</div>
+						<fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="外观">
+							{(
+								[
+									["system", "跟随系统"],
+									["light", "亮色"],
+									["dark", "暗色"],
+								] as const
+							).map(([value, label]) => (
+								<Button
+									key={value}
+									type="button"
+									size="sm"
+									variant={theme.mode === value ? "default" : "outline"}
+									aria-pressed={theme.mode === value}
+									onClick={() => theme.setMode(value)}
+								>
+									{label}
+								</Button>
+							))}
+						</fieldset>
+					</section>
+				) : null}
 
 				<DesktopUpdateSection />
 			</div>
@@ -260,7 +291,7 @@ function DesktopUpdateSection() {
 				</div>
 			</div>
 			{downloading && typeof state?.progressPercent === "number" ? (
-				<div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+				<div className="h-1.5 overflow-hidden rounded-full bg-[var(--lework-surface-soft)]">
 					<div
 						className="h-full rounded-full bg-[var(--lework-primary)]"
 						style={{ width: `${Math.max(0, Math.min(state.progressPercent, 100))}%` }}

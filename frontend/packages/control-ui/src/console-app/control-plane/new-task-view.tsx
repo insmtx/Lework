@@ -10,7 +10,7 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import { Archive, ArchiveRestore, MessageSquare } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer";
 import { PageHeader } from "../../components/page-header";
@@ -355,49 +355,63 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				) : null}
 
 				<section className="lework-card space-y-3 p-4 md:p-5">
-					<div className="flex flex-wrap items-center gap-2 text-xs">
-						<label className="flex items-center gap-1.5">
-							<span className="text-[var(--lework-text-muted)]">电脑</span>
-							<select
-								aria-label="选择电脑"
-								className="h-8 max-w-40 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-								value={selectedNodeID ?? ""}
-								onChange={(event) => changeNode(event.target.value)}
-							>
-								{nodes.map((node) => (
-									<option
-										key={node.id}
-										value={node.id}
-										disabled={!node.connected || !nodeCanCreateSession(node)}
-									>
-										{node.name}
-									</option>
-								))}
-							</select>
+					<div className="flex flex-wrap items-center gap-2 lework-text-caption">
+						<label className="flex items-center gap-2">
+							<span>电脑</span>
+							<span
+								className={cn(
+									"size-2 rounded-full",
+									nodeColorStyle(selectedNode?.color)?.dot ?? "bg-[var(--lework-text-subtle)]",
+								)}
+							/>
+							<span className="lework-select-wrap">
+								<select
+									aria-label="选择电脑"
+									className="lework-select max-w-40"
+									value={selectedNodeID ?? ""}
+									onChange={(event) => changeNode(event.target.value)}
+								>
+									{nodes.map((node) => (
+										<option
+											key={node.id}
+											value={node.id}
+											disabled={!node.connected || !nodeCanCreateSession(node)}
+										>
+											{node.name}
+										</option>
+									))}
+								</select>
+								<ChevronDown aria-hidden />
+							</span>
 						</label>
 
-						<label className="flex items-center gap-1.5">
-							<span className="text-[var(--lework-text-muted)]">项目</span>
-							<select
-								aria-label="选择项目"
-								className="h-8 max-w-48 rounded-md border border-[var(--lework-control-border)] bg-white px-2 text-xs"
-								value={projectSelectValue}
-								onChange={(event) => {
-									setProjectKey(event.target.value);
-									setPendingProject(null);
-									setCreateError(null);
-									setDefaultError(null);
-								}}
-							>
-								<option value="">我的目录{root ? ` · ${root}` : ""}</option>
-								{pendingProject ? <option value="__pending__">{pendingProject.name}</option> : null}
-								{nodeProjects.map((project) => (
-									<option key={project.key} value={project.key}>
-										{projectDisplayName(project)}
-									</option>
-								))}
-								<option value="__new__">＋ 新建项目</option>
-							</select>
+						<label className="flex items-center gap-2">
+							<span>项目</span>
+							<span className="lework-select-wrap">
+								<select
+									aria-label="选择项目"
+									className="lework-select max-w-48"
+									value={projectSelectValue}
+									onChange={(event) => {
+										setProjectKey(event.target.value);
+										setPendingProject(null);
+										setCreateError(null);
+										setDefaultError(null);
+									}}
+								>
+									<option value="">我的目录{root ? ` · ${root}` : ""}</option>
+									{pendingProject ? (
+										<option value="__pending__">{pendingProject.name}</option>
+									) : null}
+									{nodeProjects.map((project) => (
+										<option key={project.key} value={project.key}>
+											{projectDisplayName(project)}
+										</option>
+									))}
+									<option value="__new__">＋ 新建项目</option>
+								</select>
+								<ChevronDown aria-hidden />
+							</span>
 						</label>
 
 						{selectedProject ? (
@@ -449,7 +463,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				<section className="space-y-3">
 					<h2 className="lework-section-title">最近会话</h2>
 					{recent.length === 0 ? (
-						<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
+						<p className="lework-text-caption">还没有会话</p>
 					) : (
 						<div className="lework-card overflow-hidden">
 							{recent.map((ref) => {
@@ -462,24 +476,24 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 									<div
 										key={sessionKey(ref.nodeID, ref.session.id)}
 										className={cn(
-											"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
+											"group flex items-center gap-2 border-b px-3 last:border-b-0 transition-colors hover:bg-[var(--lework-surface-soft)]",
 											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 										)}
 									>
 										<button
 											type="button"
 											onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
-											className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+											className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 text-left"
 										>
 											<span
 												className={cn(
-													"min-w-0 flex-1 truncate font-medium",
+													"min-w-0 flex-1 truncate text-sm font-medium",
 													archived && "text-muted-foreground line-through",
 												)}
 											>
 												{ref.session.title?.trim() || ref.session.id}
 											</span>
-											<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
+											<span className="flex shrink-0 items-center gap-1.5 lework-text-meta">
 												<span className={cn("size-2 rounded-full bg-muted", dot)} />
 												<span className="max-w-24 truncate">
 													{project ? projectDisplayName(project) : "未分组"}
@@ -487,11 +501,11 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 												<span aria-hidden>·</span>
 												<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
 											</span>
-											<span className="shrink-0 text-[var(--lework-text-subtle)]">
+											<span className="shrink-0 lework-text-caption">
 												{formatRelativeTime(ref.session.updatedAt)}
 											</span>
 											{pendingCount > 0 ? (
-												<span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+												<span className="lework-chip lework-chip-warn shrink-0">
 													{pendingCount} 待处理
 												</span>
 											) : null}
@@ -499,7 +513,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 										<Button
 											size="icon-xs"
 											variant="ghost"
-											className="shrink-0"
+											className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
 											aria-label={archived ? "取消归档" : "归档会话"}
 											aria-pressed={archived}
 											onClick={() => {

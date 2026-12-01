@@ -28,6 +28,15 @@
 	--lework-text-subtle: #8d94a6;
 	--lework-control-border: #d9dfec;
 	--lework-focus-ring: #9dbaff;
+	--lework-success: #059669;
+	--lework-success-soft: #ecfdf5;
+	--lework-success-border: #a7f3d0;
+	--lework-warning: #b45309;
+	--lework-warning-soft: #fffbeb;
+	--lework-warning-border: #fde68a;
+	--lework-danger: #b91c1c;
+	--lework-danger-soft: #fef2f2;
+	--lework-danger-border: #fecaca;
 	--lework-chat-page-bg: #ffffff;
 	--lework-chat-panel-bg: #ffffff;
 	--lework-chat-header-bg: #ffffff;
@@ -61,6 +70,63 @@
 	--dropdown-pre-scale: 0.97;
 	--dropdown-closing-scale: 0.99;
 	--dropdown-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+	color-scheme: light;
+}
+
+html.dark {
+	color-scheme: dark;
+}
+
+/* 暗色只覆盖语义变量：组件不感知主题，只消费 --lework-*。 */
+.dark {
+	--lework-app-bg: #0b1220;
+	--lework-sidebar-bg: #0f1a30;
+	--lework-sidebar-border: #1e2b4d;
+	--lework-surface: #111827;
+	--lework-surface-soft: #0f172a;
+	--lework-primary: #a5b4fc;
+	--lework-primary-strong: #818cf8;
+	--lework-primary-soft: #1e2b4d;
+	--lework-primary-softer: #18233f;
+	--lework-text-strong: #cbd5e1;
+	--lework-text: #e2e8f0;
+	--lework-text-muted: #7c8ba1;
+	--lework-text-subtle: #94a3b8;
+	--lework-control-border: #334155;
+	--lework-focus-ring: #6366f1;
+	--lework-success: #34d399;
+	--lework-success-soft: #062e1f;
+	--lework-success-border: #065f46;
+	--lework-warning: #fbbf24;
+	--lework-warning-soft: #3b2a12;
+	--lework-warning-border: #b45309;
+	--lework-danger: #f87171;
+	--lework-danger-soft: #3f1d1d;
+	--lework-danger-border: #7f1d1d;
+	--lework-chat-page-bg: #0b1220;
+	--lework-chat-panel-bg: #111827;
+	--lework-chat-header-bg: #111827;
+	--lework-chat-border: #1e293b;
+	--lework-chat-text: #e2e8f0;
+	--lework-chat-text-muted: #7c8ba1;
+	--lework-chat-user-bg: #3730a3;
+	--lework-chat-user-text: #eef2ff;
+	--lework-chat-ai-bg: #1e293b;
+	--lework-chat-ai-text: #e2e8f0;
+	--lework-chat-ai-border: #334155;
+	--lework-chat-date-bg: #1e293b;
+	--lework-chat-date-text: #94a3b8;
+	--lework-chat-input-bg: #0f172a;
+	--lework-chat-input-border: #334155;
+	--lework-chat-input-text: #e2e8f0;
+	--lework-chat-placeholder: #7c8ba1;
+	--lework-chat-control-bg: #1e293b;
+	--lework-chat-control-text: #e2e8f0;
+	--lework-chat-primary: #818cf8;
+	--lework-chat-primary-hover: #a5b4fc;
 }
 
 .t-dropdown {
@@ -241,12 +307,12 @@
 	.lework-stat {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 2px;
 		border: 1px solid color-mix(in srgb, var(--lework-control-border) 86%, transparent);
 		border-radius: var(--lework-radius-md);
 		background: var(--lework-surface);
 		box-shadow: var(--lework-shadow-card);
-		padding: 14px 16px;
+		padding: 12px 14px;
 	}
 
 	.lework-stat-label {
@@ -255,7 +321,7 @@
 	}
 
 	.lework-stat-value {
-		font-size: 22px;
+		font-size: 20px;
 		font-variant-numeric: tabular-nums;
 		font-weight: 600;
 		line-height: 1.15;
@@ -281,21 +347,21 @@
 	}
 
 	.lework-chip-online {
-		border-color: #a7f3d0;
-		background: #ecfdf5;
-		color: #047857;
+		border-color: var(--lework-success-border);
+		background: var(--lework-success-soft);
+		color: var(--lework-success);
 	}
 
 	.lework-chip-warn {
-		border-color: #fde68a;
-		background: #fffbeb;
-		color: #b45309;
+		border-color: var(--lework-warning-border);
+		background: var(--lework-warning-soft);
+		color: var(--lework-warning);
 	}
 
 	.lework-chip-danger {
-		border-color: #fecaca;
-		background: #fef2f2;
-		color: #b91c1c;
+		border-color: var(--lework-danger-border);
+		background: var(--lework-danger-soft);
+		color: var(--lework-danger);
 	}
 
 	.lework-chip-neutral {
@@ -340,6 +406,76 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		color: var(--lework-text-muted);
+	}
+
+	.lework-card-title {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: var(--lework-text-strong);
+	}
+
+	.lework-text-body {
+		font-size: 14px;
+		line-height: 1.6;
+		color: var(--lework-text);
+	}
+
+	.lework-text-meta {
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--lework-text-muted);
+	}
+
+	.lework-text-caption {
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--lework-text-muted);
+	}
+
+	.lework-text-micro {
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1.4;
+	}
+
+	.lework-select {
+		height: 36px;
+		appearance: none;
+		border: 1px solid var(--lework-control-border);
+		border-radius: 10px;
+		background-color: var(--lework-surface);
+		padding: 0 32px 0 10px;
+		font-size: 13px;
+		color: var(--lework-text);
+		cursor: pointer;
+	}
+
+	.lework-select:focus-visible {
+		outline: none;
+		border-color: var(--lework-focus-ring);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--lework-focus-ring) 35%, transparent);
+	}
+
+	.lework-select:disabled {
+		cursor: not-allowed;
+		opacity: 0.55;
+	}
+
+	.lework-select-wrap {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		min-width: 0;
+	}
+
+	.lework-select-wrap > svg {
+		position: absolute;
+		right: 10px;
+		width: 14px;
+		height: 14px;
+		pointer-events: none;
+		color: var(--lework-text-subtle);
 	}
 
 	.lework-sidebar {
@@ -387,7 +523,7 @@
 		justify-content: center;
 		border-radius: var(--lework-radius-md);
 		background: var(--lework-primary);
-		color: #ffffff;
+		color: var(--lework-app-bg);
 		box-shadow: var(--lework-shadow-sm);
 	}
 
@@ -542,8 +678,8 @@
 		align-items: center;
 		justify-content: center;
 		border-radius: 999px;
-		background: #dce5fb;
-		color: #3f4c63;
+		background: var(--lework-primary-soft);
+		color: var(--lework-text);
 		font-size: 11px;
 		font-weight: 700;
 	}
@@ -668,7 +804,7 @@
 	}
 
 	.lework-session-sweep-waiting {
-		--lework-session-sweep-color: #f59e0b;
+		--lework-session-sweep-color: var(--lework-warning);
 		animation-duration: 3s;
 	}
 
@@ -695,7 +831,7 @@
 		--popover-foreground: var(--lework-text);
 		--accent: var(--lework-primary-softer);
 		--accent-foreground: var(--lework-text-strong);
-		--muted: #e7ebf3;
+		--muted: var(--lework-surface-soft);
 
 		width: var(--lework-sidebar-menu-width, 180px);
 		min-width: var(--lework-sidebar-menu-width, 180px);
@@ -732,7 +868,7 @@
 
 	.lework-profile-menu [data-slot="dropdown-menu-separator"] {
 		margin: 4px 10px;
-		background: #e7ebf3;
+		background: var(--lework-control-border);
 	}
 
 	.lework-profile-menu-progress {
@@ -740,13 +876,13 @@
 	}
 
 	.lework-profile-menu [data-variant="destructive"] {
-		color: #ff1111;
+		color: var(--lework-danger);
 	}
 
 	.lework-profile-menu [data-variant="destructive"]:hover,
 	.lework-profile-menu [data-variant="destructive"]:focus-visible {
-		background: #fff1f1;
-		color: #e60000;
+		background: var(--lework-danger-soft);
+		color: var(--lework-danger);
 	}
 
 	.lework-dept-empty-panel {
@@ -978,3 +1114,55 @@
 @source "../app-ui/**/*.ts";
 
 @source inline("border-transparent bg-primary text-primary-foreground hover:bg-muted hover:text-foreground rounded-lg border border-transparent inline-flex items-center justify-center whitespace-nowrap transition-all shrink-0 outline-none select-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 bg-clip-padding aria-invalid:ring-destructive/20 aria-invalid:border-destructive border-border bg-background dark:bg-input/30 dark:border-input dark:hover:bg-input/50 dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground bg-secondary text-secondary-foreground hover:bg-secondary/80 bg-destructive/10 hover:bg-destructive/20 text-destructive focus-visible:border-destructive/40 dark:bg-destructive/20 dark:hover:bg-destructive/30 border-primary-foreground [a]:hover:bg-primary/80 size-8 size-6 size-7 size-9 h-8 h-6 h-7 h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 h-6 gap-1 px-2 text-xs h-7 gap-1 px-2.5 text-[0.8rem] h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3");
+
+/*
+ * PC 控制面专属的字号与菜单尺寸。
+ * apps/web、apps/desktop 共用同一套 --lework-* 外壳，但没有 data-lework-console，
+ * 因此保持原有外观，不被这次 PC 改版波及。
+ */
+html[data-lework-console="pc"] .lework-page-title {
+	font-size: 20px;
+}
+
+html[data-lework-console="pc"] .lework-brand-title {
+	font-size: 16px;
+}
+
+html[data-lework-console="pc"] .lework-brand-version {
+	font-size: 11px;
+}
+
+html[data-lework-console="pc"] .lework-nav-section-label {
+	margin-bottom: 8px;
+	color: var(--lework-text-subtle);
+}
+
+html[data-lework-console="pc"] .lework-nav-item {
+	min-height: 38px;
+	gap: 10px;
+	border-radius: 10px;
+	padding: 9px 12px;
+	font-size: 13px;
+}
+
+html[data-lework-console="pc"] .lework-nav-item:hover {
+	background: color-mix(in srgb, var(--lework-text) 6%, transparent);
+}
+
+html[data-lework-console="pc"] .lework-nav-item[data-active="true"] {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lework-primary) 14%, transparent);
+}
+
+html[data-lework-console="pc"] .lework-nav-icon {
+	width: 18px;
+	height: 18px;
+}
+
+html[data-lework-console="pc"] .lework-nav-icon svg {
+	width: 18px;
+	height: 18px;
+}
+
+html[data-lework-console="pc"] .lework-profile-trigger {
+	font-size: 13px;
+}
