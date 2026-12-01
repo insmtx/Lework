@@ -153,8 +153,8 @@ durable 消费同一条流，因此同一条 `permission.asked` 只推一次。�
   不会让浏览器收到多条同样的状态。
 - NATS 的 `max_payload` 必须不小于 agent 单帧上限（8 MiB）；否则节点挂在别的
   实例时，大响应（例如 200 条消息的 `session.messages`）会在转发时被拒绝。
-  `deployments/devcj/setup.sh` 与 `deployments/dev/docker-compose.dev.yml`
-  已使用 `8388608`。
+  自建 NATS 时同样要调大 `max_payload`（本地 `deployments/env/docker-compose.yml`
+  已用 `-m 8388608`）。
 
 ### 故障表现
 

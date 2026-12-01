@@ -43,7 +43,7 @@ Manage `lework agent` on multiple machines from a modern GUI; each agent manages
 
 "Enterprise-grade" describes engineering quality, private deployment, and self-hostability. It belongs to the brand and marketing layer and **does not mean those services are available today**.
 
-Organizations, departments, RBAC, multi-tenancy, billing, and a built-in knowledge base are outside the current scope and are not advertised as shipped capabilities. Documents from the old enterprise stage are archived under [docs/archive/](docs/archive/README.md).
+Organizations, departments, RBAC, multi-tenancy, billing, and a built-in knowledge base are outside the current scope and are not advertised as shipped capabilities. The legacy enterprise product line was removed in 2026-12; see `CHANGELOG.md` for history.
 
 ## Understand in a Minute
 
@@ -77,13 +77,13 @@ One window for many machines, without one TUI per machine.
 Browser (Next.js: frontend/apps/control-plane)
     │ HTTP + SSE + WebSocket
     ▼
-Lework Control Plane (Go + SQLite, `lework serve`)
+Lework Control Plane (Go + PostgreSQL + NATS, `lework serve`)
     │ WSS outbound
     ▼
 lework agent (`lework agent`) ──► opencode serve (127.0.0.1)
 ```
 
-- Control plane: node registry, event hub, browser API, agent gateway, SQLite storage;
+- Control plane: node registry, event hub, browser API, agent gateway, PostgreSQL storage and NATS event fan-out;
 - Node side: `lework agent` handles registration, heartbeat, OpenCode supervision, PTY, and local proxy (Git/config are I3/I4);
 - Source of truth: sessions, messages, diffs, approvals, and files all come from OpenCode.
 
@@ -95,16 +95,6 @@ Prebuilt artifacts are published to COS. The current stable version is **v0.13.5
 the latest version number is always in
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt).
 To fetch another version, replace `0.13.5` in the URLs below.
-
-### Desktop
-
-| Platform | Installer |
-|---|---|
-| macOS (Apple silicon) | [Lework-0.13.5-mac-arm64.dmg](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-mac-arm64.dmg) |
-| macOS (Intel) | [Lework-0.13.5-mac-x64.dmg](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-mac-x64.dmg) |
-| Windows x64 | [Lework-0.13.5-win-x64.exe](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-win-x64.exe) |
-| Linux x64 (AppImage) | [Lework-0.13.5-linux-x86_64.AppImage](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/linux/x64/Lework-0.13.5-linux-x86_64.AppImage) |
-| Linux x64 (deb) | [Lework-0.13.5-linux-amd64.deb](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/Lework-0.13.5-linux-amd64.deb) |
 
 ### Mobile
 
@@ -157,7 +147,8 @@ Without generated frontend assets, `/` shows a build notice; the API still works
 ```bash
 ./bundles/lework serve \
   --listen 127.0.0.1:8787 \
-  --db ~/.config/Lework/controlplane.db \
+  --nats-url nats://127.0.0.1:4222 \
+  --database-url postgres://lework@127.0.0.1:5432/lework \
   --enrollment-token "$LEWORK_ENROLLMENT_TOKEN"
 ```
 
@@ -192,15 +183,17 @@ opencode:
 Lework/
 ├── backend/
 │   ├── cmd/lework/              # serve / agent entrypoints
-│   ├── internal/controlplane/   # control plane: nodes, events, browser API, agent gateway, SQLite
-│   ├── internal/agentd/         # node agent: registration, OpenCode supervision, PTY, WSS transport
-│   ├── agent/ tools/ types/     # legacy enterprise execution core (not used by the control plane)
-│   └── config/
+│   ├── internal/controlplane/   # control plane: nodes, events, browser API, agent gateway, PostgreSQL
+│   ├── internal/agentd/         # node agent: registration, OpenCode/Codex supervision, PTY, WSS transport
+│   ├── internal/infra/mq/       # NATS publish/subscribe
+│   ├── pkg/messaging/           # inter-process protocol types and subjects
+│   └── config/                  # shared nats: / database: sections
 ├── frontend/
-│   ├── apps/control-plane/      # current browser UI
-│   └── apps/web, apps/desktop/  # legacy products, unmaintained
-├── deployments/
-├── docs/                        # product / architecture / design / frontend / operations / archive
+│   ├── apps/control-plane/      # browser control plane
+│   ├── apps/mobile/             # mobile app (first-class)
+│   └── packages/                # shared frontend packages
+├── deployments/                 # build (images), env (local dependency stack)
+├── docs/                        # product / architecture / design / frontend / operations
 ├── Makefile / go.mod / AGENTS.md / CONTRIBUTING.md / LICENSE
 ```
 

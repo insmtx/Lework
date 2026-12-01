@@ -59,11 +59,14 @@ git checkout -b feat/your-feature-name
 ### 5. 运行测试
 
 ```bash
-# 运行全部测试
-make test
+gofmt -l .                       # 必须为空
+go vet ./...
+go build ./...
+go test -p 1 ./...               # 与 CI 一致，串行执行
 
-# 运行带覆盖率的测试
-make test-cover
+cd frontend
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm -r typecheck && pnpm -r test
 ```
 
 ### 6. 提交更改

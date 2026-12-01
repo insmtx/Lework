@@ -97,10 +97,10 @@ func TestPublishCoreDelivers(t *testing.T) {
 
 // setupNATSJetStream 返回一个确认支持 JetStream 的 bus，供 pull/stream 用例使用。
 //
-// Core NATS 用例仍走 setupNATS（127.0.0.1:4222）。本机 devcj 集群
-// （deployments/devcj）把带 --jetstream 的 NATS 暴露在 14224，因此当默认地址
-// 未启用 JetStream 时回退到该地址；也可用 LEWORK_TEST_NATS_URL 显式指定。
-// 所有候选地址都不可用或未启用 JetStream 时跳过，避免误报失败。
+// Core NATS 用例仍走 setupNATS（127.0.0.1:4222）。本机另起的 JetStream 实例
+// 常暴露在 14224，因此当默认地址未启用 JetStream 时回退到该地址；也可用
+// LEWORK_TEST_NATS_URL 显式指定。所有候选地址都不可用或未启用 JetStream 时
+// 跳过，避免误报失败。
 func setupNATSJetStream(t *testing.T) *natsBus {
 	t.Helper()
 

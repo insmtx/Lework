@@ -1,5 +1,4 @@
-// 版本比较工具：规则与桌面端 frontend/apps/desktop/src/main/linux-update.ts 的
-// isVersionNewer 保持一致，供发布脚本判断 RELEASE.txt 是否应单调前进。
+// 版本比较工具：供发布脚本判断 RELEASE.txt 是否应单调前进。
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
