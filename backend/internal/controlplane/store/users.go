@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // ErrUserNotFound 表示账号不存在（被删除，或引用了已清理的 ID）。
@@ -211,6 +212,31 @@ func (s *Store) UpdateUserPassword(ctx context.Context, userID, passwordHash str
 		return ErrUserNotFound
 	}
 	return nil
+}
+
+// ResetUserPassword 在一个事务里覆盖密码并吊销该账号全部会话。
+//
+// 管理员重置密码时「改密」与「踢掉旧会话」必须同生共死：只写一半会让泄露的
+// 旧令牌在改密后继续有效，而这正是重置要消除的风险。
+func (s *Store) ResetUserPassword(ctx context.Context, userID, passwordHash string) error {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(passwordHash) == "" {
+		return errors.New("user id and password hash are required")
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&User{}).
+			Where("id = ?", userID).
+			UpdateColumns(map[string]any{"password_hash": passwordHash, "updated_at": time.Now().UTC()})
+		if res.Error != nil {
+			return fmt.Errorf("update password for user %q: %w", userID, res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return ErrUserNotFound
+		}
+		if err := tx.Delete(&UserSession{}, "user_id = ?", userID).Error; err != nil {
+			return fmt.Errorf("delete sessions for user %q: %w", userID, err)
+		}
+		return nil
+	})
 }
 
 // DeleteOtherUserSessions 吊销某账号除 keepSessionID 之外的全部会话。
