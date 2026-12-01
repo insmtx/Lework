@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/insmtx/lework/backend/types"
 )
 
 func TestEnvelopeJSONShape(t *testing.T) {
@@ -13,8 +11,8 @@ func TestEnvelopeJSONShape(t *testing.T) {
 
 	payload := RunCommandPayload{
 		TaskType: TaskTypeAgentRun,
-		Policy: TaskPolicy{DisabledPlugins: []types.DisabledPlugin{{
-			Kind: types.DisabledPluginKindSkill,
+		Policy: TaskPolicy{DisabledPlugins: []DisabledPlugin{{
+			Kind: DisabledPluginKindSkill,
 			Code: "lework-automation-manager",
 		}}},
 		Actor: ActorContext{

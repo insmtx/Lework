@@ -2,8 +2,6 @@ package messaging
 
 import (
 	"encoding/json"
-
-	"github.com/insmtx/lework/backend/types"
 )
 
 // GlobalEventType 标识全局通知事件的类型。
@@ -55,9 +53,9 @@ type MessageCreatedData struct {
 	RunID         string     `json:"run_id,omitempty"`
 
 	// 前端 human 消息渲染所需字段（assistant 事件不设置，omitempty 保证不出现）
-	MessageType string                    `json:"message_type,omitempty"`
-	Attachments []types.MessageAttachment `json:"attachments,omitempty"`
-	Metadata    *types.ObjectMetadata     `json:"metadata,omitempty"`
+	MessageType string              `json:"message_type,omitempty"`
+	Attachments []MessageAttachment `json:"attachments,omitempty"`
+	Metadata    *ObjectMetadata     `json:"metadata,omitempty"`
 }
 
 // HumanMessageData 是 sender_type=human 时的 message.created payload。

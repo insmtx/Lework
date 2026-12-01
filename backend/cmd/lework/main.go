@@ -21,8 +21,7 @@ func main() {
 // callers.
 //
 // The redirect only activates when a --json flag is present in the command
-// arguments (e.g. session messages, session ls). Server, worker, chat and
-// other interactive commands are left untouched.
+// arguments (e.g. session messages, session ls).
 //
 // Returns a function that MUST be called before the process exits to flush
 // remaining data and wait for the filter goroutine to finish.
