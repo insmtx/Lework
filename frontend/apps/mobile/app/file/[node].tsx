@@ -14,6 +14,7 @@ import {
 import { fileBaseDirectory } from "../../src/session/file-links";
 import { MarkdownBody } from "../../src/session/markdown";
 import type { Settings } from "../../src/settings/settings";
+import { useSpeech } from "../../src/speech/use-speech";
 import type { Theme } from "../../src/theme/theme";
 import { useTheme, useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
@@ -80,6 +81,14 @@ export default function FilePreviewScreen() {
 	const [progress, setProgress] = useState<number | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const previewText =
+		preview && (preview.kind === "markdown" || preview.kind === "text") ? preview.content : "";
+	const speech = useSpeech({
+		key: `${nodeID}:${path}`,
+		text: previewText,
+		done: true,
+		markdown: preview?.kind === "markdown",
+	});
 
 	useEffect(() => {
 		if (!settings) return;
@@ -183,9 +192,21 @@ export default function FilePreviewScreen() {
 	return (
 		<View style={styles.screen}>
 			<View style={styles.header}>
-				<Text style={styles.fileName} numberOfLines={2}>
-					{fileName(path)}
-				</Text>
+				<View style={styles.headerTop}>
+					<Text style={styles.fileName} numberOfLines={2}>
+						{fileName(path)}
+					</Text>
+					{previewText !== "" ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此文件"}
+							style={styles.speechButton}
+							onPress={speech.toggle}
+						>
+							<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
+						</Pressable>
+					) : null}
+				</View>
 				<Text selectable style={styles.path} numberOfLines={2}>
 					{directory}
 				</Text>
@@ -290,6 +311,9 @@ function createStyles(theme: Theme) {
 			borderBottomColor: colors.borderSubtle,
 		},
 		fileName: { fontSize: 16, fontWeight: "600", color: colors.text },
+		headerTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+		speechButton: { paddingHorizontal: 4, paddingVertical: 2 },
+		speechIcon: { fontSize: 16, color: colors.textMuted },
 		path: { fontFamily: "monospace", fontSize: 11, color: colors.textMuted },
 		meta: { fontSize: 12, color: colors.textSecondary },
 		content: { padding: 16 },

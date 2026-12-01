@@ -2,6 +2,7 @@ import type { Message } from "@lework/api";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useSpeech } from "../speech/use-speech";
 import type { Theme } from "../theme/theme";
 import { useThemePreference } from "../theme/theme-context";
 import { useTheme, useThemedStyles } from "../theme/use-theme";
@@ -69,6 +70,8 @@ export const MessageRow = memo(function MessageRow({
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
 	const { preferences } = useThemePreference();
+	const text = messageText(message);
+	const speech = useSpeech({ key: message.id, text, done: Boolean(message.finish) });
 
 	// 失败的 idle 是唯一会进入列表的 idle 消息：只留一行错误，不显示状态词。
 	if (message.role === "idle") {
@@ -82,30 +85,41 @@ export const MessageRow = memo(function MessageRow({
 	}
 
 	const isUser = message.role === "user";
-	const text = messageText(message);
 	const tools = visibleToolParts(message, preferences.toolDisplay);
 	// 助手回复可能是 Markdown；用户输入保持纯文本。
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
+	const showSpeech = !isUser && text !== "";
+
+	const body = markdown ? (
+		<MarkdownBody content={text} scheme={theme.scheme} nodeID={nodeID} directory={directory} />
+	) : (
+		<Text selectable style={[styles.messageText, isUser && styles.userMessageText]}>
+			{text}
+		</Text>
+	);
 
 	return (
 		<View style={[styles.turn, isUser ? styles.userTurn : styles.assistantTurn]}>
 			{text ? (
-				<View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
-					{markdown ? (
-						<MarkdownBody
-							content={text}
-							scheme={theme.scheme}
-							nodeID={nodeID}
-							directory={directory}
-						/>
-					) : (
-						<Text selectable style={[styles.messageText, isUser && styles.userMessageText]}>
-							{text}
-						</Text>
-					)}
-				</View>
+				isUser ? (
+					<View style={[styles.bubble, styles.userBubble]}>{body}</View>
+				) : (
+					<View style={styles.assistantRow}>
+						<View style={[styles.bubble, styles.assistantBubble]}>{body}</View>
+						{showSpeech ? (
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+								style={styles.speechButton}
+								onPress={speech.toggle}
+							>
+								<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
+							</Pressable>
+						) : null}
+					</View>
+				)
 			) : null}
 			{reasoning ? (
 				<ReasoningCard
@@ -144,6 +158,9 @@ function createStyles(theme: Theme) {
 		userTurn: { alignItems: "flex-end" },
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+		assistantRow: { flexDirection: "row", alignItems: "flex-end", gap: 6, maxWidth: "92%" },
+		speechButton: { paddingHorizontal: 4, paddingBottom: 8 },
+		speechIcon: { fontSize: 14, color: colors.textMuted },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },

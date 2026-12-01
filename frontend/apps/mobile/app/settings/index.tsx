@@ -7,6 +7,7 @@ import {
 	describeProcess,
 	describeReminder,
 	describeServer,
+	describeSpeech,
 } from "../../src/settings/summary";
 import { useThemePreference } from "../../src/theme/theme-context";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
@@ -53,6 +54,11 @@ export default function SettingsIndexScreen() {
 					label="过程展示"
 					value={describeProcess(preferences)}
 					onPress={() => router.push("/settings/process")}
+				/>
+				<SettingsMenuRow
+					label="语音"
+					value={describeSpeech(preferences)}
+					onPress={() => router.push("/settings/speech")}
 				/>
 				{/* 版本行不跳页：点一下就是一次手动检查，右侧文案跟随更新状态机。 */}
 				<SettingsMenuRow
