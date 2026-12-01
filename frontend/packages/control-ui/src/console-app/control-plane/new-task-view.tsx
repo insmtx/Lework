@@ -477,11 +477,14 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 													archived && "text-muted-foreground line-through",
 												)}
 											>
-												{ref.session.title?.trim() ||
-													(project ? projectDisplayName(project) : "未分组")}
+												{ref.session.title?.trim() || ref.session.id}
 											</span>
 											<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
 												<span className={cn("size-2 rounded-full bg-muted", dot)} />
+												<span className="max-w-24 truncate">
+													{project ? projectDisplayName(project) : "未分组"}
+												</span>
+												<span aria-hidden>·</span>
 												<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
 											</span>
 											<span className="shrink-0 text-[var(--lework-text-subtle)]">

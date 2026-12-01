@@ -309,4 +309,18 @@ describe("NewTaskView", () => {
 		expect(labels()).toEqual(["取消归档", "归档会话"]);
 		expect(screen.getByText("新会话").className).toContain("line-through");
 	});
+	it("最近会话展示所属项目名称", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+		]);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		const title = await screen.findByText("修复登录");
+		expect(title.closest(".lework-card")?.textContent).toContain("演示");
+	});
 });
