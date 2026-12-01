@@ -29,9 +29,11 @@
 用现代 GUI 管理多台机器上的 `lework agent`，由 agent 管理本机 OpenCode：
 
 - 统一查看节点、项目目录、Session、工具调用与权限审批；
+- 手机 App 与浏览器控制台都能完成日常操作，移动端是一等公民；
+- 账号登录后，节点通过扫码或配对码归属到账号；
 - 查看 Diff、浏览文件、打开 Session 级终端；
 - 节点主动出站连接控制面，不暴露任何入站端口，也不需要 SSH；
-- 执行与会话状态以 OpenCode 为准，Lework 不实现自己的 Agent Runtime。
+- 执行与会话状态以对应执行引擎（OpenCode / Codex）为准，Lework 不实现自己的 Agent Runtime。
 
 **目标用户**：拥有 2 台以上机器（笔记本、工作站、服务器、DGX Spark）的独立开发者 / 个人研究者。
 
@@ -64,42 +66,45 @@
 | 能力 | 说明 | 阶段 |
 |---|---|---|
 | 多节点注册与心跳 | agent 主动出站 WSS；断线重连；节点无入站端口 | 已实现 |
-| OpenCode 进程管理 | agent 启动并监控本机 `opencode serve`，只绑定回环 | 已实现 |
+| 账号与节点配对 | 邮箱密码登录；节点出码后由账号确认归属 | 已实现 |
+| OpenCode / Codex 进程管理 | agent 启动并监控本机执行引擎，只绑定回环 | 已实现 |
 | 统一 Session | 按目录创建 / 继续 / 中断 Session，查看消息、工具、审批 | 已实现 |
 | Diff / 文件 / 终端 | 按本轮消息读 diff；目录内文件浏览与下载；Session 级 PTY | 已实现 |
-| 多节点调度 | 跨节点选择执行位置 | I2 |
+| 移动端 | Expo Android App：会话、审批、文件、计划任务与推送 | 已实现 |
+| 项目、计划与归档 | 跨节点项目聚合、定时执行、逻辑归档 | 已实现 |
+| 自动跨节点调度 | 按规则自动选择执行节点 | I2 |
 | Git 任务上下文 | A 项目、B 执行、结果回 A | I3 |
 | 配置与 Action 控制面 | 插件、MCP、模型、Action 的读取、写入、回滚 | I4 |
 
 ## 系统架构
 
 ```text
-Browser (Next.js: frontend/apps/control-plane)
+Browser (Next.js) / Mobile (Expo)   frontend/apps/{control-plane,mobile}
     │ HTTP + SSE + WebSocket
     ▼
 Lework Control Plane (Go + PostgreSQL + NATS, `lework serve`)
     │ WSS outbound
     ▼
-lework agent (`lework agent`) ──► opencode serve (127.0.0.1)
+lework agent (`lework agent`) ──► opencode serve / codex app-server (127.0.0.1)
 ```
 
 - 控制面：节点注册表、事件中心、浏览器 API、agent 网关、PostgreSQL 存储与 NATS 事件扇出；
-- 节点侧：`lework agent` 负责注册、心跳、OpenCode 监管、PTY 与本地代理（Git/配置能力见 I3/I4）；
-- 数据真相：Session、消息、diff、权限、文件均以 OpenCode 为准。
+- 节点侧：`lework agent` 负责注册、心跳、执行引擎监管、PTY 与本地代理（Git/配置能力见 I3/I4）；
+- 数据真相：Session、消息、diff、权限、文件均以对应执行引擎为准。
 
 详见 [架构概览](docs/architecture/overview.md) 与 [当前实现基线](docs/architecture/as-built.md)。
 
 ## 下载
 
-预构建产物发布在 COS，当前稳定版为 **v0.13.5**（最新版本号以
+预构建产物发布在 COS，当前稳定版为 **v0.17.6**（最新版本号以
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt) 为准）。
-换版本时把链接路径里的 `0.13.5` 替换成目标版本即可。
+换版本时把链接路径里的 `0.17.6` 替换成目标版本即可。
 
 ### 移动端
 
 COS 不提供 `.apk` 直接下载，Android 安装包以 zip 分发，解压后安装：
 
-- [lework-android-0.13.5.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/android/lework-android-0.13.5.zip)
+- [lework-android-0.17.6.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/android/lework-android-0.17.6.zip)
 
 ### 服务端 / 节点二进制
 
@@ -107,13 +112,13 @@ COS 不提供 `.apk` 直接下载，Android 安装包以 zip 分发，解压后�
 
 | 平台 | 包 |
 |---|---|
-| Linux amd64 | [lework-linux_amd64-0.13.5.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/server/lework-linux_amd64-0.13.5.tar.gz) |
-| Linux arm64 | [lework-linux_arm64-0.13.5.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/server/lework-linux_arm64-0.13.5.tar.gz) |
-| macOS arm64 | [lework-darwin_arm64-0.13.5.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/server/lework-darwin_arm64-0.13.5.tar.gz) |
-| macOS amd64 | [lework-darwin_amd64-0.13.5.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/server/lework-darwin_amd64-0.13.5.tar.gz) |
-| Windows amd64 | [lework-windows_amd64-0.13.5.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/server/lework-windows_amd64-0.13.5.zip) |
+| Linux amd64 | [lework-linux_amd64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-linux_amd64-0.17.6.tar.gz) |
+| Linux arm64 | [lework-linux_arm64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-linux_arm64-0.17.6.tar.gz) |
+| macOS arm64 | [lework-darwin_arm64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-darwin_arm64-0.17.6.tar.gz) |
+| macOS amd64 | [lework-darwin_amd64-0.17.6.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-darwin_amd64-0.17.6.tar.gz) |
+| Windows amd64 | [lework-windows_amd64-0.17.6.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/server/lework-windows_amd64-0.17.6.zip) |
 
-校验和：[0.13.5/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.13.5/SHA256SUMS.txt)
+校验和：[0.17.6/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.17.6/SHA256SUMS.txt)
 
 ## 快速开始
 
@@ -146,18 +151,38 @@ go build -o ./bundles/lework ./backend/cmd/lework/
 ./bundles/lework serve \
   --listen 127.0.0.1:8787 \
   --nats-url nats://127.0.0.1:4222 \
-  --database-url postgres://lework@127.0.0.1:5432/lework \
-  --enrollment-token "$LEWORK_ENROLLMENT_TOKEN"
+  --database-url postgres://lework@127.0.0.1:5432/lework
 ```
 
 默认只绑定回环地址。浏览器打开 `http://127.0.0.1:8787/`。
+空库首次启动会创建管理员 `admin` / `admin123`，对外提供服务前先改密码。
+注册令牌用 `./bundles/lework serve token` 查看。
 
 ### 启动节点 Agent
 
+节点 agent 不强制要求配置文件，默认连接生产控制面
+`ws://le.ckeyer.com/api/agent/connect`：
+
+```bash
+./bundles/lework agent
+```
+
+本机自建控制面时显式指定地址：
+
+```bash
+./bundles/lework agent --control-plane-url ws://127.0.0.1:8787/api/agent/connect
+```
+
+首次启动且本地没有凭证时，agent 会打印二维码与 5 位配对码；登录浏览器或手机后
+扫码/输码，节点就归属到当前账号。凭证写在配置目录旁的 `node.credential`
+（`0600`），默认目录不可写时用 `--credential-file` 指定可写位置；二维码被日志
+刷走时用 `lework agent claim` 重印。
+
+需要固定节点名或工作目录时再写配置（`/etc/lework/agent.yaml`，也可以直接用
+`lework agent --config` 指向统一的 `lework.yaml`）：
+
 ```yaml
-# /etc/lework/agent.yaml
 control_plane_url: ws://127.0.0.1:8787/api/agent/connect
-enrollment_token: "<与控制面一致的令牌>"
 node_name: dev-box
 workspace_roots:
   - /home/me/projects
@@ -201,6 +226,7 @@ Lework/
 make build                       # 构建控制面前端 + lework 二进制
 make frontend-control-plane      # 只构建控制面静态界面
 go test ./...                    # 默认测试
+go test -p 1 ./...               # 与 CI 一致的串行测试
 go test ./backend/cmd/lework ./backend/internal/agentd/...
 go vet ./...
 ```
@@ -224,6 +250,7 @@ go vet ./...
 | [docs/architecture/as-built.md](docs/architecture/as-built.md) | 当前实现基线 |
 | [docs/architecture/agent-runtime.md](docs/architecture/agent-runtime.md) | lework agent 与 OpenCode 边界 |
 | [docs/operations/control-plane.md](docs/operations/control-plane.md) | 安装、启动、浏览器协议 |
+| [docs/operations/mobile.md](docs/operations/mobile.md) | 移动端页面、登录、配对、推送与升级 |
 | [docs/operations/troubleshooting.md](docs/operations/troubleshooting.md) | 排障 |
 | [docs/operations/project-structure.md](docs/operations/project-structure.md) | 仓库结构索引 |
 | [docs/README.md](docs/README.md) | 文档规范与索引 |

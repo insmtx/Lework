@@ -1,6 +1,6 @@
 # Lework 架构概览
 
-> 状态：目标架构 ｜ 更新：2026-11-10 ｜ 当前实现见 `as-built.md`
+> 状态：目标架构 ｜ 更新：2026-12-01 ｜ 当前实现见 `as-built.md`
 >
 > 配套产品概览：`docs/product/overview.md` ｜ 路线图：`docs/product/roadmap.md`
 
@@ -25,7 +25,7 @@ Lework 重构为**单用户、本地优先的 OpenCode 多节点控制面**：
 | # | 决策 | 结论 | 理由 |
 |---|---|---|---|
 | D1 | 控制面技术栈 | Go + PostgreSQL + NATS | 复用现有 AIO、单二进制；PostgreSQL 存节点索引，NATS 负责多实例事件与请求转发 |
-| D2 | 前端 | Next.js，本地 Web 优先 | 现代 GUI、开发效率；桌面壳后置 |
+| D2 | 前端 | Next.js + Expo，浏览器与手机 App 优先 | 现代 GUI、开发效率；桌面客户端不在当前阶段 |
 | D3 | 浏览器连接 | 只连 Lework 控制面 | 避免 CORS、token 暴露、多节点直连 |
 | D4 | 节点连接 | `lework agent` 主动出站 WSS | 节点无需入站端口，穿越 NAT/防火墙 |
 | D5 | OpenCode 生命周期 | agent 管理 | 系统服务只管 agent，进程职责集中 |
@@ -834,7 +834,7 @@ v1 不做通用 OpenCode 代理端点；浏览器只能访问上述显式 API。
 - PostgreSQL 存节点索引，NATS 负责事件扇出与跨实例转发（NATS 需启用 JetStream）；
 - 浏览器 API 默认 `127.0.0.1`；
 - Agent Gateway 独立监听，默认回环，多机时绑定 LAN/Tailscale + TLS；
-- 可选桌面壳（Electron/Tauri）后置。
+- 桌面客户端不在当前阶段；浏览器与手机 App 直接访问控制面。
 
 ### 8.2 节点 / agent
 

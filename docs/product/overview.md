@@ -1,6 +1,6 @@
 # Lework 产品概览
 
-> 状态：当前主线 ｜ 更新：2026-11-10 ｜ 范围：个人用户、单用户多节点 OpenCode 控制面
+> 状态：当前主线 ｜ 更新：2026-12-01 ｜ 范围：个人用户、单用户多节点 OpenCode 控制面
 >
 > 配套架构：`docs/architecture/overview.md` ｜ 路线图：`docs/product/roadmap.md`
 
@@ -59,7 +59,7 @@ OpenCode 已经把「执行」做得足够好。缺的是一层**面向个人开
 | 管理 OpenCode 节点与 Session | 自建 Agent Runtime、自己实现工具执行 |
 | Git branch/worktree 任务隔离与跨机同步 | 通用文件同步盘、网盘、远程桌面 |
 | 管理插件、Action、MCP、Agent、模型配置 | 官方插件市场、计费、运营后台 |
-| 本机 Web 优先，桌面壳后置 | 首版做全平台桌面客户端 |
+| 浏览器 + 手机 App 优先，桌面客户端不在当前阶段 | 首版做全平台桌面客户端 |
 | Spark USB-C 虚拟网卡接入 | 负责 Spark 上 OpenCode 的启动（由 `lework agent` 管理） |
 
 ### 3.3 非目标与反目标
@@ -137,10 +137,9 @@ Project (logical)
 
 ```text
 添加节点
-  → 控制面生成一次性 enrollment token 和安装命令
-  → 在目标机器执行安装命令
-  → systemd 启动 lework agent
-  → agent 主动连接控制面，完成注册与心跳
+  → 节点 agent 出码（或控制面网页出码）
+  → 账号在浏览器/手机扫码或输入配对码确认
+  → agent 保存 node.credential，完成注册与心跳
   → agent 启动/接管本机 OpenCode
   → 节点出现在统一节点列表
 ```
@@ -346,7 +345,6 @@ Session 详情
 | 节点配置差异与批量应用 | 多机一致性 |
 | 文件/产物浏览与下载 | diff 之外的文件操作 |
 | 使用量/成本视图 | token、模型、节点维度 |
-| 桌面壳 | 系统托盘、快捷键、自动更新 |
 | 多窗口/多 Session 并排 | 重度使用效率 |
 
 ### 7.3 P2：不进入本产品
@@ -385,7 +383,7 @@ Session 详情
 | 配置重启 | 有活跃 Session 时默认拒绝/排队 | 避免误杀运行中的任务 |
 | Git 合并 | 先生成结果 ref/临时分支，再显式合并 | 不默认改 A 的当前工作区 |
 | Git 同步策略 | 共享 remote 优先，控制面中转 bundle 兜底 | 节点之间不需要互相可达 |
-| 控制面形态 | 本地 Web 优先，桌面壳后置 | 多机连接集中在控制面 |
+| 控制面形态 | 浏览器 + 手机 App 优先；桌面客户端不在当前阶段 | 多机连接集中在控制面，手机是一等公民 |
 | Spark 接入 | agent 通过 USB-C 虚拟网卡出站；I2 只留接口 | 与普通节点同一套协议；实机验收放 I5 |
 | Agent 安装 | 控制面生成手动安装命令 | 首版不做自动更新，避免签名/回滚复杂度 |
 | Action 范围 | 全局 + 项目级 prompt 封装 | 与 OpenCode command 对齐 |

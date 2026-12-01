@@ -47,18 +47,21 @@
 | [design/2026-11-16-cos-unified-release-and-mobile-update-design.md](design/2026-11-16-cos-unified-release-and-mobile-update-design.md) | 统一 COS 发布布局与移动端应用内升级方案 |
 | [design/2026-11-30-session-archive-design.md](design/2026-11-30-session-archive-design.md) | 会话逻辑归档方案 |
 | [design/2026-11-30-session-archive-implementation-plan.md](design/2026-11-30-session-archive-implementation-plan.md) | 会话逻辑归档实现计划 |
-| [operations/control-plane.md](operations/control-plane.md) | 控制面与 agent 的安装、启动、协议 |
+
+> 其余按 `YYYY-MM-DD-description.md` 命名的设计稿与实现计划直接存放在 `design/`。
 
 ### 前端
 
 | 文档 | 说明 |
 |------|------|
-| [frontend/overview.md](frontend/overview.md) | 控制面浏览器界面架构 |
+| [frontend/overview.md](frontend/overview.md) | 浏览器控制台、移动端与共享前端包 |
 
 ### 运维与规范
 
 | 文档 | 说明 |
 |------|------|
+| [operations/control-plane.md](operations/control-plane.md) | 控制面与 agent 的安装、启动、账号、配对与浏览器协议 |
+| [operations/mobile.md](operations/mobile.md) | Android 客户端：登录、页面结构、配对、推送与升级 |
 | [operations/project-structure.md](operations/project-structure.md) | 当前仓库结构与边界 |
 | [operations/release.md](operations/release.md) | tag 发版：后端单二进制、Android APK、GitHub Release |
 | [operations/troubleshooting.md](operations/troubleshooting.md) | 控制面与节点排障 |
