@@ -2,8 +2,8 @@
 
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { Archive, ArchiveRestore, Loader2, RefreshCw } from "lucide-react";
-import type { ReactElement } from "react";
+import { Archive, ArchiveRestore, FolderGit2, Inbox, Loader2, RefreshCw } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import { engineLabel, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import { projectDisplayName, type SessionRef, sessionKey } from "../projects/model";
@@ -147,7 +147,7 @@ export function SessionSidebar({
 		});
 
 	return (
-		<aside className="flex h-full w-full flex-col overflow-hidden border-r bg-muted/25 md:w-80 md:min-w-80">
+		<aside className="flex h-full w-full flex-col overflow-hidden bg-[var(--lework-sidebar-bg)]/50 md:w-80 md:min-w-80">
 			<div className="flex items-center justify-between gap-2 border-b px-4 py-3">
 				<h2 className="text-sm font-semibold tracking-tight">会话</h2>
 				<div className="flex items-center gap-1">
@@ -174,24 +174,14 @@ export function SessionSidebar({
 				) : null}
 
 				{visibleGroups.map((group) => (
-					<section key={group.project.key}>
-						<div className="flex items-center justify-between gap-2 px-2 pb-1 pt-3">
-							{onOpenProject ? (
-								<button
-									type="button"
-									onClick={() => onOpenProject(group.project.key)}
-									className="min-w-0 truncate text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-								>
-									{projectDisplayName(group.project)}
-								</button>
-							) : (
-								<span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-									{projectDisplayName(group.project)}
-								</span>
-							)}
-							<span className="shrink-0 text-[11px] text-muted-foreground">{group.total}</span>
-						</div>
-						<div className="space-y-1">{renderRecent(group.recent)}</div>
+					<section key={group.project.key} className="mt-2.5 first:mt-1">
+						<GroupHeading
+							label={projectDisplayName(group.project)}
+							total={group.total}
+							icon={<FolderGit2 className="size-3.5" />}
+							onOpen={onOpenProject ? () => onOpenProject(group.project.key) : undefined}
+						/>
+						<div className="mt-1 space-y-0.5">{renderRecent(group.recent)}</div>
 						{onOpenProject && group.total > group.recent.length ? (
 							<Button
 								variant="ghost"
@@ -206,15 +196,56 @@ export function SessionSidebar({
 				))}
 
 				{ungrouped ? (
-					<section>
-						<div className="flex items-center justify-between gap-2 px-2 pb-1 pt-3">
-							<span className="text-xs font-medium text-muted-foreground">未分组</span>
-							<span className="shrink-0 text-[11px] text-muted-foreground">{ungrouped.total}</span>
-						</div>
-						<div className="space-y-1">{renderRecent(ungrouped.recent)}</div>
+					<section className="mt-2.5">
+						<GroupHeading
+							label="未分组"
+							total={ungrouped.total}
+							icon={<Inbox className="size-3.5" />}
+						/>
+						<div className="mt-1 space-y-0.5">{renderRecent(ungrouped.recent)}</div>
 					</section>
 				) : null}
 			</div>
 		</aside>
+	);
+}
+
+/**
+ * GroupHeading 用一条淡靛蓝色带标出项目分组。
+ *
+ * 侧栏不再用分割线切块，分组只靠这条底色带和上下间距区分；总数收进右侧小胶囊，
+ * 避免和项目名抢注意力。项目名可点时整条带只有名字是按钮，保持语义简单。
+ */
+function GroupHeading({
+	label,
+	total,
+	icon,
+	onOpen,
+}: {
+	label: string;
+	total: number;
+	icon: ReactNode;
+	onOpen?: () => void;
+}) {
+	return (
+		<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
+			<span className="shrink-0 text-muted-foreground">{icon}</span>
+			{onOpen ? (
+				<button
+					type="button"
+					onClick={onOpen}
+					className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-[var(--lework-text-strong)] transition-colors hover:text-[var(--lework-primary)]"
+				>
+					{label}
+				</button>
+			) : (
+				<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
+					{label}
+				</span>
+			)}
+			<span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+				{total}
+			</span>
+		</div>
 	);
 }

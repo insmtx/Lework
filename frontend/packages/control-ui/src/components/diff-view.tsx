@@ -193,7 +193,7 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 				</div>
 			) : (
 				<div className="flex min-h-0 flex-1 flex-col md:flex-row">
-					<div className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 md:block md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
+					<div className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 md:block md:w-64 md:overflow-y-auto md:border-b-0 md:border-r md:bg-[var(--lework-surface-soft)]">
 						{diffs.map((file) => (
 							<button
 								type="button"
