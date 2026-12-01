@@ -369,6 +369,14 @@ export {
 	latencyFromRunCompletedTimes,
 } from "./utils/messageMetrics";
 export {
+	readStoredSpeechRate,
+	readStoredSpeechVoice,
+	SPEECH_RATE_STORAGE_KEY,
+	SPEECH_VOICE_STORAGE_KEY,
+	writeStoredSpeechRate,
+	writeStoredSpeechVoice,
+} from "./utils/speechStorage";
+export {
 	type ColorScheme,
 	isThemeMode,
 	readStoredThemeMode,
