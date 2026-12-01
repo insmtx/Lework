@@ -44,7 +44,7 @@ already running under the same OS user.
 
 Examples:
   lework agent --config /etc/lework/agent.yaml
-  lework agent --control-plane-url wss://cp.example.com/api/agent/connect
+  lework agent --control-plane-url ws://127.0.0.1:8787/api/agent/connect
   lework agent --code ABC12
   lework agent --reset
   lework agent claim
@@ -69,8 +69,8 @@ Examples:
 
 	cmd.Flags().StringVar(&configPath, "config", resolveConfigPath(),
 		"path to lework.yaml or agent.yaml; a missing default file falls back to built-in defaults")
-	cmd.Flags().StringVar(&opts.ControlPlaneURL, "control-plane-url", defaultAgentControlPlaneURL(),
-		"control plane WebSocket URL (default matches lework serve's default listen address)")
+	cmd.Flags().StringVar(&opts.ControlPlaneURL, "control-plane-url", defaultAgentControlPlaneURL,
+		"control plane WebSocket URL (defaults to the production control plane)")
 	cmd.Flags().StringVar(&opts.Code, "code", "",
 		"pair using a one-time code minted in the web UI (for machines you cannot reach with a camera)")
 	cmd.Flags().BoolVar(&opts.NoQR, "no-qr", false, "do not print the pairing QR code; print the link and short code only")

@@ -182,7 +182,7 @@ func TestRedactHidesSecret(t *testing.T) {
 }
 
 func TestDefaultAgentControlPlaneURL(t *testing.T) {
-	if got, want := defaultAgentControlPlaneURL(), "ws://127.0.0.1:8787/api/agent/connect"; got != want {
+	if got, want := defaultAgentControlPlaneURL, "ws://le.ckeyer.com/api/agent/connect"; got != want {
 		t.Fatalf("default url = %q, want %q", got, want)
 	}
 }
@@ -192,8 +192,8 @@ func TestAgentControlPlaneURLFlagDefault(t *testing.T) {
 	if flag == nil {
 		t.Fatal("--control-plane-url flag missing")
 	}
-	if flag.DefValue != defaultAgentControlPlaneURL() {
-		t.Fatalf("default = %q, want %q", flag.DefValue, defaultAgentControlPlaneURL())
+	if flag.DefValue != defaultAgentControlPlaneURL {
+		t.Fatalf("default = %q, want %q", flag.DefValue, defaultAgentControlPlaneURL)
 	}
 }
 
@@ -246,7 +246,7 @@ func TestRunAgentWorkspaceRootHint(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "absent.yaml")
 	err := runAgent(context.Background(), path, false, agentConnectOptions{
-		ControlPlaneURL:         defaultAgentControlPlaneURL(),
+		ControlPlaneURL:         defaultAgentControlPlaneURL,
 		ControlPlaneURLExplicit: true,
 	})
 	if err == nil || !strings.Contains(err.Error(), "--workspace-root") {
