@@ -26,6 +26,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	agentdconfig "github.com/insmtx/lework/backend/internal/agentd/config"
 	"github.com/insmtx/lework/backend/internal/agentd/credential"
+	"github.com/insmtx/lework/backend/internal/agentd/dsh"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/handler"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
@@ -116,6 +117,10 @@ type agentRuntime struct {
 	codexService *codex.Supervisor
 	codexURL     string
 	codexToken   string
+	// DSH 同样是可选引擎。字段为 nil 表示本节点未启用或未起来。
+	dsh        *dshRuntime
+	dshClient  *dsh.Client
+	dshBackend *dsh.Backend
 	// events 是实际传给 runner 的事件源：Codex 起来时是合并器，否则是 OpenCode。
 	events engine.EventSource
 	// serviceURL 是 client 实际使用的端点。附着用户共享服务时它不等于
@@ -254,6 +259,14 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 		runtime.codexService = codexRT.supervisor
 		runtime.codexURL = codexRT.url
 		runtime.codexToken = codexRT.token
+	}
+
+	// DSH 同理：探测或配置失败只降级，不影响 OpenCode。
+	dshRT, err := buildDshRuntime(ctx, cfg, exec.LookPath)
+	if err != nil {
+		logs.Warnf("lework-agent: dsh disabled: %s", redact(err, cfg.EnrollmentToken))
+	} else if dshRT != nil {
+		runtime.dsh = dshRT
 	}
 
 	return runtime, nil
