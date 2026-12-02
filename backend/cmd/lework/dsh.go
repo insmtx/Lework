@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -101,7 +102,16 @@ func waitDshReady(ctx context.Context, info servicefile.DshInfo) error {
 		// The URL carries the token; keep it out of the error.
 		return errors.New("build dsh health request")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// Do not follow DSH's 303: the redirect drops the token, and without a
+	// cookie jar it would loop until the redirect cap. The 303 itself is the
+	// readiness signal, and the browser gets the session cookie on open.
+	client := &http.Client{
+		Timeout: dshHealthTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		// *url.Error echoes the token-bearing URL; keep only the cause.
 		var urlErr *url.Error
@@ -115,13 +125,21 @@ func waitDshReady(ctx context.Context, info servicefile.DshInfo) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 399 {
 		return fmt.Errorf("dsh web returned unexpected status %s", resp.Status)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
 }
 
 // registerDshWorkspace authenticates and adds the directory to DSH's workspace
 // list so it shows up in the UI.
 func registerDshWorkspace(ctx context.Context, info servicefile.DshInfo, dir string) error {
-	client, err := dsh.NewClient(info.URL)
+	// The published URL carries ?token=; RPCs must not inherit it or every
+	// request path becomes /?token=.../api/....
+	u, err := url.Parse(info.URL)
+	if err != nil {
+		return errors.New("parse dsh url")
+	}
+	u.RawQuery = ""
+	client, err := dsh.NewClient(u.String())
 	if err != nil {
 		return err
 	}
