@@ -271,7 +271,7 @@ func TestEventFromFrameMapsOuterFrames(t *testing.T) {
 		{"status", `{"type":"emit","event":"api-session/status","args":["s1",true]}`, "session.updated"},
 		{"activity", `{"type":"emit","event":"api-session/activity","args":["s1",123]}`, "session.updated"},
 		{"tool-call", `{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":2,"data":{"callId":"c1"}}}}`, "session.tool.called"},
-		{"tool-result", `{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"callId":"c1"}}}}`, "session.tool.progress"},
+		{"tool-result", `{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"message":{"toolCallId":"c1","content":[{"type":"text","text":"out"}]}}}}}`, "session.tool.progress"},
 		{"changes", `{"type":"item","value":{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}}`, "session.updated"},
 		{"assistant-message", `{"type":"item","value":{"type":"event","event":{"type":"assistant/message","seq":4,"data":{}}}}`, "session.updated"},
 		{"turn-start", `{"type":"item","value":{"type":"event","event":{"type":"turn/start","seq":5,"data":{}}}}`, "session.execution.started"},
@@ -411,6 +411,12 @@ func TestEventFromFrameMapsPayloadFields(t *testing.T) {
 		t.Fatalf("tool = %+v, ev = %+v", tool, ev)
 	}
 
+	// 真实 tool/result 把 callId 放在 message.toolCallId。
+	ev = EventFromFrame(json.RawMessage(`{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"message":{"toolCallId":"c2","content":[{"type":"text","text":"out"}]}}}}}`))
+	if ev == nil || json.Unmarshal(ev.Data, &tool) != nil || tool.ID != "c2" {
+		t.Fatalf("tool result = %+v, ev = %+v", tool, ev)
+	}
+
 	ev = EventFromFrame(json.RawMessage(`{"type":"item","value":{"type":"event","event":{"type":"session/title","seq":1,"data":{"title":"T"}}}}`))
 	var title struct {
 		Title string `json:"title"`
@@ -448,6 +454,25 @@ func TestEventFromFrameApproval(t *testing.T) {
 	}
 	if len(perm.Resources) != 1 || perm.Resources[0] != "why" {
 		t.Fatalf("fallback resources = %+v", perm.Resources)
+	}
+
+	// displayReason 是 locale 映射，优先英文展示；Resources 仍是 callId。
+	in = `{"type":"waterfall","event":"approval/request","eventId":"e4","agentId":"s1","request":{"toolName":"bash","callId":"c1","reason":"r","displayReason":{"en":"Run bash","zh":"运行 bash"}}}`
+	ev = EventFromFrame(json.RawMessage(in))
+	if err := json.Unmarshal(ev.Data, &perm); err != nil {
+		t.Fatal(err)
+	}
+	if perm.Message != "Run bash" || len(perm.Resources) != 1 || perm.Resources[0] != "c1" {
+		t.Fatalf("display perm = %+v", perm)
+	}
+
+	// 没有 en 时取任意非空语言，再回退 reason。
+	ev = EventFromFrame(json.RawMessage(`{"type":"waterfall","event":"approval/request","eventId":"e5","agentId":"s1","request":{"toolName":"bash","reason":"r","displayReason":{"zh":"运行 bash"}}}`))
+	if err := json.Unmarshal(ev.Data, &perm); err != nil {
+		t.Fatal(err)
+	}
+	if perm.Message != "运行 bash" || len(perm.Resources) != 1 || perm.Resources[0] != "运行 bash" {
+		t.Fatalf("zh perm = %+v", perm)
 	}
 }
 

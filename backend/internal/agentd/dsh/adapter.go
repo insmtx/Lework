@@ -493,14 +493,14 @@ func eventFromWaterfall(raw json.RawMessage) *opencode.Event {
 			ID:        frame.EventID,
 			SessionID: frame.AgentID,
 			Action:    request.ToolName,
-			Message:   request.Reason,
+			Message:   request.displayText(),
 		}
 		switch {
 		case request.CallID != "":
 			permission.Resources = []string{request.CallID}
-		case request.Reason != "":
-			// 没有 callId 时用原因占位，审批卡片至少能显示请求对象。
-			permission.Resources = []string{request.Reason}
+		case request.displayText() != "":
+			// 没有 callId 时用展示文案占位，审批卡片至少能显示请求对象。
+			permission.Resources = []string{request.displayText()}
 		}
 		return newEvent("permission.asked", frame.AgentID, permission)
 
@@ -516,11 +516,26 @@ func eventFromWaterfall(raw json.RawMessage) *opencode.Event {
 	return nil
 }
 
-// approvalRequest 是 approval/request 的 request 载荷。
+// approvalRequest 是 approval/request 的 request 载荷。displayReason 是按
+// 语言分键的展示文案，审批卡片优先展示它。
 type approvalRequest struct {
-	ToolName string `json:"toolName"`
-	CallID   string `json:"callId"`
-	Reason   string `json:"reason"`
+	ToolName      string            `json:"toolName"`
+	CallID        string            `json:"callId"`
+	Reason        string            `json:"reason"`
+	DisplayReason map[string]string `json:"displayReason"`
+}
+
+// displayText 返回展示用的审批说明：优先英文，其次任意非空语言，最后回退 reason。
+func (r approvalRequest) displayText() string {
+	if text := r.DisplayReason["en"]; text != "" {
+		return text
+	}
+	for _, text := range r.DisplayReason {
+		if text != "" {
+			return text
+		}
+	}
+	return r.Reason
 }
 
 // questionRequest / question 是 user-questions/request 的请求载荷；
@@ -608,13 +623,12 @@ func eventFromFollow(event followEvent) *opencode.Event {
 		}
 		return newEvent("session.tool.called", "", idEventData{ID: data.CallID})
 	case "tool/result":
-		var data struct {
-			CallID string `json:"callId"`
-		}
+		// 真实载荷把 callId 放在 message.toolCallId，复用分页侧的兼容读取。
+		var data toolResultData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			return nil
 		}
-		return newEvent("session.tool.progress", "", idEventData{ID: data.CallID})
+		return newEvent("session.tool.progress", "", idEventData{ID: data.callID()})
 	case "workspace/changes":
 		var data struct {
 			Turn int `json:"turn"`
