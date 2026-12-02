@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,6 +42,9 @@ func TestDshCommandRegistersDirectory(t *testing.T) {
 	// make the registered value absolute.
 	dir := t.TempDir()
 	t.Chdir(dir)
+	if err := os.Mkdir(filepath.Join(dir, "proj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	err := runDshWith(context.Background(), "proj", dshDeps{
 		readInfo: func() (servicefile.DshInfo, error) { return servicefile.DshInfo{URL: "http://x/?token=t"}, nil },
 		health:   func(context.Context, servicefile.DshInfo) error { return nil },
@@ -53,6 +57,22 @@ func TestDshCommandRegistersDirectory(t *testing.T) {
 	}
 	if !filepath.IsAbs(registered) {
 		t.Fatalf("registered = %q, want an absolute path", registered)
+	}
+}
+
+func TestDshCommandRejectsMissingDirectory(t *testing.T) {
+	called := false
+	err := runDshWith(context.Background(), filepath.Join(t.TempDir(), "missing"), dshDeps{
+		readInfo: func() (servicefile.DshInfo, error) { return servicefile.DshInfo{URL: "http://x/?token=t"}, nil },
+		health:   func(context.Context, servicefile.DshInfo) error { return nil },
+		register: func(context.Context, servicefile.DshInfo, string) error { called = true; return nil },
+		open:     func(context.Context, string) error { return nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "not accessible") {
+		t.Fatalf("err = %v, want a missing-directory error", err)
+	}
+	if called {
+		t.Fatal("register must not run for a missing directory")
 	}
 }
 

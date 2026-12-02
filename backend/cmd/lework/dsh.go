@@ -79,6 +79,13 @@ func runDshWith(ctx context.Context, directory string, deps dshDeps) error {
 		if err != nil {
 			return fmt.Errorf("resolve dsh workspace directory: %w", err)
 		}
+		stat, err := os.Stat(abs)
+		if err != nil {
+			return fmt.Errorf("dsh workspace %s is not accessible: %w", abs, err)
+		}
+		if !stat.IsDir() {
+			return fmt.Errorf("dsh workspace %s is not a directory", abs)
+		}
 		if err := deps.register(ctx, info, abs); err != nil {
 			return err
 		}

@@ -52,6 +52,8 @@ type fakeClient struct {
 	terminalRows       int
 	terminalStream     EventStream
 	followedAttachment string
+	lastStreamEndpoint string
+	lastStreamArgs     any
 	writtenAttachment  string
 	writtenData        string
 	resizedAttachment  string
@@ -139,10 +141,12 @@ func (f *fakeClient) FollowTerminal(_ context.Context, _, terminalID, attachment
 	return f.stream, f.streamErr
 }
 
-func (f *fakeClient) OpenStream(_ context.Context, endpoint string, _ any) (EventStream, error) {
+func (f *fakeClient) OpenStream(_ context.Context, endpoint string, args any) (EventStream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "stream:"+endpoint)
+	f.lastStreamEndpoint = endpoint
+	f.lastStreamArgs = args
 	if queued := f.streams[endpoint]; len(queued) > 0 {
 		f.streams[endpoint] = queued[1:]
 		return queued[0], nil
@@ -248,6 +252,8 @@ func TestListSessionsSetsEngineSortsAndFiltersDirectory(t *testing.T) {
 	f := &fakeClient{items: []SessionListItem{
 		{ID: "old", Cwd: "/work/sub", UpdatedAt: now.Add(-time.Hour)},
 		{ID: "new", Cwd: "/work", UpdatedAt: now},
+		{ID: "sibling", Cwd: "/workshop", UpdatedAt: now},
+		{ID: "suffix", Cwd: "/work-old", UpdatedAt: now},
 		{ID: "elsewhere", Cwd: "/other", UpdatedAt: now.Add(time.Hour)},
 	}}
 	b := NewBackend(f)
@@ -748,6 +754,10 @@ func TestEnsureFollowReadsSnapshotAndCaches(t *testing.T) {
 
 	if state == nil || state.Cursor != 12 || state.Stream != EventStream(follow) {
 		t.Fatalf("follow = %+v", state)
+	}
+	open, ok := f.lastStreamArgs.(followOpenArgs)
+	if !ok || !open.Request.AssistantStream {
+		t.Fatalf("follow args = %#v, want assistantStream=true", f.lastStreamArgs)
 	}
 	if cwd != "/work" {
 		t.Fatalf("cwd = %q", cwd)

@@ -99,6 +99,7 @@ func validConfigWithCredentialFile(path string) Config {
 		CredentialFile:  path,
 		OpenCode:        OpenCodeConfig{Port: 4096, ServiceMode: "shared"},
 		Codex:           CodexConfig{Port: 4097},
+		Dsh:             DshConfig{Port: 4098},
 	}
 }
 
@@ -216,9 +217,14 @@ func TestCodexEnabledDefaultsToPathLookup(t *testing.T) {
 }
 
 func TestDshConfigDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	cfg := Default()
 	if cfg.Dsh.Binary != "dsh" || cfg.Dsh.Port != 4098 {
 		t.Fatalf("dsh defaults = %+v", cfg.Dsh)
+	}
+	if cfg.Dsh.SeedFrom != filepath.Join(home, ".dsh") {
+		t.Fatalf("seed_from = %q, want ~/.dsh expanded", cfg.Dsh.SeedFrom)
 	}
 	if cfg.Dsh.Enabled != nil {
 		t.Fatalf("dsh enabled must default to nil (binary discovery)")
@@ -283,6 +289,17 @@ func TestDshEnabledDefersToBinary(t *testing.T) {
 	}
 	if cfg := (Config{Dsh: DshConfig{Binary: absent}}); cfg.DshEnabled() {
 		t.Fatalf("DshEnabled() = true, want false for %s", absent)
+	}
+}
+
+func TestValidateRejectsBadDshPort(t *testing.T) {
+	for _, port := range []int{-1, 0, 70000} {
+		cfg := validConfigWithCredentialFile("")
+		cfg.Dsh.Port = port
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "dsh.port") {
+			t.Fatalf("port %d: err = %v, want dsh.port error", port, err)
+		}
 	}
 }
 

@@ -45,7 +45,7 @@ func (d messageEventData) body() messageBody {
 	return messageBody{ID: d.ID, Content: d.Content}
 }
 
-// contentBlock 只取渲染需要的文本块，其余类型（reasoning、image 等）忽略。
+// contentBlock 只取渲染需要的块；reasoning 忽略，image 以占位文本展示。
 type contentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
@@ -200,12 +200,18 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 	return opencode.MessagePage{Messages: messages}, nil
 }
 
+// imagePlaceholder 是 DSH 图片块的文本占位：首版不渲染图片，但不能静默丢弃。
+const imagePlaceholder = "[图片]"
+
 // textParts 保留文本块顺序，工具 part 随后由调用方追加。
 func textParts(blocks []contentBlock) []opencode.ContentPart {
 	parts := make([]opencode.ContentPart, 0, len(blocks))
 	for _, block := range blocks {
-		if block.Type == "text" && block.Text != "" {
+		switch {
+		case block.Type == "text" && block.Text != "":
 			parts = append(parts, opencode.ContentPart{Type: "text", Text: block.Text})
+		case block.Type == "image":
+			parts = append(parts, opencode.ContentPart{Type: "text", Text: imagePlaceholder})
 		}
 	}
 	return parts
@@ -215,8 +221,11 @@ func textParts(blocks []contentBlock) []opencode.ContentPart {
 func joinText(blocks []contentBlock) string {
 	var b strings.Builder
 	for _, block := range blocks {
-		if block.Type == "text" {
+		switch block.Type {
+		case "text":
 			b.WriteString(block.Text)
+		case "image":
+			b.WriteString(imagePlaceholder)
 		}
 	}
 	return b.String()

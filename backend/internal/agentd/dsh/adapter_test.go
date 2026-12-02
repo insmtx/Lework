@@ -530,3 +530,13 @@ func TestEventFromFrameQuestions(t *testing.T) {
 		t.Fatalf("title = %q", payload.Form.Title)
 	}
 }
+
+func TestTextPartsRendersImagePlaceholder(t *testing.T) {
+	parts := textParts([]contentBlock{{Type: "text", Text: "看图"}, {Type: "image"}})
+	if len(parts) != 2 || parts[1].Type != "text" || parts[1].Text != imagePlaceholder {
+		t.Fatalf("parts = %+v", parts)
+	}
+	if got := joinText([]contentBlock{{Type: "image"}}); got != imagePlaceholder {
+		t.Fatalf("joinText = %q", got)
+	}
+}

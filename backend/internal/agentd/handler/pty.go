@@ -163,6 +163,8 @@ func (m *ptyManager) resize(ctx context.Context, id string, cols, rows int) erro
 	var conn opencode.TerminalAttachment
 	if ok {
 		conn = session.conn
+		session.cols = cols
+		session.rows = rows
 	}
 	m.mu.Unlock()
 	if !ok {
@@ -171,8 +173,6 @@ func (m *ptyManager) resize(ctx context.Context, id string, cols, rows int) erro
 	if conn == nil {
 		return errors.New("pty.resize: terminal is not attached")
 	}
-	session.cols = cols
-	session.rows = rows
 	return conn.Resize(ctx, opencode.TerminalSize{Cols: cols, Rows: rows})
 }
 

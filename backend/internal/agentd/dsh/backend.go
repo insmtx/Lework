@@ -193,7 +193,7 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 		if _, ok := b.archived[item.ID]; ok {
 			continue
 		}
-		if prefix != "" && !strings.HasPrefix(item.Cwd, prefix) {
+		if prefix != "" && !underDirectory(item.Cwd, prefix) {
 			continue
 		}
 		session := SessionItemToSession(item)
@@ -483,6 +483,8 @@ type followOpenArgs struct {
 
 type followOpenRequest struct {
 	Address sessionAddress `json:"address"`
+	// AssistantStream 请求逐块增量；不置 true 时 DSH 只发最终 assistant/message。
+	AssistantStream bool `json:"assistantStream,omitempty"`
 }
 
 // openSnapshot 开一条临时 follow，读首帧后立即关闭，不留下常驻流。
@@ -1128,7 +1130,10 @@ func (b *Backend) ensureFollow(sessionID string) error {
 	b.mu.Unlock()
 
 	stream, err := b.client.OpenStream(baseCtx, "session/follow", followOpenArgs{
-		Request: followOpenRequest{Address: sessionAddress{Kind: "session", SessionID: sessionID}},
+		Request: followOpenRequest{
+			Address:         sessionAddress{Kind: "session", SessionID: sessionID},
+			AssistantStream: true,
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("open dsh session follow: %w", err)
@@ -1244,6 +1249,9 @@ func (b *Backend) readFollow(ctx context.Context, sessionID string, stream Event
 			if err := b.ensureFollow(sessionID); err != nil {
 				return
 			}
+			// 断线期间错过的 assistant/message 不会重放；让客户端重取消息，
+			// 否则在空档里结束的 turn 会一直显示运行中。
+			b.publish(*newEvent("session.updated", sessionID, sessionEventData{SessionID: sessionID}))
 			return
 		}
 		b.applyFollowFrame(sessionID, frame)
@@ -1467,6 +1475,9 @@ func (b *Backend) ListChildSessions(ctx context.Context, parentID string) ([]ope
 	sessions := make([]opencode.Session, 0)
 	for _, item := range items {
 		if item.ParentID != parentID {
+			continue
+		}
+		if _, ok := b.archived[item.ID]; ok {
 			continue
 		}
 		session := SessionItemToSession(item)

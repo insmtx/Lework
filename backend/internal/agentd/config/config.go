@@ -160,6 +160,11 @@ func (c *Config) applyDefaults() {
 	home, err := os.UserHomeDir()
 	if err == nil {
 		c.Dsh.Home = expandHomePath(c.Dsh.Home, home)
+		if c.Dsh.SeedFrom == "" {
+			c.Dsh.SeedFrom = filepath.Join(home, ".dsh")
+		} else {
+			c.Dsh.SeedFrom = expandHomePath(c.Dsh.SeedFrom, home)
+		}
 	}
 	// 相对 home 会在运行时按 cwd 解析，这里转绝对避免状态目录漂移；
 	// 即使拿不到 home 也要转，否则配置里的相对路径仍会漂。
@@ -221,6 +226,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Codex.Port < 1 || c.Codex.Port > 65535 {
 		return fmt.Errorf("config: codex.port %d must be between 1 and 65535", c.Codex.Port)
+	}
+	if c.Dsh.Port < 1 || c.Dsh.Port > 65535 {
+		return fmt.Errorf("config: dsh.port %d must be between 1 and 65535", c.Dsh.Port)
 	}
 	return nil
 }
