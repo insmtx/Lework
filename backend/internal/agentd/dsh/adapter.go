@@ -1,6 +1,7 @@
 package dsh
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -78,6 +79,13 @@ func (d toolResultData) callID() string {
 	return d.Message.ToolCallID
 }
 
+// pendingCall 记录工具调用及其出现时最近的 assistant 消息下标，供
+// turn/step 对不上时回退挂载；没有 assistant 消息时为 -1。
+type pendingCall struct {
+	toolCallData
+	fallback int
+}
+
 // turnStep 是工具挂载的归属键：同一 turn/step 的 assistant 消息。
 type turnStep struct {
 	turn int
@@ -94,13 +102,15 @@ type toolState struct {
 
 // PageRecords 把 session/page 的记录转成按时间正序的消息。
 //
-// limit 大于零时只保留最新的一段：分页是从最新往更早翻，调用方要的
-// 是靠近游标的一页。没有对应 assistant 消息的工具调用会被丢弃。
+// 记录本身已按升序排列（服务端对升序 session 日志执行 slice），所以
+// limit 大于零时保留最前面的 limit 条，输出顺序与输入一致。turn/step
+// 对不上的工具调用挂到最近一条 assistant 消息，没有则丢弃。
 func PageRecords(sessionID string, records []json.RawMessage, limit int) (opencode.MessagePage, error) {
 	messages := make([]opencode.Message, 0, len(records))
 	assistantIndex := make(map[turnStep]int)
-	calls := make([]toolCallData, 0)
+	calls := make([]pendingCall, 0)
 	results := make(map[string]toolResultData)
+	lastAssistant := -1
 
 	for _, raw := range records {
 		var rec pageRecord
@@ -125,7 +135,8 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			if rec.Event.Type == "assistant/message" {
 				message.Role = "assistant"
 				message.Parts = textParts(body.Content)
-				assistantIndex[turnStep{turn: data.Turn, step: data.Step}] = len(messages)
+				lastAssistant = len(messages)
+				assistantIndex[turnStep{turn: data.Turn, step: data.Step}] = lastAssistant
 			}
 			messages = append(messages, message)
 
@@ -134,7 +145,7 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			if err := json.Unmarshal(rec.Event.Data, &call); err != nil {
 				return opencode.MessagePage{}, fmt.Errorf("decode dsh tool/call data: %w", err)
 			}
-			calls = append(calls, call)
+			calls = append(calls, pendingCall{toolCallData: call, fallback: lastAssistant})
 
 		case "tool/result":
 			var result toolResultData
@@ -146,7 +157,13 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 	}
 
 	for _, call := range calls {
-		index, ok := assistantIndex[turnStep{turn: call.Turn, step: call.Step}]
+		index := call.fallback
+		ok := index >= 0
+		if call.Turn != 0 || call.Step != 0 {
+			if matched, found := assistantIndex[turnStep{turn: call.Turn, step: call.Step}]; found {
+				index, ok = matched, true
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -160,7 +177,7 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 		if result, ok := results[call.CallID]; ok {
 			state.Output = joinText(result.Message.Content)
 			state.Error = errorText(result.Error)
-			if len(result.Error) > 0 || result.Message.IsError {
+			if hasToolError(result.Error) || result.Message.IsError {
 				state.Status = "error"
 			} else {
 				state.Status = "completed"
@@ -174,8 +191,9 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 		messages[index].Parts = append(messages[index].Parts, part)
 	}
 
+	// 记录升序到达，截掉尾部而不是重排；输出保持与输入相同的顺序。
 	if limit > 0 && len(messages) > limit {
-		messages = messages[len(messages)-limit:]
+		messages = messages[:limit]
 	}
 	return opencode.MessagePage{Messages: messages}, nil
 }
@@ -214,6 +232,27 @@ func parseArguments(arguments string) any {
 	return input
 }
 
+// hasToolError 判断 error 是否真的表示失败：null、空串和空对象视为没有错误。
+func hasToolError(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return false
+	}
+	var text string
+	if err := json.Unmarshal(trimmed, &text); err == nil {
+		return text != ""
+	}
+	var detail struct {
+		Name   string `json:"name"`
+		Code   string `json:"code"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(trimmed, &detail); err == nil {
+		return detail.Name != "" || detail.Code != "" || detail.Reason != ""
+	}
+	return true
+}
+
 // errorText 把 tool/result 的 error 归一化成展示文本：字符串原样返回，
 // 对象取 reason，退化到 name/code。
 func errorText(raw json.RawMessage) string {
@@ -237,6 +276,9 @@ func errorText(raw json.RawMessage) string {
 			return detail.Name
 		case detail.Code != "":
 			return detail.Code
+		default:
+			// 空对象表示没有失败信息，不要回显 "{}"。
+			return ""
 		}
 	}
 	return string(raw)

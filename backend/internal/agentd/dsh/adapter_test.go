@@ -27,7 +27,7 @@ func TestPageRecordsMergesToolCallAndResult(t *testing.T) {
 	records := []json.RawMessage{
 		json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":1,"data":{"turn":1,"step":1,"message":{"id":"a1","content":[{"type":"text","text":"hello"}]}}}}`),
 		json.RawMessage(`{"type":"event","event":{"type":"tool/call","seq":2,"data":{"turn":1,"step":1,"callId":"c1","name":"bash","arguments":"{\"command\":\"ls\"}"}}}`),
-		json.RawMessage(`{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"callId":"c1","message":{"content":[{"type":"text","text":"out"}]}}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"callId":"c1","error":null,"message":{"content":[{"type":"text","text":"out"}]}}}}`),
 	}
 	page, err := PageRecords("s", records, 100)
 	if err != nil || len(page.Messages) != 1 {
@@ -141,6 +141,68 @@ func TestPageRecordsFallsBackToEventID(t *testing.T) {
 	}
 }
 
+func TestPageRecordsAttachesToolWithoutTurnStep(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":1,"data":{"turn":2,"step":1,"message":{"id":"a1","content":[{"type":"text","text":"hello"}]}}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"tool/call","seq":2,"data":{"callId":"c1","name":"bash","arguments":"{}"}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"tool/result","seq":3,"data":{"callId":"c1","message":{"content":[{"type":"text","text":"out"}]}}}}`),
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil || len(page.Messages) != 1 || len(page.Messages[0].Parts) != 2 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	part := page.Messages[0].Parts[1]
+	if part.Type != "tool" || part.CallID != "c1" {
+		t.Fatalf("part = %+v", part)
+	}
+	var state struct {
+		Status string `json:"status"`
+		Output string `json:"output"`
+	}
+	if err := json.Unmarshal(part.State, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != "completed" || state.Output != "out" {
+		t.Fatalf("state = %+v", state)
+	}
+}
+
+func TestPageRecordsLimitKeepsOldestInOrder(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":1,"data":{"id":"m1","content":[{"type":"text","text":"one"}]}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":2,"data":{"id":"m2","content":[{"type":"text","text":"two"}]}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":3,"data":{"id":"m3","content":[{"type":"text","text":"three"}]}}}`),
+	}
+	page, err := PageRecords("s", records, 2)
+	if err != nil || len(page.Messages) != 2 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	if page.Messages[0].ID != "m1" || page.Messages[1].ID != "m2" {
+		t.Fatalf("messages = %+v", page.Messages)
+	}
+	if page.Messages[0].Text != "one" || page.Messages[1].Text != "two" {
+		t.Fatalf("text order = %+v", page.Messages)
+	}
+}
+
+func TestHasToolError(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want bool
+	}{
+		{`null`, false},
+		{`""`, false},
+		{`{}`, false},
+		{`"boom"`, true},
+		{`{"reason":"boom"}`, true},
+	}
+	for _, c := range cases {
+		if got := hasToolError(json.RawMessage(c.raw)); got != c.want {
+			t.Fatalf("hasToolError(%s) = %v, want %v", c.raw, got, c.want)
+		}
+	}
+}
+
 func TestBuildFileDiffsTextAndBinary(t *testing.T) {
 	summary := ChangesSummary{Files: []ChangesFile{
 		{Path: "a.go", Display: "a.go", Added: 1, Deleted: 1},
@@ -153,6 +215,9 @@ func TestBuildFileDiffsTextAndBinary(t *testing.T) {
 	out := BuildFileDiffs(summary, diffs)
 	if len(out) != 2 || !strings.Contains(out[0].Patch, "@@ -1,1 +1,1 @@") {
 		t.Fatalf("out = %+v", out)
+	}
+	if !strings.Contains(out[0].Patch, "--- a/a.go\n") || !strings.Contains(out[0].Patch, "+++ b/a.go\n") {
+		t.Fatalf("patch headers = %q", out[0].Patch)
 	}
 	if out[1].Patch != "" {
 		t.Fatalf("binary patch = %q", out[1].Patch)
