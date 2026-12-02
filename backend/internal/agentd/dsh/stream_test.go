@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -152,6 +153,8 @@ func TestStreamNextCancelsBlockedRead(t *testing.T) {
 	<-upgraded
 
 	// ctx 在 Next 进入阻塞读之后才取消，覆盖 watchdog 唤醒路径。
+	readStarted := make(chan struct{})
+	s.beforeRead = func() { close(readStarted) }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	errc := make(chan error, 1)
@@ -159,6 +162,11 @@ func TestStreamNextCancelsBlockedRead(t *testing.T) {
 		_, err := s.Next(ctx)
 		errc <- err
 	}()
+	select {
+	case <-readStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Next never reached the blocking read")
+	}
 	cancel()
 	if err := <-errc; !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)

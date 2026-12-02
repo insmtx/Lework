@@ -23,6 +23,8 @@ const (
 // Stream 是一条 remote.mux 流。每个流独占一条 WebSocket，Next 不可并发调用。
 type Stream struct {
 	conn *websocket.Conn
+	// beforeRead 仅让测试确认 Next 已进入阻塞读，生产永远为 nil。
+	beforeRead func()
 }
 
 // OpenStream 为一次 mux 流单独建一条 WebSocket；DSH 允许同一 endpoint 多条连接。
@@ -108,6 +110,9 @@ func (s *Stream) Next(ctx context.Context) (json.RawMessage, error) {
 	}()
 
 	for {
+		if s.beforeRead != nil {
+			s.beforeRead()
+		}
 		_, data, err := s.conn.ReadMessage()
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
