@@ -1,0 +1,40 @@
+{
+  "name": "@lework/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3005",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lework/api": "workspace:*",
+    "@lework/app-ui": "workspace:*",
+    "@lework/control-ui": "workspace:*",
+    "@lework/store": "workspace:*",
+    "@lework/styles": "workspace:*",
+    "@lework/ui": "workspace:*",
+    "class-variance-authority": "catalog:",
+    "clsx": "catalog:",
+    "lucide-react": "catalog:",
+    "next": "^16.2.3",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "sonner": "^2.0.7",
+    "tailwind-merge": "catalog:"
+  },
+  "devDependencies": {
+    "@lework/tsconfig": "workspace:*",
+    "@tailwindcss/postcss": "catalog:",
+    "@tailwindcss/typography": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

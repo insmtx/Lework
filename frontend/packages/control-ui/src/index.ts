@@ -1,9 +1,9 @@
 /**
  * @lework/control-ui 是 OpenCode 控制面会话界面的共享实现。
  *
- * apps/control-plane（同源内嵌）通过 `ControlApiProvider` 注入自己的 API
- * 客户端、SSE 地址与 PTY 地址，组件本身不依赖任何宿主环境。`ConsoleShell`
- * 负责组合这两层。
+ * apps/control-plane（同源内嵌）与 apps/web（Next rewrite 代理）都通过
+ * `ControlApiProvider` 注入自己的 API 客户端、SSE 地址与 PTY 地址，组件本身
+ * 不依赖任何宿主环境。`ConsoleShell` 负责组合这两层。
  */
 
 export { ControlAccountMenu } from "./components/control-account-menu";
