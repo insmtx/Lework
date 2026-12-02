@@ -105,7 +105,8 @@ func (c *ownerCache) put(sessionID, name string) {
 }
 
 // sessionEngineName resolves the engine for a session id: a cached owner wins,
-// then the OpenCode "ses_" prefix, then the Codex UUID shape.
+// then the OpenCode "ses_" prefix, then the DSH "session-" prefix when DSH is
+// registered, then the Codex UUID shape.
 func (h *Handler) sessionEngineName(sessionID string) string {
 	if name, ok := h.owners.get(sessionID); ok {
 		if _, registered := h.engines[name]; registered {

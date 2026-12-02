@@ -6,10 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/insmtx/lework/backend/internal/agentd/dsh"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
 )
+
+// The handler's DSH child listing relies on this 2-arg shape; keep the link
+// explicit so a signature drift fails at compile time.
+var _ ChildSessionLister = (*dsh.Backend)(nil)
 
 // fakeBackend embeds the interface so a test only has to override the methods
 // it exercises; an unexpected call panics on the nil embedded value.
@@ -46,6 +51,38 @@ func TestSessionEngineNameDshPrefix(t *testing.T) {
 	}
 	if got := h.sessionEngineName("ses_1"); got != engine.OpenCode {
 		t.Fatalf("ses_ engine = %q, want %q", got, engine.OpenCode)
+	}
+}
+
+func TestSessionEngineNameDshUnregistered(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.AddEngine(engine.Codex, &fakeBackend{}, fakeSupervisor{})
+
+	// Without a DSH backend the prefix must not steal an OpenCode-shaped id.
+	if got := h.sessionEngineName("session-abc"); got != engine.OpenCode {
+		t.Fatalf("engine = %q, want %q", got, engine.OpenCode)
+	}
+}
+
+func TestSessionEngineNameCodexStillWins(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.AddEngine(engine.DSH, &fakeBackend{}, fakeSupervisor{})
+	h.AddEngine(engine.Codex, &fakeBackend{}, fakeSupervisor{})
+
+	// A UUID has no "session-" prefix, so the Codex branch still wins.
+	if got := h.sessionEngineName(testCodexSessionID); got != engine.Codex {
+		t.Fatalf("engine = %q, want %q", got, engine.Codex)
+	}
+}
+
+func TestSessionEngineNameOwnerCacheBeatsDshPrefix(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.AddEngine(engine.DSH, &fakeBackend{}, fakeSupervisor{})
+	h.AddEngine(engine.Codex, &fakeBackend{}, fakeSupervisor{})
+	h.owners.put("session-abc", engine.Codex)
+
+	if got := h.sessionEngineName("session-abc"); got != engine.Codex {
+		t.Fatalf("engine = %q, want cached %q", got, engine.Codex)
 	}
 }
 
