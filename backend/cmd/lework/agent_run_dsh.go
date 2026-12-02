@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/ygpkg/yg-go/logs"
 
@@ -144,5 +145,47 @@ func (a *agentRuntime) startDsh(ctx context.Context) {
 func (a *agentRuntime) abortDsh(ctx context.Context) {
 	if err := a.dsh.supervisor.Stop(ctx); err != nil {
 		logs.Warnf("lework-agent: stop failed dsh web: %s", redact(err, a.cfg.EnrollmentToken))
+	}
+}
+
+// stopDsh 关闭 backend、停止受管的 dsh web，并按 PID 静默清理发布文件。
+// 可重复调用：backend/supervisor 置空或 Stop 空操作都不会报错。
+func (a *agentRuntime) stopDsh() {
+	if a == nil {
+		return
+	}
+	var token string
+	if a.cfg != nil {
+		token = a.cfg.EnrollmentToken
+	}
+	if a.dshBackend != nil {
+		if err := a.dshBackend.Close(); err != nil {
+			logs.Warnf("lework-agent: close dsh backend: %s", redact(err, token))
+		}
+		a.dshBackend = nil
+	}
+	a.dshClient = nil
+	if a.dsh != nil && a.dsh.supervisor != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := a.dsh.supervisor.Stop(ctx); err != nil {
+			logs.Warnf("lework-agent: stop dsh web: %s", redact(err, token))
+		}
+	}
+	a.unpublishDsh()
+}
+
+// unpublishDsh 只删除本进程发布的 dsh-service.json；supervisor.Stop 通常
+// 已删，缺失视为正常。
+func (a *agentRuntime) unpublishDsh() {
+	if a == nil || a.cfg == nil {
+		return
+	}
+	current, err := servicefile.ReadDsh()
+	if err != nil || current.PID != os.Getpid() {
+		return
+	}
+	if err := servicefile.RemoveDsh(); err != nil {
+		logs.Warnf("lework-agent: remove dsh service endpoint: %s", redact(err, a.cfg.EnrollmentToken))
 	}
 }

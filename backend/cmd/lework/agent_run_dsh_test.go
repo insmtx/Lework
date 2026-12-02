@@ -7,7 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	agentdconfig "github.com/insmtx/lework/backend/internal/agentd/config"
+	"github.com/insmtx/lework/backend/internal/agentd/dsh"
+	"github.com/insmtx/lework/backend/internal/agentd/engine"
+	"github.com/insmtx/lework/backend/internal/agentd/handler"
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 // dshVersionScript 写一个可执行的假 dsh，只回应 `--version`。测试不依赖开发机
@@ -145,4 +150,89 @@ func TestBuildDshRuntimeCompatibleVersionBuildsSupervisor(t *testing.T) {
 	if rt.url != "http://127.0.0.1:4123" {
 		t.Fatalf("url = %q, want http://127.0.0.1:4123", rt.url)
 	}
+}
+
+func TestMergeEnginesOpenCodeOnly(t *testing.T) {
+	a := &agentRuntime{client: opencode.New("http://127.0.0.1:1", nil)}
+
+	engines, events := a.mergeEngines()
+	if len(engines) != 1 || engines[0] != engine.OpenCode {
+		t.Fatalf("engines = %v, want [opencode]", engines)
+	}
+	if events != a.client {
+		t.Fatalf("events = %T, want the opencode client itself", events)
+	}
+}
+
+func TestMergeEnginesIncludesDsh(t *testing.T) {
+	a := &agentRuntime{
+		client:     opencode.New("http://127.0.0.1:1", nil),
+		dshBackend: &dsh.Backend{},
+	}
+
+	engines, events := a.mergeEngines()
+	if len(engines) != 2 || engines[0] != engine.OpenCode || engines[1] != engine.DSH {
+		t.Fatalf("engines = %v, want [opencode dsh]", engines)
+	}
+	if _, ok := events.(*engine.Merger); !ok {
+		t.Fatalf("events = %T, want *engine.Merger", events)
+	}
+}
+
+func TestMergeEnginesOrderDshBeforeCodex(t *testing.T) {
+	a := &agentRuntime{
+		client:       opencode.New("http://127.0.0.1:1", nil),
+		dshBackend:   &dsh.Backend{},
+		codexBackend: &codex.Backend{},
+	}
+
+	engines, _ := a.mergeEngines()
+	want := []string{engine.OpenCode, engine.DSH, engine.Codex}
+	if len(engines) != len(want) {
+		t.Fatalf("engines = %v, want %v", engines, want)
+	}
+	for i := range want {
+		if engines[i] != want[i] {
+			t.Fatalf("engines = %v, want %v", engines, want)
+		}
+	}
+}
+
+func TestStartDshFailureLeavesOpenCode(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	client := opencode.New("http://127.0.0.1:1", nil)
+	a := &agentRuntime{
+		cfg:     &agentdconfig.Config{},
+		client:  client,
+		handler: handler.New(client, nil),
+		dsh: &dshRuntime{supervisor: dsh.NewSupervisor(dsh.SupervisorConfig{
+			Binary: filepath.Join(t.TempDir(), "missing-dsh"),
+		})},
+	}
+
+	a.startDsh(context.Background())
+
+	if a.dshBackend != nil {
+		t.Fatal("dshBackend set after a failed start")
+	}
+	engines, events := a.mergeEngines()
+	if len(engines) != 1 || engines[0] != engine.OpenCode {
+		t.Fatalf("engines = %v, want [opencode]", engines)
+	}
+	if events != a.client {
+		t.Fatalf("events = %T, want the opencode client itself", events)
+	}
+}
+
+func TestStopDshIsIdempotent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	a := &agentRuntime{
+		cfg: &agentdconfig.Config{},
+		dsh: &dshRuntime{supervisor: dsh.NewSupervisor(dsh.SupervisorConfig{
+			Binary: "unused",
+		})},
+	}
+
+	a.stopDsh()
+	a.stopDsh()
 }

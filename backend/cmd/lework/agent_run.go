@@ -301,14 +301,12 @@ func (a *agentRuntime) Run(ctx context.Context) error {
 	if a.codexService != nil {
 		a.startCodex(ctx)
 	}
-
-	// 引擎列表决定 hello 上报的 capabilities：Codex 没起来就不能声称支持。
-	engines := []string{engine.OpenCode}
-	events := engine.EventSource(a.client)
-	if a.codexBackend != nil {
-		engines = append(engines, engine.Codex)
-		events = engine.NewMerger(a.client, a.codexBackend)
+	if a.dsh != nil {
+		a.startDsh(ctx)
 	}
+
+	// 引擎列表决定 hello 上报的 capabilities：只有真正起来的引擎才上报。
+	engines, events := a.mergeEngines()
 	a.events = events
 
 	logs.Infof("lework-agent: starting node %q", a.cfg.NodeName)
@@ -364,8 +362,28 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 	logs.Infof("lework-agent: codex app-server ready")
 }
 
+// mergeEngines 按 OpenCode → DSH → Codex 的顺序汇总已就绪的引擎与事件源。
+// 只有主事件源（OpenCode）始终存在；其余只在实际起来后加入。
+func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
+	engines := []string{engine.OpenCode}
+	sources := []engine.EventSource{a.client}
+	if a.dshBackend != nil {
+		engines = append(engines, engine.DSH)
+		sources = append(sources, a.dshBackend)
+	}
+	if a.codexBackend != nil {
+		engines = append(engines, engine.Codex)
+		sources = append(sources, a.codexBackend)
+	}
+	var events engine.EventSource = a.client
+	if len(sources) > 1 {
+		events = engine.NewMerger(sources...)
+	}
+	return engines, events
+}
+
 // Close 停止 agent 托管的子进程，避免 daemon 退出后留下孤儿进程。
-// 可重复调用：Stop 在没有受管子进程时是空操作。OpenCode 先停，Codex 后停。
+// 可重复调用：Stop 在没有受管子进程时是空操作。OpenCode 先停，DSH 次之，Codex 最后。
 func (a *agentRuntime) Close() error {
 	if a == nil || a.cfg == nil {
 		return nil
@@ -374,6 +392,7 @@ func (a *agentRuntime) Close() error {
 		stopService(a.service, a.cfg.EnrollmentToken)
 		a.unpublishService()
 	}
+	a.stopDsh()
 	a.stopCodex()
 	return nil
 }
