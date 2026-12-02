@@ -24,7 +24,7 @@ func rpcServer(t *testing.T, method, value string, inspect func(*testing.T, []by
 			body, _ := io.ReadAll(r.Body)
 			inspect(t, body)
 		}
-		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":` + value + `}}`))
+		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":` + value + `}}`))
 	}))
 }
 
@@ -80,12 +80,12 @@ func TestCreateSessionCreatesWorkspaceThenSession(t *testing.T) {
 			if req := decodeArgs(t, body)["request"]; !strings.Contains(string(req), `"path":"/work"`) {
 				t.Errorf("workspace args = %s", req)
 			}
-			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":{"workspace":{"id":"w1"},"created":true}}}`))
+			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":{"workspace":{"id":"w1"},"created":true}}}`))
 		case "/api/session/create":
 			if req := decodeArgs(t, body)["request"]; !strings.Contains(string(req), `"cwd":"/work"`) {
 				t.Errorf("session args = %s", req)
 			}
-			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":{"sessionId":"session-2"}}}`))
+			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":{"sessionId":"session-2"}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -111,7 +111,7 @@ func TestCreateSessionRejectsEmptySessionID(t *testing.T) {
 		if r.URL.Path == "/api/workspace/create" {
 			value = `{"workspace":{"id":"w1"},"created":true}`
 		}
-		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":` + value + `}}`))
+		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":` + value + `}}`))
 	}))
 	defer srv.Close()
 

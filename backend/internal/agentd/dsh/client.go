@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -105,7 +106,7 @@ func (c *Client) CallArgs(ctx context.Context, method string, args any) (json.Ra
 func (c *Client) call(ctx context.Context, method string, args any) (json.RawMessage, error) {
 	envelope := rpcRequest{
 		Type:   "client-request",
-		RPCID:  c.rpcID.Add(1),
+		RPCID:  strconv.FormatUint(c.rpcID.Add(1), 10),
 		Method: method,
 	}
 	envelope.Payload.Args = args
@@ -216,7 +217,7 @@ func (e *statusError) Error() string {
 // rpcRequest 是 DSH 的一元 RPC 信封；payload.args 由方法决定键名。
 type rpcRequest struct {
 	Type    string `json:"type"`
-	RPCID   uint64 `json:"rpcId"`
+	RPCID   string `json:"rpcId"`
 	Method  string `json:"method"`
 	Payload struct {
 		Args any `json:"args"`
@@ -226,7 +227,7 @@ type rpcRequest struct {
 // rpcResponse 对应 server-response 信封。
 type rpcResponse struct {
 	Type   string `json:"type"`
-	RPCID  uint64 `json:"rpcId"`
+	RPCID  string `json:"rpcId"`
 	Result struct {
 		OK    bool            `json:"ok"`
 		Value json.RawMessage `json:"value"`

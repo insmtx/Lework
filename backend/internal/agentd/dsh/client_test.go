@@ -26,7 +26,7 @@ func TestClientAuthenticateAndCall(t *testing.T) {
 			}
 			body, _ := io.ReadAll(r.Body)
 			gotBody = string(body)
-			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":{"sessions":[]}}}`))
+			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":{"sessions":[]}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -50,11 +50,15 @@ func TestClientAuthenticateAndCall(t *testing.T) {
 	if !strings.Contains(gotBody, `"_request"`) || !strings.Contains(gotBody, `"type":"client-request"`) {
 		t.Fatalf("body = %s", gotBody)
 	}
+	// DSH 只接受字符串 rpcId；数字会让真实服务端起 400 或无法回包。
+	if !strings.Contains(gotBody, `"rpcId":"`) {
+		t.Fatalf("body rpcId is not a string: %s", gotBody)
+	}
 }
 
 func TestClientCallReturnsServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":false,"error":{"message":"boom"}}}`))
+		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":false,"error":{"message":"boom"}}}`))
 	}))
 	defer srv.Close()
 	c, _ := NewClient(srv.URL)
