@@ -26,6 +26,7 @@ interface ConversationProps {
 	onResolvePermission: (
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
+		message?: string,
 	) => Promise<void>;
 	interrupting: boolean;
 	loading: boolean;

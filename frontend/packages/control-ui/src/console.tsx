@@ -527,9 +527,10 @@ export function ControlConsole({
 	const resolvePermission = async (
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
+		message?: string,
 	) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
-		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision);
+		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision, message);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
 		setMessagesRefresh((value) => value + 1);
 	};

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@lework/ui/components/ui/button";
+import { Textarea } from "@lework/ui/components/ui/textarea";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import type { PermissionRequest } from "../types";
@@ -11,18 +12,25 @@ interface PermissionCardProps {
 	permission: PermissionRequest;
 	/** 节点离线时按钮不可点，避免把必然失败的请求发出去。 */
 	disabled?: boolean;
-	onResolve: (permission: PermissionRequest, decision: PermissionDecision) => Promise<void>;
+	onResolve: (
+		permission: PermissionRequest,
+		decision: PermissionDecision,
+		message?: string,
+	) => Promise<void>;
 }
 
 export function PermissionCard({ permission, disabled, onResolve }: PermissionCardProps) {
 	const [busy, setBusy] = useState<PermissionDecision | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [rejecting, setRejecting] = useState(false);
+	const [reason, setReason] = useState("");
 
 	const resolve = async (decision: PermissionDecision) => {
 		setBusy(decision);
 		setError(null);
 		try {
-			await onResolve(permission, decision);
+			const message = decision === "reject" ? reason.trim() || undefined : undefined;
+			await onResolve(permission, decision, message);
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "无法回复审批");
 		} finally {
@@ -53,34 +61,64 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							))}
 						</div>
 					) : null}
-					<div className="mt-3 flex flex-wrap gap-2">
-						<Button
-							size="sm"
-							onClick={() => void resolve("once")}
-							disabled={disabled || busy !== null}
-						>
-							{busy === "once" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							允许一次
-						</Button>
-						<Button
-							size="sm"
-							variant="secondary"
-							onClick={() => void resolve("always")}
-							disabled={disabled || busy !== null}
-						>
-							{busy === "always" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							总是允许
-						</Button>
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => void resolve("reject")}
-							disabled={disabled || busy !== null}
-						>
-							{busy === "reject" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							拒绝
-						</Button>
-					</div>
+					{rejecting ? (
+						<div className="mt-3 space-y-2">
+							<Textarea
+								value={reason}
+								onChange={(event) => setReason(event.target.value)}
+								placeholder="说明拒绝原因（可选）"
+								aria-label="拒绝理由（可选）"
+								className="min-h-16 text-xs"
+								disabled={disabled || busy !== null}
+							/>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									size="sm"
+									onClick={() => void resolve("reject")}
+									disabled={disabled || busy !== null}
+								>
+									{busy === "reject" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+									确认拒绝
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => setRejecting(false)}
+									disabled={busy !== null}
+								>
+									取消
+								</Button>
+							</div>
+						</div>
+					) : (
+						<div className="mt-3 flex flex-wrap gap-2">
+							<Button
+								size="sm"
+								onClick={() => void resolve("once")}
+								disabled={disabled || busy !== null}
+							>
+								{busy === "once" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								允许一次
+							</Button>
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() => void resolve("always")}
+								disabled={disabled || busy !== null}
+							>
+								{busy === "always" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								总是允许
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => setRejecting(true)}
+								disabled={disabled || busy !== null}
+							>
+								拒绝
+							</Button>
+						</div>
+					)}
 					<p className="mt-2 text-[11px] text-[var(--lework-text-muted)]">
 						「总是允许」会保存为项目级规则；「拒绝」也会拒绝本会话中其他待处理请求。
 					</p>

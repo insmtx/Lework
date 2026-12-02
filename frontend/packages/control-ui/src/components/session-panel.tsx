@@ -48,6 +48,7 @@ interface SessionPanelProps {
 	onResolvePermission: (
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
+		message?: string,
 	) => Promise<void>;
 	onRefresh: () => void;
 	hasOlder: boolean;
