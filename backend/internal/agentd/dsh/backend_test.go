@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 
 // fakeClient 实现完整的 rpcClient；未用到的终端方法留空桩。
 type fakeClient struct {
+	// mu 保护 streams/calls：重连后多个 runGlobal 会并发 OpenStream。
+	mu    sync.Mutex
 	items []SessionListItem
 	calls []string
 
@@ -108,6 +111,8 @@ func (f *fakeClient) FollowTerminal(context.Context, string, string, string) (Ev
 }
 
 func (f *fakeClient) OpenStream(_ context.Context, endpoint string, _ any) (EventStream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, "stream:"+endpoint)
 	if queued := f.streams[endpoint]; len(queued) > 0 {
 		f.streams[endpoint] = queued[1:]
@@ -135,17 +140,28 @@ func (f *fakeClient) CallKey(_ context.Context, method, argKey string, args any)
 
 // fakeStream 按顺序吐出注入的帧，记录是否被关闭。
 type fakeStream struct {
+	mu     sync.Mutex
 	frames []json.RawMessage
 	index  int
 	closed bool
 	// err 是帧耗尽后的返回值，默认 io.EOF；全局流用它模拟断线。
 	err error
+	// block 非空时，帧耗尽后阻塞到它关闭或 ctx 结束；用于保持流存活。
+	block chan struct{}
 }
 
-func (s *fakeStream) Next(context.Context) (json.RawMessage, error) {
+func (s *fakeStream) Next(ctx context.Context) (json.RawMessage, error) {
 	if s.index >= len(s.frames) {
 		if s.err != nil {
 			return nil, s.err
+		}
+		if s.block != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-s.block:
+				return nil, io.EOF
+			}
 		}
 		return nil, io.EOF
 	}
@@ -155,8 +171,17 @@ func (s *fakeStream) Next(context.Context) (json.RawMessage, error) {
 }
 
 func (s *fakeStream) Close() error {
+	s.mu.Lock()
 	s.closed = true
+	s.mu.Unlock()
 	return nil
+}
+
+// isClosed 读关闭标记；后台读取循环可能并发关闭，必须走锁。
+func (s *fakeStream) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 func TestListSessionsFiltersChildrenAndArchived(t *testing.T) {
@@ -396,7 +421,7 @@ func TestOpenSnapshotReadsFirstFrameAndCloses(t *testing.T) {
 	if snapshot.Cursor != 10 || len(snapshot.Records) != 1 {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
-	if !stream.closed {
+	if !stream.isClosed() {
 		t.Fatal("stream was not closed")
 	}
 	if len(f.calls) != 1 || f.calls[0] != "stream:session/follow" {
@@ -414,7 +439,7 @@ func TestOpenSnapshotRejectsNonSnapshotAndCloses(t *testing.T) {
 	if _, err := b.openSnapshot(context.Background(), "session-1"); err == nil {
 		t.Fatal("want error for non-snapshot frame")
 	}
-	if !stream.closed {
+	if !stream.isClosed() {
 		t.Fatal("stream was not closed")
 	}
 }
@@ -667,9 +692,12 @@ func TestListGlobalFormsFillsDirectoryAndFilters(t *testing.T) {
 }
 
 func TestEnsureFollowReadsSnapshotAndCaches(t *testing.T) {
-	follow := &fakeStream{frames: []json.RawMessage{
-		json.RawMessage(`{"header":{"cwd":"/work"},"cursor":12,"records":[{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}],"hasMore":false}`),
-	}}
+	follow := &fakeStream{
+		frames: []json.RawMessage{
+			json.RawMessage(`{"header":{"cwd":"/work"},"cursor":12,"records":[{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}],"hasMore":false,"projections":{"values":{"title":"快照标题"}}}`),
+		},
+		block: make(chan struct{}),
+	}
 	f := globalClient(readyStream("client-1"))
 	f.streams["session/follow"] = []EventStream{follow}
 	b := NewBackend(f)
@@ -685,6 +713,7 @@ func TestEnsureFollowReadsSnapshotAndCaches(t *testing.T) {
 	b.mu.Lock()
 	state := b.follows["session-1"]
 	cwd := b.cwds["session-1"]
+	title := b.titles["session-1"]
 	point, changed := b.changes["session-1"]
 	b.mu.Unlock()
 
@@ -694,30 +723,250 @@ func TestEnsureFollowReadsSnapshotAndCaches(t *testing.T) {
 	if cwd != "/work" {
 		t.Fatalf("cwd = %q", cwd)
 	}
+	if title != "快照标题" {
+		t.Fatalf("title = %q", title)
+	}
 	if !changed || point != (changePoint{Seq: 9, Turn: 2}) {
 		t.Fatalf("change = %+v changed = %v", point, changed)
 	}
 }
 
 func TestEvictFollowsDropsLeastRecentlyUsed(t *testing.T) {
-	b := NewBackend(&fakeClient{})
+	f := globalClient(readyStream("client-1"))
+	f.streams["session/follow"] = []EventStream{&fakeStream{
+		frames: []json.RawMessage{
+			json.RawMessage(`{"header":{"cwd":"/work"},"cursor":1,"records":[],"hasMore":false}`),
+		},
+		block: make(chan struct{}),
+	}}
+	b := NewBackend(f)
+	b.retryDelay = 5 * time.Millisecond
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
 	now := time.Now()
-	for i := 0; i < followLimit+1; i++ {
-		b.follows[strconv.Itoa(i)] = &followState{lastUsed: now.Add(time.Duration(i))}
+	streams := make([]*fakeStream, followLimit)
+	for i := 0; i < followLimit; i++ {
+		streams[i] = &fakeStream{block: make(chan struct{})}
+		b.follows[strconv.Itoa(i)] = &followState{
+			Stream:   streams[i],
+			lastUsed: now.Add(time.Duration(i) * time.Millisecond),
+		}
+	}
+
+	if err := b.ensureFollow("session-new"); err != nil {
+		t.Fatal(err)
 	}
 
 	b.mu.Lock()
-	evicted := b.evictFollows()
+	_, kept := b.follows["session-new"]
+	_, oldestKept := b.follows["0"]
 	b.mu.Unlock()
+	if !kept || oldestKept {
+		t.Fatalf("follows = %d kept = %v oldestKept = %v", len(b.follows), kept, oldestKept)
+	}
+	if !streams[0].isClosed() {
+		t.Fatal("evicted stream was not closed")
+	}
+}
 
-	if len(evicted) != 0 {
-		t.Fatalf("evicted streams = %+v", evicted)
+// waitFor 轮询直到 check 为真；用于等待后台 goroutine 落状态。
+func waitFor(t *testing.T, timeout time.Duration, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if check() {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
-	if len(b.follows) != followLimit {
-		t.Fatalf("follows = %d", len(b.follows))
+	t.Fatal("condition not met before timeout")
+}
+
+func TestCacheEventStoresPermissionAndForm(t *testing.T) {
+	t.Run("permission", func(t *testing.T) {
+		f := &fakeClient{}
+		b := NewBackend(f)
+		b.clientID = "client-1"
+		frame := json.RawMessage(`{"type":"waterfall","event":"approval/request","eventId":"e1","agentId":"session-1","request":{"toolName":"bash","reason":"run"}}`)
+		ev := EventFromFrame(frame)
+		if ev == nil {
+			t.Fatal("EventFromFrame returned nil")
+		}
+		b.cacheEvent(*ev, frame)
+
+		permissions, err := b.ListPermissions(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(permissions) != 1 || permissions[0].ID != "e1" || permissions[0].SessionID != "session-1" {
+			t.Fatalf("permissions = %+v", permissions)
+		}
+		if err := b.ReplyPermission(context.Background(), "session-1", "e1", "once", ""); err != nil {
+			t.Fatal(err)
+		}
+		if f.lastOutcome != "allowed-once" || f.lastEventID != "e1" {
+			t.Fatalf("outcome = %v event = %q", f.lastOutcome, f.lastEventID)
+		}
+	})
+
+	t.Run("form", func(t *testing.T) {
+		f := &fakeClient{}
+		b := NewBackend(f)
+		b.clientID = "client-1"
+		b.cwds["session-1"] = "/work"
+		frame := json.RawMessage(`{"type":"waterfall","event":"user-questions/request","eventId":"e2","agentId":"session-1","request":{"questions":[{"id":"q1","question":"选一个","options":[{"label":"A"}]},{"id":"q2","question":"补充"}]}}`)
+		ev := EventFromFrame(frame)
+		if ev == nil {
+			t.Fatal("EventFromFrame returned nil")
+		}
+		b.cacheEvent(*ev, frame)
+
+		forms, err := b.ListForms(context.Background(), "session-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(forms) != 1 || forms[0].ID != "e2" {
+			t.Fatalf("forms = %+v", forms)
+		}
+		globals, err := b.ListGlobalForms(context.Background(), "/work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(globals) != 1 || globals[0].Directory != "/work" {
+			t.Fatalf("globals = %+v", globals)
+		}
+
+		if err := b.ReplyForm(context.Background(), "session-1", "e2", "/work", map[string]any{
+			"q1": "A", "q2__custom": "free",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.lastAnswers) != 2 || f.lastAnswers[0].ID != "q1" || f.lastAnswers[1].ID != "q2" || f.lastAnswers[1].Custom != "free" {
+			t.Fatalf("answers = %+v", f.lastAnswers)
+		}
+	})
+}
+
+func TestReadFollowFillsSessionIDAndUpdatesState(t *testing.T) {
+	follow := &fakeStream{
+		frames: []json.RawMessage{
+			json.RawMessage(`{"header":{"cwd":"/work"},"cursor":5,"records":[{"type":"event","event":{"type":"workspace/changes","seq":4,"data":{"turn":1}}}],"hasMore":false}`),
+			json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":7,"data":{"turn":1,"step":0,"message":{"id":"m7","content":[{"type":"text","text":"hi"}]}}}}`),
+			json.RawMessage(`{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}`),
+			json.RawMessage(`{"type":"event","event":{"type":"session/title","seq":10,"data":{"title":"新标题"}}}`),
+		},
+		block: make(chan struct{}),
 	}
-	if _, ok := b.follows["0"]; ok {
-		t.Fatal("oldest follow was not evicted")
+	f := globalClient(readyStream("client-1"))
+	f.streams["session/follow"] = []EventStream{follow}
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := b.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.ensureFollow("session-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case ev := <-ch:
+		if ev.SessionID != "session-1" || ev.Type != "session.updated" {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no follow event published")
+	}
+
+	waitFor(t, 2*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		state := b.follows["session-1"]
+		return state != nil && state.Cursor == 10 && b.titles["session-1"] == "新标题"
+	})
+
+	b.mu.Lock()
+	point := b.changes["session-1"]
+	cwd := b.cwds["session-1"]
+	b.mu.Unlock()
+	if point != (changePoint{Seq: 9, Turn: 2}) {
+		t.Fatalf("change = %+v", point)
+	}
+	if cwd != "/work" {
+		t.Fatalf("cwd = %q", cwd)
+	}
+}
+
+func TestReadFollowEOFForgetsFollow(t *testing.T) {
+	follow := &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"header":{"cwd":"/work"},"cursor":3,"records":[],"hasMore":false}`),
+	}}
+	f := globalClient(readyStream("client-1"))
+	f.streams["session/follow"] = []EventStream{follow}
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.ensureFollow("session-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		_, ok := b.follows["session-1"]
+		return !ok
+	})
+	if !follow.isClosed() {
+		t.Fatal("exhausted follow stream was not closed")
+	}
+}
+
+func TestGlobalReaderReconnects(t *testing.T) {
+	first := &fakeStream{
+		frames: []json.RawMessage{json.RawMessage(`{"type":"ready","clientId":"client-1"}`)},
+		err:    io.ErrUnexpectedEOF,
+	}
+	second := &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"ready","clientId":"client-1"}`),
+		json.RawMessage(`{"type":"emit","event":"api-session/status","args":["session-1"]}`),
+	}, block: make(chan struct{})}
+	f := globalClient(first)
+	f.streams["$events"] = []EventStream{first, second}
+
+	b := NewBackend(f)
+	b.retryDelay = 20 * time.Millisecond
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := b.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	select {
+	case ev := <-ch:
+		if ev.Type != "session.updated" || ev.SessionID != "session-1" {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no event after reconnect")
+	}
+	if !first.isClosed() {
+		t.Fatal("broken stream was not closed")
 	}
 }
 

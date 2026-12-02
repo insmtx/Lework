@@ -23,6 +23,9 @@ const eventBuffer = 256
 // followLimit 是常驻 follow 的上限，超出按最近使用时间淘汰。
 const followLimit = 32
 
+// baselineReadTimeout 限制首帧/基线读取，避免静默流把 Start 永久卡住。
+const baselineReadTimeout = 10 * time.Second
+
 // eventSub 是一个控制面订阅者。锁同时保护 closed 与通道，避免广播与关闭竞争。
 type eventSub struct {
 	mu     sync.Mutex
@@ -130,6 +133,9 @@ type Backend struct {
 	wg      sync.WaitGroup
 	streams []EventStream
 
+	// retryDelay 是全局流断线后的重连间隔；测试可调小。
+	retryDelay time.Duration
+
 	mu                 sync.Mutex
 	titles             map[string]string
 	archived           map[string]struct{}
@@ -159,6 +165,7 @@ func NewBackend(client rpcClient) *Backend {
 		subs:               make(map[uint64]*eventSub),
 		pendingPermissions: make(map[string]pendingPermission),
 		pendingForms:       make(map[string]pendingForm),
+		retryDelay:         time.Second,
 	}
 }
 
@@ -459,6 +466,12 @@ type followSnapshot struct {
 	Cursor  int               `json:"cursor"`
 	Records []json.RawMessage `json:"records"`
 	HasMore bool              `json:"hasMore"`
+	// Projections 携带会话级标题投影，可选。
+	Projections struct {
+		Values struct {
+			Title string `json:"title"`
+		} `json:"values"`
+	} `json:"projections"`
 }
 
 // followOpenArgs 是 session/follow 的打开参数；assistantStream 可省略。
@@ -510,71 +523,63 @@ func decodeSnapshot(raw json.RawMessage) (followSnapshot, error) {
 
 // Start 建立 $events、workspace/follow、session/control 三条全局流并起读取循环。
 // 幂等：已启动时直接返回；任一步失败会关闭已开的流并允许稍后重试。
-func (b *Backend) Start(ctx context.Context) error {
+func (b *Backend) Start(_ context.Context) error {
 	b.startMu.Lock()
 	defer b.startMu.Unlock()
 	if b.started {
 		return nil
 	}
 
-	base, cancel := context.WithCancel(ctx)
-	b.ctx, b.cancel = base, cancel
+	// 全局流不跟随调用方 ctx：请求级订阅者取消时不能顺带关掉后端流。
+	b.ctx, b.cancel = context.WithCancel(context.Background())
+
+	// 重启时清掉上一轮的 clientId 与待办，避免回执打到旧事件。
+	b.mu.Lock()
+	b.clientID = ""
+	b.pendingPermissions = make(map[string]pendingPermission)
+	b.pendingForms = make(map[string]pendingForm)
+	b.mu.Unlock()
+
+	// 三条流共用一个启动预算，让 Close 最多等 baselineReadTimeout。
+	openCtx, openCancel := context.WithTimeout(b.ctx, baselineReadTimeout)
+	defer openCancel()
 
 	cleanup := func() {
-		cancel()
+		b.cancel()
 		for _, stream := range b.streams {
 			_ = stream.Close()
 		}
 		b.streams = nil
 		b.ctx, b.cancel = nil, nil
 	}
-	open := func(endpoint string, args any) (EventStream, error) {
-		stream, err := b.client.OpenStream(base, endpoint, args)
-		if err != nil {
-			return nil, fmt.Errorf("open dsh %s stream: %w", endpoint, err)
-		}
-		if stream == nil {
-			return nil, fmt.Errorf("open dsh %s stream: nil stream", endpoint)
-		}
-		b.streams = append(b.streams, stream)
-		return stream, nil
-	}
 
-	events, err := open("$events", map[string]any{})
+	events, err := b.openEvents(openCtx)
 	if err != nil {
 		cleanup()
 		return err
 	}
-	if err := b.readEventsBaseline(events); err != nil {
-		cleanup()
-		return err
-	}
+	b.streams = append(b.streams, events)
 
-	workspace, err := open("workspace/follow", map[string]any{})
+	workspace, err := b.openWorkspace(openCtx)
 	if err != nil {
 		cleanup()
 		return err
 	}
-	if err := b.readWorkspaceBaseline(workspace); err != nil {
-		cleanup()
-		return err
-	}
+	b.streams = append(b.streams, workspace)
 
-	control, err := open("session/control", map[string]any{})
+	control, err := b.openControl(openCtx)
 	if err != nil {
 		cleanup()
 		return err
 	}
-	if err := b.readControlBaseline(control); err != nil {
-		cleanup()
-		return err
-	}
+	b.streams = append(b.streams, control)
 
 	b.started = true
+	base := b.ctx
 	b.wg.Add(3)
-	go b.readEvents(base, events)
-	go b.readWorkspace(base, workspace)
-	go b.readControl(base, control)
+	go b.runGlobal(base, events, b.openEvents, b.handleEventFrame)
+	go b.runGlobal(base, workspace, b.openWorkspace, b.handleWorkspaceFrame)
+	go b.runGlobal(base, control, b.openControl, b.handleControlFrame)
 	return nil
 }
 
@@ -688,9 +693,120 @@ func (b *Backend) publish(ev opencode.Event) {
 	}
 }
 
-// readEventsBaseline 同步读掉 $events 的 ready 帧并保存 clientId。
-func (b *Backend) readEventsBaseline(stream EventStream) error {
-	raw, err := stream.Next(b.ctx)
+// openEvents 打开 $events 并同步读掉 ready 帧，返回可直接消费的流。
+func (b *Backend) openEvents(ctx context.Context) (EventStream, error) {
+	stream, err := b.openGlobalStream(ctx, "$events", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	if err := b.applyEventsReady(ctx, stream); err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	return stream, nil
+}
+
+// openWorkspace 打开 workspace/follow 并应用归档 baseline。
+func (b *Backend) openWorkspace(ctx context.Context) (EventStream, error) {
+	stream, err := b.openGlobalStream(ctx, "workspace/follow", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	if err := b.applyWorkspaceBaseline(ctx, stream); err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	return stream, nil
+}
+
+// openControl 打开 session/control 并应用标题 baseline。
+func (b *Backend) openControl(ctx context.Context) (EventStream, error) {
+	stream, err := b.openGlobalStream(ctx, "session/control", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	if err := b.applyControlBaseline(ctx, stream); err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	return stream, nil
+}
+
+// openGlobalStream 统一校验空流，避免后续 Next 空指针。
+func (b *Backend) openGlobalStream(ctx context.Context, endpoint string, args any) (EventStream, error) {
+	stream, err := b.client.OpenStream(ctx, endpoint, args)
+	if err != nil {
+		return nil, fmt.Errorf("open dsh %s stream: %w", endpoint, err)
+	}
+	if stream == nil {
+		return nil, fmt.Errorf("open dsh %s stream: nil stream", endpoint)
+	}
+	return stream, nil
+}
+
+// runGlobal 持续消费一条全局流；断线后按 retryDelay 重开并重新应用 baseline。
+func (b *Backend) runGlobal(ctx context.Context, stream EventStream, open func(context.Context) (EventStream, error), handle func(json.RawMessage)) {
+	defer b.wg.Done()
+	for ctx.Err() == nil {
+		if stream == nil {
+			opened, err := open(ctx)
+			if err != nil {
+				if !sleepCtx(ctx, b.reconnectDelay()) {
+					return
+				}
+				continue
+			}
+			stream = opened
+		}
+
+		for {
+			frame, err := stream.Next(ctx)
+			if err != nil {
+				_ = stream.Close()
+				stream = nil
+				break
+			}
+			handle(frame)
+		}
+
+		if ctx.Err() != nil {
+			return
+		}
+		if !sleepCtx(ctx, b.reconnectDelay()) {
+			return
+		}
+	}
+}
+
+// reconnectDelay 保证重连间隔非零，避免流刚建好就断时热循环。
+func (b *Backend) reconnectDelay() time.Duration {
+	if b.retryDelay > 0 {
+		return b.retryDelay
+	}
+	return time.Second
+}
+
+// sleepCtx 等待 delay，ctx 结束时返回 false。
+func sleepCtx(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		delay = time.Second
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// applyEventsReady 同步读掉 $events 的 ready 帧并保存 clientId。
+func (b *Backend) applyEventsReady(ctx context.Context, stream EventStream) error {
+	readCtx, cancel := context.WithTimeout(ctx, baselineReadTimeout)
+	defer cancel()
+
+	raw, err := stream.Next(readCtx)
 	if err != nil {
 		return fmt.Errorf("read dsh $events ready frame: %w", err)
 	}
@@ -710,9 +826,12 @@ func (b *Backend) readEventsBaseline(stream EventStream) error {
 	return nil
 }
 
-// readEventsBaseline 的 workspace 版本：应用归档会话 baseline。
-func (b *Backend) readWorkspaceBaseline(stream EventStream) error {
-	raw, err := stream.Next(b.ctx)
+// applyWorkspaceBaseline 应用 workspace/follow 的归档集合 baseline。
+func (b *Backend) applyWorkspaceBaseline(ctx context.Context, stream EventStream) error {
+	readCtx, cancel := context.WithTimeout(ctx, baselineReadTimeout)
+	defer cancel()
+
+	raw, err := stream.Next(readCtx)
 	if err != nil {
 		return fmt.Errorf("read dsh workspace/follow baseline: %w", err)
 	}
@@ -736,9 +855,12 @@ func (b *Backend) readWorkspaceBaseline(stream EventStream) error {
 	return nil
 }
 
-// readControlBaseline 的 session/control 版本：用 baseline 里的标题填充缓存。
-func (b *Backend) readControlBaseline(stream EventStream) error {
-	raw, err := stream.Next(b.ctx)
+// applyControlBaseline 用 session/control baseline 里的标题填充缓存。
+func (b *Backend) applyControlBaseline(ctx context.Context, stream EventStream) error {
+	readCtx, cancel := context.WithTimeout(ctx, baselineReadTimeout)
+	defer cancel()
+
+	raw, err := stream.Next(readCtx)
 	if err != nil {
 		return fmt.Errorf("read dsh session/control baseline: %w", err)
 	}
@@ -773,133 +895,112 @@ func (b *Backend) readControlBaseline(stream EventStream) error {
 	return nil
 }
 
-// readEvents 持续消费 $events：ready、cancel 之外的帧翻译成控制面事件。
-func (b *Backend) readEvents(ctx context.Context, stream EventStream) {
-	defer b.wg.Done()
-	for {
-		frame, err := stream.Next(ctx)
-		if err != nil {
-			return
+// handleEventFrame 处理 $events 的一帧：ready、cancel 之外的帧翻译成控制面事件。
+func (b *Backend) handleEventFrame(frame json.RawMessage) {
+	var envelope frameEnvelope
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return
+	}
+	switch envelope.Type {
+	case "ready":
+		var ready struct {
+			ClientID string `json:"clientId"`
 		}
-		var envelope frameEnvelope
-		if err := json.Unmarshal(frame, &envelope); err != nil {
-			continue
+		if json.Unmarshal(frame, &ready) == nil {
+			b.mu.Lock()
+			b.clientID = ready.ClientID
+			b.mu.Unlock()
 		}
-		switch envelope.Type {
-		case "ready":
-			var ready struct {
-				ClientID string `json:"clientId"`
-			}
-			if json.Unmarshal(frame, &ready) == nil {
-				b.mu.Lock()
-				b.clientID = ready.ClientID
-				b.mu.Unlock()
-			}
-			continue
-		case "cancel":
-			// 按 eventId 清缓存即可，无需阻塞后续帧。
-			var cancel struct {
-				EventID string `json:"eventId"`
-			}
-			if json.Unmarshal(frame, &cancel) == nil && cancel.EventID != "" {
-				b.mu.Lock()
-				delete(b.pendingPermissions, cancel.EventID)
-				delete(b.pendingForms, cancel.EventID)
-				b.mu.Unlock()
-			}
-			continue
+		return
+	case "cancel":
+		// 按 eventId 清缓存即可，无需阻塞后续帧。
+		var cancel struct {
+			EventID string `json:"eventId"`
 		}
+		if json.Unmarshal(frame, &cancel) == nil && cancel.EventID != "" {
+			b.mu.Lock()
+			delete(b.pendingPermissions, cancel.EventID)
+			delete(b.pendingForms, cancel.EventID)
+			b.mu.Unlock()
+		}
+		return
+	}
 
-		ev := EventFromFrame(frame)
-		if ev == nil {
-			continue
+	ev := EventFromFrame(frame)
+	if ev == nil {
+		return
+	}
+	b.cacheEvent(*ev, frame)
+	b.publish(*ev)
+}
+
+// handleWorkspaceFrame 处理 workspace/follow：归档集合变化时广播会话刷新。
+func (b *Backend) handleWorkspaceFrame(frame json.RawMessage) {
+	var envelope struct {
+		Type               string          `json:"type"`
+		Value              json.RawMessage `json:"value"`
+		ArchivedSessionIDs []string        `json:"archivedSessionIds"`
+	}
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return
+	}
+	switch envelope.Type {
+	case "baseline":
+		var baseline struct {
+			ArchivedSessionIDs []string `json:"archivedSessionIds"`
 		}
-		b.cacheEvent(*ev, frame)
-		b.publish(*ev)
+		if json.Unmarshal(envelope.Value, &baseline) == nil {
+			b.replaceArchived(baseline.ArchivedSessionIDs)
+		}
+	case "archived":
+		b.replaceArchived(envelope.ArchivedSessionIDs)
+	case "upsert", "remove", "order", "pinned":
+		// 这些帧暂不下发，控制面按 session/list 刷新即可。
 	}
 }
 
-// readWorkspace 消费 workspace/follow；归档集合变化时广播对应会话的刷新事件。
-func (b *Backend) readWorkspace(ctx context.Context, stream EventStream) {
-	defer b.wg.Done()
-	for {
-		frame, err := stream.Next(ctx)
-		if err != nil {
-			return
-		}
-		var envelope struct {
-			Type               string          `json:"type"`
-			Value              json.RawMessage `json:"value"`
-			ArchivedSessionIDs []string        `json:"archivedSessionIds"`
-		}
-		if err := json.Unmarshal(frame, &envelope); err != nil {
-			continue
-		}
-		switch envelope.Type {
-		case "baseline":
-			var baseline struct {
-				ArchivedSessionIDs []string `json:"archivedSessionIds"`
-			}
-			if json.Unmarshal(envelope.Value, &baseline) == nil {
-				b.replaceArchived(baseline.ArchivedSessionIDs)
-			}
-		case "archived":
-			b.replaceArchived(envelope.ArchivedSessionIDs)
-		case "upsert", "remove", "order", "pinned":
-			// 这些帧暂不下发，控制面按 session/list 刷新即可。
-		}
+// handleControlFrame 处理 session/control：标题投影变化时缓存并广播。
+func (b *Backend) handleControlFrame(frame json.RawMessage) {
+	var envelope struct {
+		Type      string          `json:"type"`
+		Value     json.RawMessage `json:"value"`
+		SessionID string          `json:"sessionId"`
+		Key       string          `json:"key"`
 	}
-}
-
-// readControl 消费 session/control；标题投影变化时缓存并广播刷新事件。
-func (b *Backend) readControl(ctx context.Context, stream EventStream) {
-	defer b.wg.Done()
-	for {
-		frame, err := stream.Next(ctx)
-		if err != nil {
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return
+	}
+	switch envelope.Type {
+	case "baseline":
+		var baseline struct {
+			Projections map[string]struct {
+				Values struct {
+					Title string `json:"title"`
+				} `json:"values"`
+			} `json:"projections"`
+		}
+		if json.Unmarshal(envelope.Value, &baseline) != nil {
 			return
 		}
-		var envelope struct {
-			Type      string          `json:"type"`
-			Value     json.RawMessage `json:"value"`
-			SessionID string          `json:"sessionId"`
-			Key       string          `json:"key"`
+		b.mu.Lock()
+		for id, projection := range baseline.Projections {
+			if projection.Values.Title != "" {
+				b.titles[id] = projection.Values.Title
+			}
 		}
-		if err := json.Unmarshal(frame, &envelope); err != nil {
-			continue
+		b.mu.Unlock()
+	case "projection":
+		if envelope.Key != "title" || envelope.SessionID == "" {
+			return
 		}
-		switch envelope.Type {
-		case "baseline":
-			var baseline struct {
-				Projections map[string]struct {
-					Values struct {
-						Title string `json:"title"`
-					} `json:"values"`
-				} `json:"projections"`
-			}
-			if json.Unmarshal(envelope.Value, &baseline) != nil {
-				continue
-			}
-			b.mu.Lock()
-			for id, projection := range baseline.Projections {
-				if projection.Values.Title != "" {
-					b.titles[id] = projection.Values.Title
-				}
-			}
-			b.mu.Unlock()
-		case "projection":
-			if envelope.Key != "title" || envelope.SessionID == "" {
-				continue
-			}
-			var title string
-			if json.Unmarshal(envelope.Value, &title) != nil {
-				continue
-			}
-			b.mu.Lock()
-			b.titles[envelope.SessionID] = title
-			b.mu.Unlock()
-			b.publish(*newEvent("session.updated", envelope.SessionID, sessionTitleData{SessionID: envelope.SessionID, Title: title}))
+		var title string
+		if json.Unmarshal(envelope.Value, &title) != nil {
+			return
 		}
+		b.mu.Lock()
+		b.titles[envelope.SessionID] = title
+		b.mu.Unlock()
+		b.publish(*newEvent("session.updated", envelope.SessionID, sessionTitleData{SessionID: envelope.SessionID, Title: title}))
 	}
 }
 
@@ -979,7 +1080,7 @@ func (b *Backend) cacheEvent(ev opencode.Event, frame json.RawMessage) {
 	}
 }
 
-// forgetSession 清掉会话的标题/改动/follow；归档集合由 workspace/follow 决定。
+// forgetSession 清掉会话的标题/改动/follow 与待办；归档集合由 workspace/follow 决定。
 func (b *Backend) forgetSession(sessionID string) {
 	if sessionID == "" {
 		return
@@ -990,6 +1091,16 @@ func (b *Backend) forgetSession(sessionID string) {
 	delete(b.cwds, sessionID)
 	state := b.follows[sessionID]
 	delete(b.follows, sessionID)
+	for id, pending := range b.pendingPermissions {
+		if pending.SessionID == sessionID {
+			delete(b.pendingPermissions, id)
+		}
+	}
+	for id, pending := range b.pendingForms {
+		if pending.SessionID == sessionID {
+			delete(b.pendingForms, id)
+		}
+	}
 	b.mu.Unlock()
 
 	if state != nil && state.Stream != nil {
@@ -1020,6 +1131,9 @@ func (b *Backend) ensureFollow(sessionID string) error {
 	if err != nil {
 		return fmt.Errorf("open dsh session follow: %w", err)
 	}
+	if stream == nil {
+		return fmt.Errorf("open dsh session follow: nil stream")
+	}
 	raw, err := stream.Next(baseCtx)
 	if err != nil {
 		_ = stream.Close()
@@ -1042,6 +1156,9 @@ func (b *Backend) ensureFollow(sessionID string) error {
 	}
 	if snapshot.Header.Cwd != "" {
 		b.cwds[sessionID] = snapshot.Header.Cwd
+	}
+	if title := snapshot.Projections.Values.Title; title != "" {
+		b.titles[sessionID] = title
 	}
 	b.follows[sessionID] = &followState{Cursor: snapshot.Cursor, Stream: stream, lastUsed: time.Now()}
 	if changed {
@@ -1099,7 +1216,7 @@ func (b *Backend) readFollow(ctx context.Context, sessionID string, stream Event
 	for {
 		frame, err := stream.Next(ctx)
 		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, io.EOF) {
+			if ctx.Err() != nil {
 				return
 			}
 
@@ -1115,10 +1232,12 @@ func (b *Backend) readFollow(ctx context.Context, sessionID string, stream Event
 			}
 
 			_ = stream.Close()
-			select {
-			case <-ctx.Done():
+			// 协议 end/EOF 是终态：只移除状态，等下一次 ensureFollow 重新取快照。
+			if errors.Is(err, io.EOF) {
 				return
-			case <-time.After(time.Second):
+			}
+			if !sleepCtx(ctx, time.Second) {
+				return
 			}
 			if err := b.ensureFollow(sessionID); err != nil {
 				return
@@ -1229,6 +1348,9 @@ func (b *Backend) ReplyForm(ctx context.Context, sessionID, formID, _ string, an
 	b.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("dsh: form %q is not pending", formID)
+	}
+	if len(pending.Questions) == 0 {
+		return fmt.Errorf("dsh: form %q has no questions", formID)
 	}
 	if clientID == "" {
 		return fmt.Errorf("dsh: dsh events client is not ready")
@@ -1348,6 +1470,9 @@ func (b *Backend) ListChildSessions(ctx context.Context, parentID string) ([]ope
 		session := SessionItemToSession(item)
 		if title, ok := b.titles[item.ID]; ok {
 			session.Title = title
+		}
+		if item.Cwd != "" {
+			b.cwds[item.ID] = item.Cwd
 		}
 		session.Engine = engine.DSH
 		sessions = append(sessions, session)
