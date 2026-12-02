@@ -22,6 +22,7 @@ const { mockClient } = vi.hoisted(() => ({
 vi.mock("../../context", () => ({ useControlApi: () => ({ client: mockClient }) }));
 
 beforeEach(() => {
+	window.localStorage.clear();
 	mockClient.listNodes.mockResolvedValue([
 		{ id: "n1", name: "本机", connected: true, capabilities: [], workspace_roots: ["/work/demo"] },
 	]);
@@ -103,6 +104,90 @@ describe("NewTaskView", () => {
 		fireEvent.click(screen.getByLabelText("发送任务"));
 		await waitFor(() =>
 			expect(mockClient.createSession).toHaveBeenCalledWith("n1", "/box/demo", undefined),
+		);
+	});
+
+	it("重新进入时恢复上次选择的电脑与项目", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{
+				id: "n1",
+				name: "本机",
+				connected: true,
+				capabilities: [],
+				workspace_roots: ["/work/demo"],
+			},
+			{
+				id: "n2",
+				name: "远端",
+				connected: true,
+				capabilities: [],
+				workspace_roots: ["/work/remote"],
+			},
+		]);
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "p2",
+				id: "p2",
+				canonical: "/work/remote",
+				alias: "远端项目",
+				nodes: [{ node_id: "n2", online: true, last_seen: "" }],
+				last_seen: "",
+			},
+		]);
+		window.localStorage.setItem(
+			"lework-newtask-target",
+			JSON.stringify({ nodeID: "n2", projectKey: "p2" }),
+		);
+
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByRole("option", { name: "远端项目" });
+		await waitFor(() => expect(screen.getByLabelText("选择电脑")).toHaveValue("n2"));
+		expect(screen.getByLabelText("选择项目")).toHaveValue("p2");
+	});
+
+	it("切换电脑与项目后写入本地记录", async () => {
+		mockClient.listNodes.mockResolvedValue([
+			{
+				id: "n1",
+				name: "本机",
+				connected: true,
+				capabilities: [],
+				workspace_roots: ["/work/demo"],
+			},
+			{
+				id: "n2",
+				name: "远端",
+				connected: true,
+				capabilities: [],
+				workspace_roots: ["/work/remote"],
+			},
+		]);
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "p2",
+				id: "p2",
+				canonical: "/work/remote",
+				alias: "远端项目",
+				nodes: [{ node_id: "n2", online: true, last_seen: "" }],
+				last_seen: "",
+			},
+		]);
+
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByRole("option", { name: "远端" });
+		fireEvent.change(screen.getByLabelText("选择电脑"), { target: { value: "n2" } });
+		await waitFor(() =>
+			expect(JSON.parse(window.localStorage.getItem("lework-newtask-target") ?? "null")).toEqual({
+				nodeID: "n2",
+				projectKey: "",
+			}),
+		);
+		fireEvent.change(screen.getByLabelText("选择项目"), { target: { value: "p2" } });
+		await waitFor(() =>
+			expect(JSON.parse(window.localStorage.getItem("lework-newtask-target") ?? "null")).toEqual({
+				nodeID: "n2",
+				projectKey: "p2",
+			}),
 		);
 	});
 

@@ -32,6 +32,8 @@ import {
 	resolveSelectionTarget,
 	type TaskSelection,
 } from "../src/projects/model";
+import { createSecureTargetStore } from "../src/projects/secure-target";
+import { storedTargetSelection } from "../src/projects/target";
 import { availableEngines, type Engine, engineLabel } from "../src/session/engine";
 import { isNearBottom } from "../src/session/scroll";
 import { nextRecentLimit, recentProjectOptions } from "../src/sessions/select";
@@ -80,6 +82,7 @@ export default function HomeScreen() {
 	} = useAppShell();
 	const insets = useSafeAreaInsets();
 	const store = useMemo(() => createSecureDraftStore(), []);
+	const targetStore = useMemo(() => createSecureTargetStore(), []);
 	const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
 	// 草稿固定在「首页」scope：切项目或节点都不该让用户刚打的字消失。
@@ -91,7 +94,7 @@ export default function HomeScreen() {
 	const moreLoadedInGesture = useRef(false);
 	const [recentFilterOpen, setRecentFilterOpen] = useState(false);
 	const [recentFilterKey, setRecentFilterKey] = useState<string | null>(null);
-	// 显式选择只在本次停留有效，不自动变成默认；失效时由解析函数自动回退。
+	// 本机记住上次选择；节点离线或项目消失时由解析函数自动回退。
 	const [selection, setSelection] = useState<TaskSelection | null>(null);
 	const [settingDefault, setSettingDefault] = useState(false);
 	const [engine, setEngine] = useState<Engine>("opencode");
@@ -144,30 +147,36 @@ export default function HomeScreen() {
 	const defaultSelectionRef = useRef(defaultSelection);
 	defaultSelectionRef.current = defaultSelection;
 
-	// 首次进入时等数据就绪再定位；之后每次重新进入都回到默认项目，
-	// 临时选择仍然只属于上一次停留。
-	const defaultApplied = useRef(false);
+	// 首次进入等数据就绪后定位：优先恢复本机上次选择，其次默认项目。
+	const initialTargetApplied = useRef(false);
 	useEffect(() => {
-		if (defaultApplied.current || !projects.defaultProjectKey) return;
-		if (selection) {
-			defaultApplied.current = true;
-			return;
-		}
-		if (projects.loading) return;
-		defaultApplied.current = true;
-		if (defaultSelection) setSelection(defaultSelection);
-	}, [defaultSelection, projects.defaultProjectKey, projects.loading, selection]);
-
-	const focusedOnce = useRef(false);
-	useFocusEffect(
-		useCallback(() => {
-			if (!focusedOnce.current) {
-				focusedOnce.current = true;
-				return;
-			}
-			if (defaultSelectionRef.current) setSelection(defaultSelectionRef.current);
-		}, []),
-	);
+		if (initialTargetApplied.current) return;
+		if (settingsLoading || !settings?.sessionToken) return;
+		// 节点还没拉回来时先不判定，避免把「未加载」当成「没有可用节点」。
+		if (projects.loading || projects.nodes.length === 0) return;
+		initialTargetApplied.current = true;
+		let cancelled = false;
+		void targetStore
+			.load()
+			.then((stored) => {
+				if (cancelled) return;
+				const next = storedTargetSelection(stored, usableNodeIDs) ?? defaultSelectionRef.current;
+				if (next) setSelection(next);
+			})
+			.catch(() => {
+				if (!cancelled && defaultSelectionRef.current) setSelection(defaultSelectionRef.current);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [
+		settingsLoading,
+		settings?.sessionToken,
+		projects.loading,
+		projects.nodes.length,
+		usableNodeIDs,
+		targetStore,
+	]);
 
 	const nodeNameByID = useMemo(
 		() => Object.fromEntries(projects.nodes.map((node) => [node.id, node.name || node.id])),
@@ -372,6 +381,15 @@ export default function HomeScreen() {
 		[store],
 	);
 
+	// 记住本次选择；落盘失败只影响下次恢复，不能阻塞当前操作。
+	const rememberTarget = useCallback(
+		(nodeID: string | null, projectKey: string | null) => {
+			if (!nodeID) return;
+			void targetStore.save({ nodeID, projectKey }).catch(() => undefined);
+		},
+		[targetStore],
+	);
+
 	const pickNode = useCallback(
 		(nodeID: string) => {
 			setNodeSheetOpen(false);
@@ -382,9 +400,11 @@ export default function HomeScreen() {
 				projectsOnNode(projects.projects, nodeID).some(
 					(project) => project.key === currentProjectKey,
 				);
-			setSelection({ nodeID, projectKey: keep ? currentProjectKey : null });
+			const projectKey = keep ? currentProjectKey : null;
+			setSelection({ nodeID, projectKey });
+			rememberTarget(nodeID, projectKey);
 		},
-		[target.projectKey, projects.projects],
+		[target.projectKey, projects.projects, rememberTarget],
 	);
 
 	const pickProject = useCallback(
@@ -398,12 +418,11 @@ export default function HomeScreen() {
 				return;
 			}
 			if (key === PENDING_PROJECT_OPTION_KEY) return;
-			setSelection({
-				nodeID: target.nodeID,
-				projectKey: key === INBOX_OPTION_KEY ? null : key,
-			});
+			const projectKey = key === INBOX_OPTION_KEY ? null : key;
+			setSelection({ nodeID: target.nodeID, projectKey });
+			rememberTarget(target.nodeID, projectKey);
 		},
-		[target.nodeID],
+		[target.nodeID, rememberTarget],
 	);
 
 	const closeCreate = useCallback(() => {
@@ -432,6 +451,8 @@ export default function HomeScreen() {
 				projectKey: null,
 				pendingProject: { name, directory: created.canonical },
 			});
+			// 待建项目还没有聚合键，先记住电脑，下次至少回到同一台机器。
+			rememberTarget(nodeID, null);
 			setCreateOpen(false);
 			setNewProjectName("");
 		} catch (caught) {
@@ -439,7 +460,7 @@ export default function HomeScreen() {
 		} finally {
 			setCreating(false);
 		}
-	}, [target.nodeID, newProjectName, projects]);
+	}, [target.nodeID, newProjectName, projects, rememberTarget]);
 
 	const send = useCallback(async () => {
 		const text = draft.trim();

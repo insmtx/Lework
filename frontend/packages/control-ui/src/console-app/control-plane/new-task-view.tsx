@@ -35,6 +35,7 @@ import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
 import { homeStats } from "./home-stats";
+import { readNewTaskTarget, writeNewTaskTarget } from "./new-task-target";
 
 export interface NewTaskViewProps {
 	onOpenSession: (nodeID: string, sessionID: string) => void;
@@ -103,18 +104,19 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 				if (cancelled) return;
 				const errors: string[] = [];
 				const failed = { nodes: false, projects: false, overview: false };
+				let nodeList: NodeView[] = [];
+				let projectList: ProjectSummary[] = [];
+				let preferences: Record<string, string> = {};
 				if (nodeResult.status === "fulfilled") {
-					const nodeList = nodeResult.value;
+					nodeList = nodeResult.value;
 					setNodes(nodeList);
-					const creatable = nodeList.find((node) => node.connected && nodeCanCreateSession(node));
-					const connected = nodeList.find((node) => node.connected);
-					setSelectedNodeID((creatable ?? connected ?? nodeList[0])?.id ?? null);
 				} else {
 					failed.nodes = true;
 					errors.push(loadErrorMessage(nodeResult.reason, "无法加载电脑"));
 				}
 				if (projectResult.status === "fulfilled") {
-					setProjects(projectResult.value);
+					projectList = projectResult.value;
+					setProjects(projectList);
 				} else {
 					failed.projects = true;
 					errors.push(loadErrorMessage(projectResult.reason, "无法加载项目"));
@@ -126,10 +128,38 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					errors.push(loadErrorMessage(overviewResult.reason, "无法加载会话状态"));
 				}
 				if (prefResult.status === "fulfilled") {
-					setDefaultProjectKey(prefResult.value[DEFAULT_PROJECT_PREFERENCE] ?? "");
+					preferences = prefResult.value;
+					setDefaultProjectKey(preferences[DEFAULT_PROJECT_PREFERENCE] ?? "");
 				} else {
 					errors.push(loadErrorMessage(prefResult.reason, "无法加载默认项目"));
 				}
+
+				// 恢复本机上次选择：节点仍可建会话才用；项目失效时回落到默认项目。
+				const stored = readNewTaskTarget();
+				const storedNode =
+					stored &&
+					nodeList.find(
+						(node) => node.id === stored.nodeID && node.connected && nodeCanCreateSession(node),
+					);
+				const creatable = nodeList.find((node) => node.connected && nodeCanCreateSession(node));
+				const connected = nodeList.find((node) => node.connected);
+				const chosenNode = storedNode ?? creatable ?? connected ?? nodeList[0] ?? null;
+				setSelectedNodeID(chosenNode?.id ?? null);
+
+				const defaultKey = preferences[DEFAULT_PROJECT_PREFERENCE] ?? "";
+				const candidateProjects = chosenNode ? projectsOnNode(projectList, chosenNode.id) : [];
+				const storedProjectKey = storedNode ? (stored?.projectKey ?? "") : "";
+				if (
+					storedProjectKey &&
+					candidateProjects.some((project) => project.key === storedProjectKey)
+				) {
+					setProjectKey(storedProjectKey);
+				} else if (defaultKey && candidateProjects.some((project) => project.key === defaultKey)) {
+					setProjectKey(defaultKey);
+				} else {
+					setProjectKey("");
+				}
+
 				setStatsFailed(failed);
 				setLoadError(errors.length > 0 ? errors.join("；") : null);
 			})
@@ -186,20 +216,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		);
 		if (!match) return;
 		setProjectKey(match.key);
+		writeNewTaskTarget({ nodeID: selectedNodeID, projectKey: match.key });
 		setPendingProject(null);
 	}, [pendingProject, projects, selectedNodeID]);
-
-	// 偏好只决定首次进入时的项目；用户随后手动选择不应被刷新覆盖。
-	const defaultApplied = useRef(false);
-	useEffect(() => {
-		if (loading || defaultApplied.current) return;
-		defaultApplied.current = true;
-		if (!defaultProjectKey) return;
-		const available = projectsOnNode(projects, selectedNodeID ?? "").some(
-			(project) => project.key === defaultProjectKey,
-		);
-		if (available) setProjectKey(defaultProjectKey);
-	}, [loading, defaultProjectKey, projects, selectedNodeID]);
 
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
 	const { sessions } = useWorkspaceSessions(client, onlineNodeIDs);
@@ -231,7 +250,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		const stillOnNode = projectsOnNode(projects, nodeID).some(
 			(project) => project.key === projectKey,
 		);
+		const nextProjectKey = stillOnNode ? projectKey : "";
 		if (!stillOnNode) setProjectKey("");
+		writeNewTaskTarget({ nodeID, projectKey: nextProjectKey });
 	};
 
 	const closeNewProject = () => {
@@ -263,6 +284,8 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			const result = await client.createProject(selectedNodeID, draftName.trim());
 			setPendingProject({ name: draftName.trim(), directory: result.canonical });
 			setProjectKey("");
+			// 待建项目还没有聚合键，先记住电脑，下次至少回到同一台机器。
+			writeNewTaskTarget({ nodeID: selectedNodeID, projectKey: "" });
 			setDraftName("");
 			// 项目在 agent 侧登记后才能从列表读到；刷新失败不影响本次发送。
 			void client
@@ -393,10 +416,14 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 									className="lework-select max-w-48"
 									value={projectSelectValue}
 									onChange={(event) => {
-										setProjectKey(event.target.value);
+										const value = event.target.value;
+										setProjectKey(value);
 										setPendingProject(null);
 										setCreateError(null);
 										setDefaultError(null);
+										if (selectedNodeID && value !== "__new__" && value !== "__pending__") {
+											writeNewTaskTarget({ nodeID: selectedNodeID, projectKey: value });
+										}
 									}}
 								>
 									<option value="">我的目录{root ? ` · ${root}` : ""}</option>
