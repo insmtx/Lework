@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NodeView, PendingForm, PermissionRequest, Session } from "../types";
+import type { Message, NodeView, PendingForm, PermissionRequest, Session } from "../types";
 import { SessionPanel } from "./session-panel";
 
 // xterm 需要真实终端环境，jsdom 里只验证它是否被渲染，用桩替代。
 vi.mock("./terminal-panel", () => ({
 	TerminalPanel: () => <div data-testid="terminal-panel" />,
+}));
+
+// 文件浏览器依赖 ControlApi，单独测试；这里只验证会话面板的接线。
+vi.mock("./file-browser", () => ({
+	FileBrowser: ({ initialPath, requestKey }: { initialPath?: string; requestKey?: number }) => (
+		<div data-testid="file-browser" data-initial-path={initialPath} data-request-key={requestKey} />
+	),
 }));
 
 const noop = async () => undefined;
@@ -26,13 +33,13 @@ const node: NodeView = {
 function renderPanel(
 	session: Session | null,
 	offline = false,
-	extra: { permissions?: PermissionRequest[]; forms?: PendingForm[] } = {},
+	extra: { permissions?: PermissionRequest[]; forms?: PendingForm[]; messages?: Message[] } = {},
 ) {
 	render(
 		<SessionPanel
 			node={node}
 			session={session}
-			messages={[]}
+			messages={extra.messages ?? []}
 			permissions={extra.permissions ?? []}
 			forms={extra.forms ?? []}
 			streamConnected
@@ -96,5 +103,19 @@ describe("SessionPanel 引擎入口", () => {
 		expect(screen.getByText("允许一次").closest("button")).toBeDisabled();
 		expect(screen.getByText("拒绝").closest("button")).toBeDisabled();
 		expect(screen.getByText("提交").closest("button")).toBeDisabled();
+	});
+});
+
+describe("SessionPanel file links", () => {
+	it("点击消息里的文件路径切到文件 tab 并带上路径", () => {
+		renderPanel(
+			{ id: "s1", title: "会话", directory: "/repo" },
+			false,
+			{ messages: [{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }] },
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
+
+		expect(screen.getByTestId("file-browser")).toHaveAttribute("data-initial-path", "src/a.ts");
 	});
 });

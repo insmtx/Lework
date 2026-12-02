@@ -10,6 +10,7 @@ function conversationNode(
 	sessionID: string,
 	messages: Message[] = [],
 	onSend: (text: string, files: File[]) => Promise<void> = noop,
+	fileLinks?: { directory: string; onOpenFile: (path: string) => void },
 ) {
 	return (
 		<Conversation
@@ -29,6 +30,8 @@ function conversationNode(
 			hasOlder={false}
 			loadingOlder={false}
 			onLoadOlder={noop}
+			directory={fileLinks?.directory}
+			onOpenFile={fileLinks?.onOpenFile}
 		/>
 	);
 }
@@ -93,5 +96,23 @@ describe("Conversation attachments", () => {
 		expect(screen.getByText("a.txt")).toBeTruthy();
 		view.rerender(conversationNode("s2"));
 		expect(screen.queryByText("a.txt")).toBeNull();
+	});
+});
+
+describe("Conversation file links", () => {
+	it("点击助手回复里的文件路径时交给 onOpenFile", () => {
+		const onOpenFile = vi.fn();
+		render(
+			conversationNode(
+				"s1",
+				[{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }],
+				noop,
+				{ directory: "/repo", onOpenFile },
+			),
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
+
+		expect(onOpenFile).toHaveBeenCalledWith("src/a.ts");
 	});
 });

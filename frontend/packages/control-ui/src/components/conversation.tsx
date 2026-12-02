@@ -34,6 +34,9 @@ interface ConversationProps {
 	hasOlder: boolean;
 	loadingOlder: boolean;
 	onLoadOlder: () => Promise<void>;
+	/** 会话目录；有目录且传入 onOpenFile 时，回复里的路径可点开。 */
+	directory?: string;
+	onOpenFile?: (path: string) => void;
 }
 
 function roleLabel(role: string): string {
@@ -43,7 +46,15 @@ function roleLabel(role: string): string {
 	return role;
 }
 
-function MessageTurn({ message }: { message: Message }) {
+function MessageTurn({
+	message,
+	directory,
+	onOpenFile,
+}: {
+	message: Message;
+	directory?: string;
+	onOpenFile?: (path: string) => void;
+}) {
 	const speech = useSpeech({
 		key: message.id,
 		text: message.text ?? "",
@@ -127,6 +138,7 @@ function MessageTurn({ message }: { message: Message }) {
 					<MarkdownRenderer
 						content={message.text}
 						className="[&_p:not(:first-child)]:mt-3 [&_p]:my-0"
+						fileLinks={directory && onOpenFile ? { directory, onOpen: onOpenFile } : undefined}
 					/>
 				</div>
 			) : null}
@@ -157,6 +169,8 @@ export function Conversation({
 	hasOlder,
 	loadingOlder,
 	onLoadOlder,
+	directory,
+	onOpenFile,
 }: ConversationProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
@@ -213,7 +227,12 @@ export function Conversation({
 							</div>
 						) : null}
 						{messages.map((message) => (
-							<MessageTurn key={message.id} message={message} />
+							<MessageTurn
+								key={message.id}
+								message={message}
+								directory={directory}
+								onOpenFile={onOpenFile}
+							/>
 						))}
 					</div>
 				)}
