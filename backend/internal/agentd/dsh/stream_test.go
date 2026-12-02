@@ -154,7 +154,7 @@ func TestStreamNextCancelsBlockedRead(t *testing.T) {
 
 	// ctx 在 Next 进入阻塞读之后才取消，覆盖 watchdog 唤醒路径。
 	readStarted := make(chan struct{})
-	s.beforeRead = func() { close(readStarted) }
+	s.(*Stream).beforeRead = func() { close(readStarted) }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	errc := make(chan error, 1)

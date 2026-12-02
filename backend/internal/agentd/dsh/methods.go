@@ -322,7 +322,7 @@ func (c *Client) CloseTerminal(ctx context.Context, sessionID, terminalID string
 }
 
 // FollowTerminal 打开终端输出流；调用方负责 Close。
-func (c *Client) FollowTerminal(ctx context.Context, sessionID, terminalID, attachmentID string) (*Stream, error) {
+func (c *Client) FollowTerminal(ctx context.Context, sessionID, terminalID, attachmentID string) (EventStream, error) {
 	return c.OpenStream(ctx, "terminal/follow", struct {
 		AgentID      string `json:"agentId"`
 		ID           string `json:"id"`

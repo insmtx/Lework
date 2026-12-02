@@ -20,7 +20,14 @@ const (
 	streamWriteTimeout     = 10 * time.Second
 )
 
-// Stream 是一条 remote.mux 流。每个流独占一条 WebSocket，Next 不可并发调用。
+// EventStream 是一条 mux 流的读取接口。生产实现只有 *Stream；抽成接口是为了让
+// Backend 的 follow 逻辑能在测试里注入假流，而不必起 WebSocket。
+type EventStream interface {
+	Next(ctx context.Context) (json.RawMessage, error)
+	Close() error
+}
+
+// Stream 是一条远程 mux 流。每个流独占一条 WebSocket，Next 不可并发调用。
 type Stream struct {
 	conn *websocket.Conn
 	// beforeRead 仅让测试确认 Next 已进入阻塞读，生产永远为 nil。
@@ -28,7 +35,7 @@ type Stream struct {
 }
 
 // OpenStream 为一次 mux 流单独建一条 WebSocket；DSH 允许同一 endpoint 多条连接。
-func (c *Client) OpenStream(ctx context.Context, endpoint string, args any) (*Stream, error) {
+func (c *Client) OpenStream(ctx context.Context, endpoint string, args any) (EventStream, error) {
 	u, err := url.Parse(c.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse dsh url: %w", err)
