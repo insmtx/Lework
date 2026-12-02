@@ -350,3 +350,415 @@ func SessionItemToSession(item SessionListItem) opencode.Session {
 		UpdatedAt: item.UpdatedAt,
 	}
 }
+
+// frameEnvelope 只解外层 type；其余字段按 type 分支再解，避免 emit 的
+// event 是字符串、follow 的 event 是对象时互相干扰。
+type frameEnvelope struct {
+	Type  string          `json:"type"`
+	Value json.RawMessage `json:"value"`
+}
+
+// EventFromFrame 把 $events / follow 的一帧翻译成控制面事件。
+// 返回 nil 表示这一帧不需要下发（例如 step 内部事件）。
+//
+// Stream.Next 已经把 item 的 value 解出来，这里同时接受带 item 包装的
+// 外层帧和裸 value，调用方不用关心具体读的是哪条流。
+func EventFromFrame(frame json.RawMessage) *opencode.Event {
+	var envelope frameEnvelope
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return nil
+	}
+	switch envelope.Type {
+	case "item":
+		return EventFromFrame(envelope.Value)
+	case "event":
+		var value followValue
+		if err := json.Unmarshal(frame, &value); err != nil {
+			return nil
+		}
+		return eventFromFollow(value.Event)
+	case "assistant-stream":
+		var value followValue
+		if err := json.Unmarshal(frame, &value); err != nil {
+			return nil
+		}
+		return eventFromAssistantStream(value.Frame)
+	case "emit":
+		return eventFromEmit(frame)
+	case "waterfall":
+		return eventFromWaterfall(frame)
+	default:
+		return nil
+	}
+}
+
+// followValue 是 follow 的 item value：持久事件或 assistant-stream 帧。
+type followValue struct {
+	Event followEvent     `json:"event"`
+	Frame json.RawMessage `json:"frame"`
+}
+
+// emitFrame 是 $events 的 emit 帧，args 由事件名决定字段含义。
+type emitFrame struct {
+	Event string            `json:"event"`
+	Args  []json.RawMessage `json:"args"`
+}
+
+// waterfallFrame 是审批与问答共用的 waterfall 帧。
+type waterfallFrame struct {
+	Event   string          `json:"event"`
+	EventID string          `json:"eventId"`
+	AgentID string          `json:"agentId"`
+	Request json.RawMessage `json:"request"`
+}
+
+// assistantFrame 是 assistant-stream 的 start/chunk/end 帧。
+type assistantFrame struct {
+	Type      string `json:"type"`
+	AttemptID string `json:"attemptId"`
+	Index     int    `json:"index"`
+	Chunk     struct {
+		Type  string `json:"type"`
+		Index int    `json:"index"`
+		Text  string `json:"text"`
+	} `json:"chunk"`
+	Outcome struct {
+		Kind      string `json:"kind"`
+		EventType string `json:"eventType"`
+		Seq       int    `json:"seq"`
+	} `json:"outcome"`
+}
+
+// follow 事件不带会话 id，SessionID 由 Backend 按所属 follow 补；只有
+// waterfall 的 agentId 和 emit 的 args 能直接确定会话。
+func eventFromEmit(raw json.RawMessage) *opencode.Event {
+	var frame emitFrame
+	if err := json.Unmarshal(raw, &frame); err != nil || len(frame.Args) == 0 {
+		return nil
+	}
+	switch frame.Event {
+	case "api-session/added":
+		var item sessionItemWire
+		if err := json.Unmarshal(frame.Args[0], &item); err != nil || item.SessionID == "" {
+			return nil
+		}
+		return newEvent("session.created", item.SessionID, sessionCreatedData{
+			SessionID: item.SessionID,
+			Title:     item.Projections.Values.Title,
+			ParentID:  item.ParentSessionID,
+		})
+	case "api-session/removed":
+		id := sessionIDFromArgs(frame.Args)
+		if id == "" {
+			return nil
+		}
+		return newEvent("session.deleted", id, sessionEventData{SessionID: id})
+	case "api-session/status", "api-session/activity":
+		id := sessionIDFromArgs(frame.Args)
+		if id == "" {
+			return nil
+		}
+		return newEvent("session.updated", id, sessionEventData{SessionID: id})
+	}
+	return nil
+}
+
+// sessionIDFromArgs 兼容 arg 是会话 id 字符串或 session/list 的 summary 对象。
+func sessionIDFromArgs(args []json.RawMessage) string {
+	var id string
+	if err := json.Unmarshal(args[0], &id); err == nil {
+		return id
+	}
+	var item sessionItemWire
+	if err := json.Unmarshal(args[0], &item); err == nil {
+		return item.SessionID
+	}
+	return ""
+}
+
+// eventFromWaterfall 处理审批与问答；两者都用 eventId 做请求 id、
+// agentId 做会话 id。
+func eventFromWaterfall(raw json.RawMessage) *opencode.Event {
+	var frame waterfallFrame
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return nil
+	}
+	switch frame.Event {
+	case "approval/request":
+		var request approvalRequest
+		if err := json.Unmarshal(frame.Request, &request); err != nil {
+			return nil
+		}
+		permission := opencode.PermissionRequest{
+			ID:        frame.EventID,
+			SessionID: frame.AgentID,
+			Action:    request.ToolName,
+			Message:   request.Reason,
+		}
+		switch {
+		case request.CallID != "":
+			permission.Resources = []string{request.CallID}
+		case request.Reason != "":
+			// 没有 callId 时用原因占位，审批卡片至少能显示请求对象。
+			permission.Resources = []string{request.Reason}
+		}
+		return newEvent("permission.asked", frame.AgentID, permission)
+
+	case "user-questions/request":
+		var request questionRequest
+		if err := json.Unmarshal(frame.Request, &request); err != nil {
+			return nil
+		}
+		return newEvent("form.created", frame.AgentID, formEventData{
+			Form: formFromQuestions(frame.EventID, frame.AgentID, request.Questions),
+		})
+	}
+	return nil
+}
+
+// approvalRequest 是 approval/request 的 request 载荷。
+type approvalRequest struct {
+	ToolName string `json:"toolName"`
+	CallID   string `json:"callId"`
+	Reason   string `json:"reason"`
+}
+
+// questionRequest / question 是 user-questions/request 的请求载荷；
+// Backend 回复表单时也复用 question 读取原始选项。
+type questionRequest struct {
+	Questions []question `json:"questions"`
+}
+
+type question struct {
+	ID          string           `json:"id"`
+	Question    string           `json:"question"`
+	Detail      string           `json:"detail"`
+	Header      string           `json:"header"`
+	Options     []questionOption `json:"options"`
+	MultiSelect bool             `json:"multiSelect"`
+}
+
+type questionOption struct {
+	Label       string `json:"label"`
+	Value       string `json:"value"`
+	Description string `json:"description"`
+}
+
+// formEventData 是 form.created 的负载；控制面从 data.form.id 取表单 id。
+type formEventData struct {
+	Form opencode.FormInfo `json:"form"`
+}
+
+// formFromQuestions 按 spec 的问答表单规则把 DSH 问题转成 FormInfo：
+// 有 options 用 select/multiselect 并追加一个“其他”自由文本字段，
+// 没有 options 就是 text。
+func formFromQuestions(eventID, sessionID string, questions []question) opencode.FormInfo {
+	form := opencode.FormInfo{
+		ID:        eventID,
+		SessionID: sessionID,
+		Title:     "需要你的回答",
+		Fields:    make([]opencode.FormField, 0, len(questions)),
+	}
+	if len(questions) > 0 && questions[0].Header != "" {
+		form.Title = questions[0].Header
+	}
+	for _, q := range questions {
+		field := opencode.FormField{
+			Key:         q.ID,
+			Type:        "text",
+			Title:       q.Question,
+			Description: q.Detail,
+		}
+		if len(q.Options) == 0 {
+			form.Fields = append(form.Fields, field)
+			continue
+		}
+		if q.MultiSelect {
+			field.Type = "multiselect"
+		} else {
+			field.Type = "select"
+		}
+		for _, option := range q.Options {
+			field.Options = append(field.Options, opencode.FormOption{
+				Value:       option.Label,
+				Label:       option.Label,
+				Description: option.Description,
+			})
+		}
+		form.Fields = append(form.Fields, field, opencode.FormField{
+			Key:   q.ID + "__custom",
+			Type:  "text",
+			Title: "其他",
+		})
+	}
+	return form
+}
+
+// eventFromFollow 处理 session/follow 的持久事件；会话 id 由 Backend 补。
+func eventFromFollow(event followEvent) *opencode.Event {
+	switch event.Type {
+	case "assistant/message":
+		return newEvent("session.updated", "", nil)
+	case "tool/call":
+		var data struct {
+			CallID string `json:"callId"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return newEvent("session.tool.called", "", idEventData{ID: data.CallID})
+	case "tool/result":
+		var data struct {
+			CallID string `json:"callId"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return newEvent("session.tool.progress", "", idEventData{ID: data.CallID})
+	case "workspace/changes":
+		var data struct {
+			Turn int `json:"turn"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return newEvent("session.updated", "", changesEventData{Seq: event.Seq, Turn: data.Turn})
+	case "session/title":
+		var data struct {
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return newEvent("session.updated", "", sessionTitleData{Title: data.Title})
+	case "turn/start":
+		return newEvent("session.execution.started", "", nil)
+	case "turn/end":
+		var data struct {
+			Reason struct {
+				Kind string `json:"kind"`
+			} `json:"reason"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		kind := turnEndEventType(data.Reason.Kind)
+		if kind == "" {
+			return nil
+		}
+		return newEvent(kind, "", nil)
+	default:
+		// step/* 与 assistant/attempt 是 attempt 内部事件，前端不消费。
+		return nil
+	}
+}
+
+// followEvent 是 follow item 里的持久事件信封。
+type followEvent struct {
+	Type string          `json:"type"`
+	Seq  int             `json:"seq"`
+	Data json.RawMessage `json:"data"`
+}
+
+// turnEndEventType 把 turn/end 的 reason.kind 映射成控制面执行结果。
+func turnEndEventType(kind string) string {
+	switch kind {
+	case "completed", "forked":
+		return "session.execution.succeeded"
+	case "aborted", "interrupted":
+		return "session.execution.interrupted"
+	case "error", "blocked", "max-tokens":
+		return "session.execution.failed"
+	default:
+		return ""
+	}
+}
+
+// eventFromAssistantStream 处理流式增量；start 每个 attempt 一次。
+func eventFromAssistantStream(raw json.RawMessage) *opencode.Event {
+	var frame assistantFrame
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return nil
+	}
+	switch frame.Type {
+	case "start":
+		return newEvent("session.execution.started", "", nil)
+	case "chunk":
+		delta := textDeltaData{
+			AssistantMessageID: frame.AttemptID,
+			Ordinal:            frame.Index,
+			Delta:              frame.Chunk.Text,
+		}
+		switch frame.Chunk.Type {
+		case "text-delta":
+			return newEvent("session.text.delta", "", delta)
+		case "reasoning-delta":
+			return newEvent("session.reasoning.delta", "", delta)
+		}
+		return nil
+	case "end":
+		if frame.Outcome.Kind == "abandoned" {
+			return newEvent("session.execution.failed", "", nil)
+		}
+		if frame.Outcome.Kind == "committed" && frame.Outcome.EventType == "assistant/message" {
+			return newEvent("session.text.ended", "", textEndedData{
+				AssistantMessageID: frame.AttemptID,
+				Ordinal:            frame.Index,
+			})
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+// 控制面已消费的事件载荷，字段名沿用 OpenCode 的既有约定。
+type idEventData struct {
+	ID string `json:"id"`
+}
+
+type sessionEventData struct {
+	SessionID string `json:"sessionID,omitempty"`
+}
+
+type sessionCreatedData struct {
+	SessionID string `json:"sessionID"`
+	Title     string `json:"title,omitempty"`
+	ParentID  string `json:"parentID,omitempty"`
+}
+
+type sessionTitleData struct {
+	SessionID string `json:"sessionID,omitempty"`
+	Title     string `json:"title"`
+}
+
+type changesEventData struct {
+	SessionID string `json:"sessionID,omitempty"`
+	Seq       int    `json:"seq"`
+	Turn      int    `json:"turn"`
+}
+
+type textDeltaData struct {
+	AssistantMessageID string `json:"assistantMessageID"`
+	Ordinal            int    `json:"ordinal"`
+	Delta              string `json:"delta"`
+}
+
+type textEndedData struct {
+	AssistantMessageID string `json:"assistantMessageID"`
+	Ordinal            int    `json:"ordinal"`
+}
+
+// newEvent 用闭包结构体编码载荷；marshal 失败只会是编程错误，返回 nil 跳过该帧。
+func newEvent(kind, sessionID string, data any) *opencode.Event {
+	event := &opencode.Event{Type: kind, SessionID: sessionID}
+	if data == nil {
+		return event
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil
+	}
+	event.Data = encoded
+	return event
+}

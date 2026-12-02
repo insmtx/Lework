@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 func TestPageRecordsMapsUserAndAssistant(t *testing.T) {
@@ -252,5 +254,254 @@ func TestBuildFileDiffsStatusesAndDisplayFallback(t *testing.T) {
 		if got.File != w.file || got.Status != w.status || got.Additions != w.added || got.Deletions != w.deleted {
 			t.Fatalf("out[%d] = %+v, want %+v", i, got, w)
 		}
+	}
+}
+
+func TestEventFromFrameMapsOuterFrames(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"title", `{"type":"item","value":{"type":"event","event":{"type":"session/title","seq":1,"data":{"title":"T"}}}}`, "session.updated"},
+		{"approval", `{"type":"waterfall","event":"approval/request","eventId":"e1","agentId":"s1","request":{"toolName":"bash","callId":"c1","reason":"r"}}`, "permission.asked"},
+		{"questions", `{"type":"waterfall","event":"user-questions/request","eventId":"e2","agentId":"s1","request":{"questions":[{"id":"q1","question":"Q?"}]}}`, "form.created"},
+		{"removed", `{"type":"emit","event":"api-session/removed","args":["s1"]}`, "session.deleted"},
+		{"added", `{"type":"emit","event":"api-session/added","args":[{"sessionId":"s1","parentSessionId":"p1","projections":{"values":{"title":"T"}}}]}`, "session.created"},
+		{"status", `{"type":"emit","event":"api-session/status","args":["s1",true]}`, "session.updated"},
+		{"activity", `{"type":"emit","event":"api-session/activity","args":["s1",123]}`, "session.updated"},
+		{"tool-call", `{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":2,"data":{"callId":"c1"}}}}`, "session.tool.called"},
+		{"tool-result", `{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"callId":"c1"}}}}`, "session.tool.progress"},
+		{"changes", `{"type":"item","value":{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}}`, "session.updated"},
+		{"assistant-message", `{"type":"item","value":{"type":"event","event":{"type":"assistant/message","seq":4,"data":{}}}}`, "session.updated"},
+		{"turn-start", `{"type":"item","value":{"type":"event","event":{"type":"turn/start","seq":5,"data":{}}}}`, "session.execution.started"},
+		{"stream-start", `{"type":"item","value":{"type":"assistant-stream","frame":{"type":"start","attemptId":"a1","index":0},"ordinal":1}}`, "session.execution.started"},
+	}
+	for _, c := range cases {
+		got := EventFromFrame(json.RawMessage(c.in))
+		if got == nil || got.Type != c.want {
+			t.Errorf("%s => %+v, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestEventFromFrameStreamDeltas(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			"text",
+			`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"text-delta","index":0,"text":"hi"}},"ordinal":1}}`,
+			"session.text.delta",
+		},
+		{
+			"reasoning",
+			`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"reasoning-delta","index":1,"text":"think"}},"ordinal":1}}`,
+			"session.reasoning.delta",
+		},
+		{
+			"other-chunk",
+			`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"tool-call","index":1}}}}`,
+			"",
+		},
+	}
+	for _, c := range cases {
+		got := EventFromFrame(json.RawMessage(c.in))
+		if c.want == "" {
+			if got != nil {
+				t.Errorf("%s => %+v, want nil", c.name, got)
+			}
+			continue
+		}
+		if got == nil || got.Type != c.want {
+			t.Fatalf("%s => %+v, want %s", c.name, got, c.want)
+		}
+		var data struct {
+			AssistantMessageID string `json:"assistantMessageID"`
+			Ordinal            int    `json:"ordinal"`
+			Delta              string `json:"delta"`
+		}
+		if err := json.Unmarshal(got.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.AssistantMessageID != "a1" || data.Ordinal != 2 || data.Delta == "" {
+			t.Errorf("%s data = %+v", c.name, data)
+		}
+	}
+}
+
+func TestEventFromFrameStreamEnd(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"end","attemptId":"a1","index":1,"outcome":{"kind":"committed","eventType":"assistant/message","seq":3}}}}`, "session.text.ended"},
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"end","attemptId":"a1","index":1,"outcome":{"kind":"committed","eventType":"assistant/attempt","seq":3}}}}`, ""},
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"end","attemptId":"a1","index":1,"outcome":{"kind":"abandoned"}}}}`, "session.execution.failed"},
+	}
+	for _, c := range cases {
+		got := EventFromFrame(json.RawMessage(c.in))
+		if c.want == "" && got != nil {
+			t.Errorf("%s => %+v, want nil", c.in, got)
+		}
+		if c.want != "" && (got == nil || got.Type != c.want) {
+			t.Errorf("%s => %+v, want %s", c.in, got, c.want)
+		}
+	}
+}
+
+func TestEventFromFrameTurnEndKinds(t *testing.T) {
+	cases := []struct {
+		kind string
+		want string
+	}{
+		{"completed", "session.execution.succeeded"},
+		{"forked", "session.execution.succeeded"},
+		{"aborted", "session.execution.interrupted"},
+		{"interrupted", "session.execution.interrupted"},
+		{"error", "session.execution.failed"},
+		{"blocked", "session.execution.failed"},
+		{"max-tokens", "session.execution.failed"},
+		{"unknown", ""},
+	}
+	for _, c := range cases {
+		in := `{"type":"item","value":{"type":"event","event":{"type":"turn/end","seq":1,"data":{"turn":1,"reason":{"kind":"` + c.kind + `"}}}}}`
+		got := EventFromFrame(json.RawMessage(in))
+		if c.want == "" && got != nil {
+			t.Errorf("%s => %+v, want nil", c.kind, got)
+		}
+		if c.want != "" && (got == nil || got.Type != c.want) {
+			t.Errorf("%s => %+v, want %s", c.kind, got, c.want)
+		}
+	}
+}
+
+func TestEventFromFrameSkipsInternalEvents(t *testing.T) {
+	cases := []string{
+		`{"type":"item","value":{"type":"event","event":{"type":"step/start","seq":1,"data":{}}}}`,
+		`{"type":"item","value":{"type":"event","event":{"type":"step/end","seq":2,"data":{}}}}`,
+		`{"type":"item","value":{"type":"event","event":{"type":"assistant/attempt","seq":3,"data":{}}}}`,
+		`{"type":"ready"}`,
+		`not json`,
+	}
+	for _, in := range cases {
+		if got := EventFromFrame(json.RawMessage(in)); got != nil {
+			t.Errorf("%s => %+v, want nil", in, got)
+		}
+	}
+}
+
+func TestEventFromFrameMapsPayloadFields(t *testing.T) {
+	ev := EventFromFrame(json.RawMessage(`{"type":"item","value":{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}}`))
+	var changes struct {
+		Seq  int `json:"seq"`
+		Turn int `json:"turn"`
+	}
+	if ev == nil || json.Unmarshal(ev.Data, &changes) != nil || changes.Seq != 9 || changes.Turn != 2 {
+		t.Fatalf("changes = %+v, ev = %+v", changes, ev)
+	}
+
+	ev = EventFromFrame(json.RawMessage(`{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":2,"data":{"callId":"c1"}}}}`))
+	var tool struct {
+		ID string `json:"id"`
+	}
+	if ev == nil || json.Unmarshal(ev.Data, &tool) != nil || tool.ID != "c1" {
+		t.Fatalf("tool = %+v, ev = %+v", tool, ev)
+	}
+
+	ev = EventFromFrame(json.RawMessage(`{"type":"item","value":{"type":"event","event":{"type":"session/title","seq":1,"data":{"title":"T"}}}}`))
+	var title struct {
+		Title string `json:"title"`
+	}
+	if ev == nil || json.Unmarshal(ev.Data, &title) != nil || title.Title != "T" {
+		t.Fatalf("title = %+v, ev = %+v", title, ev)
+	}
+
+	// follow 事件本身没有会话 id，SessionID 留给 Backend 按所属 follow 填。
+	if ev.SessionID != "" {
+		t.Fatalf("SessionID = %q, want empty", ev.SessionID)
+	}
+}
+
+func TestEventFromFrameApproval(t *testing.T) {
+	in := `{"type":"waterfall","event":"approval/request","eventId":"e1","agentId":"s1","request":{"toolName":"bash","callId":"c1","reason":"r"}}`
+	ev := EventFromFrame(json.RawMessage(in))
+	if ev == nil || ev.Type != "permission.asked" || ev.SessionID != "s1" {
+		t.Fatalf("ev = %+v", ev)
+	}
+	var perm opencode.PermissionRequest
+	if err := json.Unmarshal(ev.Data, &perm); err != nil {
+		t.Fatal(err)
+	}
+	if perm.ID != "e1" || perm.SessionID != "s1" || perm.Action != "bash" || perm.Message != "r" {
+		t.Fatalf("perm = %+v", perm)
+	}
+	if len(perm.Resources) != 1 || perm.Resources[0] != "c1" {
+		t.Fatalf("resources = %+v", perm.Resources)
+	}
+
+	ev = EventFromFrame(json.RawMessage(`{"type":"waterfall","event":"approval/request","eventId":"e1","agentId":"s1","request":{"toolName":"bash","reason":"why"}}`))
+	if err := json.Unmarshal(ev.Data, &perm); err != nil {
+		t.Fatal(err)
+	}
+	if len(perm.Resources) != 1 || perm.Resources[0] != "why" {
+		t.Fatalf("fallback resources = %+v", perm.Resources)
+	}
+}
+
+func TestEventFromFrameQuestions(t *testing.T) {
+	in := `{"type":"waterfall","event":"user-questions/request","eventId":"e2","agentId":"s1","request":{"questions":[` +
+		`{"id":"q1","question":"Pick","detail":"d","header":"Header","options":[{"label":"A"},{"label":"B","description":"bd"}]},` +
+		`{"id":"q2","question":"Free"},` +
+		`{"id":"q3","question":"Many","multiSelect":true,"options":[{"label":"X"}]}]}}`
+	ev := EventFromFrame(json.RawMessage(in))
+	if ev == nil || ev.Type != "form.created" || ev.SessionID != "s1" {
+		t.Fatalf("ev = %+v", ev)
+	}
+	var payload struct {
+		Form opencode.FormInfo `json:"form"`
+	}
+	if err := json.Unmarshal(ev.Data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	form := payload.Form
+	if form.ID != "e2" || form.SessionID != "s1" || form.Title != "Header" {
+		t.Fatalf("form = %+v", form)
+	}
+	want := []struct {
+		key, kind, title string
+		options          int
+	}{
+		{"q1", "select", "Pick", 2},
+		{"q1__custom", "text", "其他", 0},
+		{"q2", "text", "Free", 0},
+		{"q3", "multiselect", "Many", 1},
+		{"q3__custom", "text", "其他", 0},
+	}
+	if len(form.Fields) != len(want) {
+		t.Fatalf("fields = %+v", form.Fields)
+	}
+	for i, w := range want {
+		field := form.Fields[i]
+		if field.Key != w.key || field.Type != w.kind || field.Title != w.title || len(field.Options) != w.options {
+			t.Fatalf("field[%d] = %+v, want %+v", i, field, w)
+		}
+	}
+	if form.Fields[0].Description != "d" || form.Fields[0].Options[0].Value != "A" || form.Fields[0].Options[0].Label != "A" {
+		t.Fatalf("q1 = %+v", form.Fields[0])
+	}
+	if form.Fields[0].Options[1].Description != "bd" {
+		t.Fatalf("q1 option = %+v", form.Fields[0].Options[1])
+	}
+
+	// 没有 header 时使用兜底标题。
+	ev = EventFromFrame(json.RawMessage(`{"type":"waterfall","event":"user-questions/request","eventId":"e3","agentId":"s1","request":{"questions":[{"id":"q1","question":"Q"}]}}`))
+	if err := json.Unmarshal(ev.Data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Form.Title != "需要你的回答" {
+		t.Fatalf("title = %q", payload.Form.Title)
 	}
 }
