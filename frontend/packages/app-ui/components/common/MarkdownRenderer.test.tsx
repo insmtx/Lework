@@ -94,3 +94,69 @@ const second = 2;
 		expect(blocks[1]).toHaveAttribute("data-theme", "dark");
 	});
 });
+
+describe("MarkdownRenderer file links", () => {
+	afterEach(cleanup);
+
+	it("turns bare workspace paths into clickable files", () => {
+		const onOpen = vi.fn();
+		render(
+			<MarkdownRenderer
+				content="见 src/a.ts 与 docs/b.md。"
+				fileLinks={{ directory: "/repo", onOpen }}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
+		expect(onOpen).toHaveBeenCalledWith("src/a.ts");
+		fireEvent.click(screen.getByRole("link", { name: "docs/b.md" }));
+		expect(onOpen).toHaveBeenCalledWith("docs/b.md");
+	});
+
+	it("turns inline code paths into clickable files", () => {
+		const onOpen = vi.fn();
+		render(
+			<MarkdownRenderer content="改 `src/a.ts` 即可" fileLinks={{ directory: "/repo", onOpen }} />,
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
+		expect(onOpen).toHaveBeenCalledWith("src/a.ts");
+	});
+
+	it("leaves fenced code blocks alone", () => {
+		const onOpen = vi.fn();
+		const { container } = render(
+			<MarkdownRenderer
+				content={"```\nsrc/a.ts\n```"}
+				fileLinks={{ directory: "/repo", onOpen }}
+			/>,
+		);
+
+		expect(container.querySelector('[data-slot="code-block"]')).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "src/a.ts" })).toBeNull();
+	});
+
+	it("resolves relative markdown links inside the workspace", () => {
+		const onOpen = vi.fn();
+		render(
+			<MarkdownRenderer content="[计划](docs/a.md)" fileLinks={{ directory: "/repo", onOpen }} />,
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "计划" }));
+		expect(onOpen).toHaveBeenCalledWith("docs/a.md");
+	});
+
+	it("does not linkify paths outside the workspace or without fileLinks", () => {
+		const onOpen = vi.fn();
+		const { rerender } = render(
+			<MarkdownRenderer
+				content="看 /etc/passwd 与 src/a.ts"
+				fileLinks={{ directory: "/repo", onOpen }}
+			/>,
+		);
+		expect(screen.queryByRole("link", { name: "/etc/passwd" })).toBeNull();
+
+		rerender(<MarkdownRenderer content="看 src/a.ts" />);
+		expect(screen.queryByRole("link", { name: "src/a.ts" })).toBeNull();
+	});
+});
