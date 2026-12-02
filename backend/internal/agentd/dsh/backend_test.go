@@ -251,6 +251,31 @@ func TestMessagesPagesThroughSessionPage(t *testing.T) {
 	}
 }
 
+func TestMessagesNextSkipsNonEventRecord(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"other","event":{"type":"step/start","seq":4}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":5,"data":{"id":"m5","content":[{"type":"text","text":"hi"}]}}}`),
+	}
+	page, err := json.Marshal(sessionPageResponse{Records: records, HasMore: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeClient{pageRaw: page}
+	b := NewBackend(f)
+	b.follows["session-1"] = &followState{Cursor: 10}
+
+	got, err := b.Messages(context.Background(), "session-1", 20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Text != "hi" {
+		t.Fatalf("messages = %+v", got.Messages)
+	}
+	if got.Next != "5" {
+		t.Fatalf("next = %q, want oldest event seq 5", got.Next)
+	}
+}
+
 func TestMessagesCursorBecomesBeforeSeq(t *testing.T) {
 	f := &fakeClient{pageRaw: json.RawMessage(`{"records":[],"hasMore":false}`)}
 	b := NewBackend(f)

@@ -224,10 +224,18 @@ func (b *Backend) Messages(ctx context.Context, sessionID string, limit int, cur
 	if err != nil {
 		return opencode.MessagePage{}, err
 	}
-	if page.HasMore && len(page.Records) > 0 {
-		var oldest pageRecord
-		if err := json.Unmarshal(page.Records[0], &oldest); err == nil {
+	// Next 取最旧一条 event 记录；非 event 记录没有 seq，跳过以免产出 "0"。
+	if page.HasMore {
+		for _, raw := range page.Records {
+			var oldest pageRecord
+			if err := json.Unmarshal(raw, &oldest); err != nil {
+				continue
+			}
+			if oldest.Type != "event" {
+				continue
+			}
 			messages.Next = strconv.Itoa(oldest.Event.Seq)
+			break
 		}
 	}
 	return messages, nil
