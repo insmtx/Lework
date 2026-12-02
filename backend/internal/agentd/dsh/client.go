@@ -175,24 +175,10 @@ func (c *Client) PostEventsResult(ctx context.Context, clientID, eventID string,
 	payload.Args.EventID = eventID
 	payload.Args.Outcome.Kind = "result"
 	payload.Args.Outcome.Value = outcome
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("encode dsh events result: %w", err)
-	}
-
-	const path = "/api/$events/result"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build dsh events result request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("post dsh events result: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	return checkSuccess(resp, path)
+	// 必须走一元 RPC 信封：DSH 先校验 client-request 再分发 $events/result，
+	// 裸 body 会被网关当成无效请求（HTTP 仍可能是 200）。
+	_, err := c.CallArgs(ctx, "$events/result", payload.Args)
+	return err
 }
 
 // checkSuccess 把非 2xx 响应统一转成错误，避免每个调用点重复状态判断。

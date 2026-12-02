@@ -3,6 +3,7 @@ package dsh
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -108,7 +109,13 @@ func TestClientPostEventsResult(t *testing.T) {
 		gotPath = r.URL.Path
 		body, _ := io.ReadAll(r.Body)
 		gotBody = string(body)
-		w.WriteHeader(http.StatusOK)
+		// 回显 rpcId：客户端按信封校验响应。
+		var req struct {
+			RPCID string `json:"rpcId"`
+		}
+		_ = json.Unmarshal(body, &req)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"type":"server-response","rpcId":%q,"result":{"ok":true}}`, req.RPCID)
 	}))
 	defer srv.Close()
 
@@ -124,23 +131,35 @@ func TestClientPostEventsResult(t *testing.T) {
 		t.Fatalf("path = %q", gotPath)
 	}
 	var body struct {
-		Args struct {
-			ClientID string `json:"clientId"`
-			EventID  string `json:"eventId"`
-			Outcome  struct {
-				Kind  string         `json:"kind"`
-				Value map[string]any `json:"value"`
-			} `json:"outcome"`
-		} `json:"args"`
+		Payload struct {
+			Args struct {
+				ClientID string `json:"clientId"`
+				EventID  string `json:"eventId"`
+				Outcome  struct {
+					Kind  string         `json:"kind"`
+					Value map[string]any `json:"value"`
+				} `json:"outcome"`
+			} `json:"args"`
+		} `json:"payload"`
 	}
 	if err := json.Unmarshal([]byte(gotBody), &body); err != nil {
 		t.Fatalf("decode body %s: %v", gotBody, err)
 	}
-	if body.Args.ClientID != "c1" || body.Args.EventID != "e1" || body.Args.Outcome.Kind != "result" {
+	if body.Payload.Args.ClientID != "c1" || body.Payload.Args.EventID != "e1" || body.Payload.Args.Outcome.Kind != "result" {
 		t.Fatalf("body = %s", gotBody)
 	}
-	if body.Args.Outcome.Value["status"] != "done" {
-		t.Fatalf("outcome value = %+v", body.Args.Outcome.Value)
+	var envelope struct {
+		Type   string `json:"type"`
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal([]byte(gotBody), &envelope); err != nil {
+		t.Fatalf("decode envelope %s: %v", gotBody, err)
+	}
+	if envelope.Type != "client-request" || envelope.Method != "$events/result" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if body.Payload.Args.Outcome.Value["status"] != "done" {
+		t.Fatalf("outcome value = %+v", body.Payload.Args.Outcome.Value)
 	}
 }
 
