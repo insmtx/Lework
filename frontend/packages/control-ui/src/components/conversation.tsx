@@ -182,7 +182,16 @@ export function Conversation({
 }: ConversationProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
+	const [atBottom, setAtBottom] = useState(true);
 	const { prefs } = useDisplayPreferences();
+
+	const scrollToBottom = () => {
+		const node = scrollRef.current;
+		if (!node) return;
+		node.scrollTop = node.scrollHeight;
+		stickToBottom.current = true;
+		setAtBottom(true);
+	};
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: new items should scroll to bottom
 	useEffect(() => {
@@ -195,10 +204,14 @@ export function Conversation({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div
 				ref={scrollRef}
+				role="log"
+				aria-label="对话内容"
 				onScroll={(event) => {
 					const element = event.currentTarget;
-					stickToBottom.current =
+					const nearBottom =
 						element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+					stickToBottom.current = nearBottom;
+					setAtBottom(nearBottom);
 				}}
 				className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
 			>
@@ -251,6 +264,13 @@ export function Conversation({
 			{/* 键盘弹出时 composer 需要贴着可视区域底部，并让开 iPhone 的 Home 指示条。 */}
 			<div className="border-t bg-background/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:px-6 md:pb-3">
 				<div className="mx-auto max-w-3xl space-y-2">
+					{!atBottom && messages.length > 0 ? (
+						<div className="flex justify-end">
+							<Button variant="outline" size="sm" onClick={scrollToBottom}>
+								回到最新
+							</Button>
+						</div>
+					) : null}
 					{/* 长幅面表单/审批卡在固定浮层里滚动，避免把输入框和可操作区域顶出屏幕。 */}
 					{forms.length > 0 || permissions.length > 0 ? (
 						<div className="max-h-[50vh] space-y-2 overflow-y-auto overscroll-contain">

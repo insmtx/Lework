@@ -139,3 +139,29 @@ describe("Conversation reasoning", () => {
 		window.localStorage.clear();
 	});
 });
+
+describe("Conversation scroll to latest", () => {
+	it("上翻后出现回到最新按钮，点击后回到底部并隐藏", async () => {
+		renderConversation([
+			{ id: "m1", role: "assistant", text: "第一条" },
+			{ id: "m2", role: "assistant", text: "第二条" },
+		]);
+
+		const log = screen.getByRole("log");
+		Object.defineProperty(log, "scrollHeight", { value: 1000, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 100;
+		fireEvent.scroll(log);
+
+		const button = await screen.findByRole("button", { name: "回到最新" });
+		fireEvent.click(button);
+
+		expect(log.scrollTop).toBe(1000);
+		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+
+	it("停留在底部时不显示按钮", () => {
+		renderConversation([{ id: "m1", role: "assistant", text: "第一条" }]);
+		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+});
