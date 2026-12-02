@@ -375,6 +375,55 @@ func TestDshServiceFileRoundTripAndPermissions(t *testing.T) {
 	}
 }
 
+func TestDshWriteRejectsMissingURLOrToken(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	tests := []struct {
+		name string
+		info DshInfo
+	}{
+		{name: "missing url", info: DshInfo{Token: "secret"}},
+		{name: "missing token", info: DshInfo{URL: "http://127.0.0.1:4098"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := WriteDsh(tt.info); err == nil {
+				t.Fatal("WriteDsh() error = nil, want validation error")
+			}
+		})
+	}
+}
+
+func TestDshReadRejectsInvalidContent(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+	}{
+		{name: "missing url", payload: `{"token":"secret"}`},
+		{name: "missing token", payload: `{"url":"http://127.0.0.1:4098"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stateHome := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", stateHome)
+			path, err := statePath(dshFileName)
+			if err != nil {
+				t.Fatalf("statePath() error = %v", err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatalf("create dsh state dir: %v", err)
+			}
+			if err := os.WriteFile(path, []byte(tt.payload), 0o600); err != nil {
+				t.Fatalf("write dsh service file: %v", err)
+			}
+
+			if _, err := ReadDsh(); err == nil {
+				t.Fatal("ReadDsh() error = nil, want invalid content error")
+			}
+		})
+	}
+}
+
 func TestReadOpenCodeRejectsMissingURL(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
