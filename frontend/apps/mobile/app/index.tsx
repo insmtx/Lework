@@ -32,6 +32,7 @@ import {
 	resolveSelectionTarget,
 	type TaskSelection,
 } from "../src/projects/model";
+import { availableEngines, type Engine, engineLabel } from "../src/session/engine";
 import { isNearBottom } from "../src/session/scroll";
 import { nextRecentLimit, recentProjectOptions } from "../src/sessions/select";
 import type { Theme } from "../src/theme/theme";
@@ -93,8 +94,10 @@ export default function HomeScreen() {
 	// 显式选择只在本次停留有效，不自动变成默认；失效时由解析函数自动回退。
 	const [selection, setSelection] = useState<TaskSelection | null>(null);
 	const [settingDefault, setSettingDefault] = useState(false);
+	const [engine, setEngine] = useState<Engine>("opencode");
 	const [nodeSheetOpen, setNodeSheetOpen] = useState(false);
 	const [projectSheetOpen, setProjectSheetOpen] = useState(false);
+	const [engineSheetOpen, setEngineSheetOpen] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
 	const [newProjectName, setNewProjectName] = useState("");
 	const [creating, setCreating] = useState(false);
@@ -122,6 +125,9 @@ export default function HomeScreen() {
 		() => projects.nodes.find((node) => node.id === target.nodeID) ?? null,
 		[projects.nodes, target.nodeID],
 	);
+	const engineOptions = useMemo(() => availableEngines(activeNode), [activeNode]);
+	// 切换节点后旧选择可能不再受支持；发送与展示统一回落到 opencode。
+	const effectiveEngine: Engine = engineOptions.includes(engine) ? engine : "opencode";
 	const activeProject = useMemo(
 		() =>
 			target.projectKey
@@ -455,6 +461,7 @@ export default function HomeScreen() {
 				text,
 				newIdempotencyKey(nodeID, "new"),
 				attachments,
+				effectiveEngine,
 			);
 			await store.save(HOME_DRAFT_SCOPE, "");
 			setDraft("");
@@ -467,7 +474,7 @@ export default function HomeScreen() {
 		} finally {
 			setSending(false);
 		}
-	}, [settings, target, draft, attachments, store, projects]);
+	}, [settings, target, draft, attachments, store, projects, effectiveEngine]);
 
 	const pickFiles = useCallback(async () => {
 		const picked = await pickAttachments();
@@ -540,6 +547,14 @@ export default function HomeScreen() {
 								disabled={!canPickTarget || target.nodeID === null}
 								onPress={() => setProjectSheetOpen(true)}
 							/>
+							{engineOptions.length > 1 ? (
+								<ComposerChip
+									label="引擎"
+									value={engineLabel(effectiveEngine)}
+									disabled={!canPickTarget || engineOptions.length <= 1}
+									onPress={() => setEngineSheetOpen(true)}
+								/>
+							) : null}
 						</ComposerBar>
 						{attachments.length > 0 ? (
 							<View style={styles.attachments}>
@@ -660,6 +675,21 @@ export default function HomeScreen() {
 				footerAction={projectSheetAction}
 				onSelect={pickProject}
 				onClose={() => setProjectSheetOpen(false)}
+			/>
+			<OptionSheet
+				visible={engineSheetOpen}
+				title="选择引擎"
+				subtitle={nodeLabel}
+				items={engineOptions.map((option) => ({
+					key: option,
+					label: engineLabel(option),
+					selected: option === effectiveEngine,
+				}))}
+				onSelect={(option) => {
+					setEngineSheetOpen(false);
+					setEngine(option as Engine);
+				}}
+				onClose={() => setEngineSheetOpen(false)}
 			/>
 			<OptionSheet
 				visible={recentFilterOpen}

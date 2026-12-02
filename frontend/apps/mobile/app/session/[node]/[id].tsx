@@ -30,6 +30,7 @@ import {
 import { sessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
 import { findProjectForSession, projectDirectoryOnNode } from "../../../src/projects/model";
+import { hasAlwaysApproval, sessionEngine } from "../../../src/session/engine";
 import { FormCard } from "../../../src/session/form-card";
 import { MessageRow } from "../../../src/session/message-row";
 import { filterVisibleMessages } from "../../../src/session/messages";
@@ -61,9 +62,11 @@ function MessageSeparator() {
 
 function ApprovalCard({
 	permission,
+	allowAlways,
 	onReply,
 }: {
 	permission: PendingPermission;
+	allowAlways: boolean;
 	onReply: (decision: "once" | "always" | "reject", message?: string) => Promise<void>;
 }) {
 	const theme = useTheme();
@@ -122,13 +125,15 @@ function ApprovalCard({
 				>
 					<Text style={styles.primaryButtonText}>Allow once</Text>
 				</Pressable>
-				<Pressable
-					style={[styles.secondaryButton, busy && styles.disabled]}
-					disabled={busy}
-					onPress={() => void respond("always")}
-				>
-					<Text style={styles.secondaryButtonText}>Always</Text>
-				</Pressable>
+				{allowAlways ? (
+					<Pressable
+						style={[styles.secondaryButton, busy && styles.disabled]}
+						disabled={busy}
+						onPress={() => void respond("always")}
+					>
+						<Text style={styles.secondaryButtonText}>Always</Text>
+					</Pressable>
+				) : null}
 				<Pressable
 					style={[styles.rejectButton, busy && styles.disabled]}
 					disabled={busy}
@@ -239,6 +244,8 @@ export default function SessionScreen() {
 		() => nodeSessions.sessions.find((session) => session.id === sessionID) ?? null,
 		[nodeSessions.sessions, sessionID],
 	);
+	// dsh 审批只接受 accept/decline，不提供 always；按会话引擎裁剪按钮。
+	const allowAlways = hasAlwaysApproval(sessionEngine(current ?? {}));
 	const project = useMemo(
 		() => (current ? findProjectForSession(current, projects.projects) : null),
 		[current, projects.projects],
@@ -534,6 +541,7 @@ export default function SessionScreen() {
 								<ApprovalCard
 									key={permission.id}
 									permission={permission}
+									allowAlways={allowAlways}
 									onReply={(decision, message) => reply(permission.id, decision, message)}
 								/>
 							))}
