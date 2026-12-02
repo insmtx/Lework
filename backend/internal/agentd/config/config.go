@@ -158,10 +158,19 @@ func (c *Config) applyDefaults() {
 		c.Dsh.Port = defaultDshPort
 	}
 	home, err := os.UserHomeDir()
+	if err == nil {
+		c.Dsh.Home = expandHomePath(c.Dsh.Home, home)
+	}
+	// 相对 home 会在运行时按 cwd 解析，这里转绝对避免状态目录漂移；
+	// 即使拿不到 home 也要转，否则配置里的相对路径仍会漂。
+	if c.Dsh.Home != "" && !filepath.IsAbs(c.Dsh.Home) {
+		if abs, absErr := filepath.Abs(c.Dsh.Home); absErr == nil {
+			c.Dsh.Home = abs
+		}
+	}
 	if err != nil {
 		return
 	}
-	c.Dsh.Home = expandHomePath(c.Dsh.Home, home)
 	if c.WorktreeRoot == "" {
 		c.WorktreeRoot = filepath.Join(home, ".lework", "worktrees")
 	}

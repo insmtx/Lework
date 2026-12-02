@@ -236,6 +236,29 @@ func TestDshConfigExpandsHome(t *testing.T) {
 	}
 }
 
+// TestDshConfigMakesRelativeHomeAbsolute 相对 home 若不转绝对，会在运行时
+// 按 agent 的 cwd 解析，把状态目录指向不可预料的位置。
+func TestDshConfigMakesRelativeHomeAbsolute(t *testing.T) {
+	cfg := Default()
+	cfg.Dsh.Home = "dsh-home"
+	cfg.ApplyDefaults()
+	if !filepath.IsAbs(cfg.Dsh.Home) {
+		t.Fatalf("home = %q, want absolute", cfg.Dsh.Home)
+	}
+	if filepath.Base(cfg.Dsh.Home) != "dsh-home" {
+		t.Fatalf("home = %q, want to keep the dsh-home tail", cfg.Dsh.Home)
+	}
+
+	// 拿不到 home 目录时 applyDefaults 会提前返回，相对路径仍须转绝对。
+	t.Setenv("HOME", "")
+	cfg = Default()
+	cfg.Dsh.Home = "dsh-home"
+	cfg.ApplyDefaults()
+	if !filepath.IsAbs(cfg.Dsh.Home) {
+		t.Fatalf("home = %q, want absolute when HOME is unset", cfg.Dsh.Home)
+	}
+}
+
 func TestDshEnabledFollowsConfigAndDiscovery(t *testing.T) {
 	off := false
 	cfg := Default()
