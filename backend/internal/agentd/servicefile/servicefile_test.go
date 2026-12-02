@@ -352,6 +352,29 @@ func TestReadOpenCodeMissingFileIsNotExist(t *testing.T) {
 
 // 老版本只写密码、不写 URL；这种文件不能拿来 attach，必须当成不可用，
 // 否则 agent 会拿空地址去健康检查。
+func TestDshServiceFileRoundTripAndPermissions(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	info := DshInfo{URL: "http://127.0.0.1:4098/?token=abc", Token: "abc", Port: 4098, PID: 42}
+	if err := WriteDsh(info); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadDsh()
+	if err != nil || got.Token != "abc" || got.Port != 4098 {
+		t.Fatalf("read = %+v, err = %v", got, err)
+	}
+	path, _ := statePath(dshFileName)
+	fi, _ := os.Stat(path)
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o", fi.Mode().Perm())
+	}
+	if err := RemoveDsh(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDsh(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("after remove err = %v", err)
+	}
+}
+
 func TestReadOpenCodeRejectsMissingURL(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

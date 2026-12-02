@@ -38,6 +38,10 @@ const (
 	codexTokenFileName = "codex-ws-token"
 )
 
+// dshFileName lives next to the OpenCode/Codex endpoints so `lework dsh` finds
+// it by the same rules.
+const dshFileName = "dsh-service.json"
+
 // Info is the published endpoint and credential of the agent-owned OpenCode
 // service. PID identifies the agent process that wrote it, so a second agent
 // does not remove another instance's file on shutdown.
@@ -339,6 +343,81 @@ func RemoveCodex() error {
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove codex service file %s: %w", path, err)
+	}
+	return nil
+}
+
+// DshInfo is the published endpoint and credential of the agent-owned DSH
+// engine. Port and PID identify it so a same-user TUI can attach without
+// additional discovery.
+type DshInfo struct {
+	URL     string    `json:"url"`
+	Token   string    `json:"token"`
+	Port    int       `json:"port"`
+	PID     int       `json:"pid"`
+	Updated time.Time `json:"updated"`
+}
+
+// WriteDsh publishes info atomically, like WriteCodex, so a concurrent reader
+// never observes a half-written endpoint.
+func WriteDsh(info DshInfo) error {
+	if strings.TrimSpace(info.URL) == "" {
+		return errors.New("servicefile: url is required")
+	}
+	if info.Token == "" {
+		return errors.New("servicefile: token is required")
+	}
+	if info.Updated.IsZero() {
+		info.Updated = time.Now().UTC()
+	}
+
+	path, err := statePath(dshFileName)
+	if err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode dsh service file: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := writeAtomic(path, data); err != nil {
+		return fmt.Errorf("write dsh service file %s: %w", path, err)
+	}
+	return nil
+}
+
+// ReadDsh loads the published DSH endpoint. A missing file is reported as
+// fs.ErrNotExist so callers can tell "engine not running" from a broken file.
+func ReadDsh() (DshInfo, error) {
+	path, err := statePath(dshFileName)
+	if err != nil {
+		return DshInfo{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return DshInfo{}, fmt.Errorf("read dsh service file %s: %w", path, err)
+	}
+
+	var info DshInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return DshInfo{}, fmt.Errorf("decode dsh service file %s: %w", path, err)
+	}
+	if strings.TrimSpace(info.URL) == "" || info.Token == "" {
+		return DshInfo{}, fmt.Errorf("decode dsh service file %s: invalid dsh service file", path)
+	}
+	return info, nil
+}
+
+// RemoveDsh deletes the published DSH endpoint, idempotently like Remove.
+func RemoveDsh() error {
+	path, err := statePath(dshFileName)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove dsh service file %s: %w", path, err)
 	}
 	return nil
 }
