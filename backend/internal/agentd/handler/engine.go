@@ -12,8 +12,8 @@ import (
 )
 
 // engineOrder fixes the merge order for list results and node.info, so the
-// browser sees a stable opencode-then-codex sequence.
-var engineOrder = []string{engine.OpenCode, engine.Codex}
+// browser sees a stable opencode-then-dsh-then-codex sequence.
+var engineOrder = []string{engine.OpenCode, engine.DSH, engine.Codex}
 
 // maxOwnerEntries bounds the session-to-engine cache. Session ids are not
 // reused, so an unbounded cache would leak one string pair per session.

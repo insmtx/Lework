@@ -762,6 +762,25 @@ func TestCreateSessionEngine(t *testing.T) {
 		}
 	})
 
+	t.Run("dsh passed through", func(t *testing.T) {
+		env := newTestEnv(t, time.Second)
+		rec, agent, conn := env.addNode("dev-box")
+
+		got := replyOK(t, agent, conn, `{"id":"ses_new"}`)
+		httpRec := env.do(http.MethodPost, "/api/sessions",
+			`{"node_id":"`+rec.ID+`","directory":"/work","engine":"dsh"}`)
+		requireStatus(t, httpRec, http.StatusOK)
+
+		frame := waitFrame(t, got)
+		if frame.Method != "session.create" {
+			t.Fatalf("method = %q, want session.create", frame.Method)
+		}
+		params := decodeParams(t, frame)
+		if params["directory"] != "/work" || params["engine"] != "dsh" {
+			t.Fatalf("params = %v, want directory /work engine dsh", params)
+		}
+	})
+
 	t.Run("omitted engine stays absent", func(t *testing.T) {
 		env := newTestEnv(t, time.Second)
 		rec, agent, conn := env.addNode("dev-box")
@@ -779,14 +798,16 @@ func TestCreateSessionEngine(t *testing.T) {
 	})
 
 	t.Run("invalid engine rejected", func(t *testing.T) {
-		env := newTestEnv(t, time.Second)
-		rec, agent, _ := env.addNode("dev-box")
+		for _, engine := range []string{"other", "bash"} {
+			env := newTestEnv(t, time.Second)
+			rec, agent, _ := env.addNode("dev-box")
 
-		httpRec := env.do(http.MethodPost, "/api/sessions",
-			`{"node_id":"`+rec.ID+`","directory":"/work","engine":"other"}`)
-		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
-		if len(agent.frames) != 0 {
-			t.Fatalf("agent received %d requests for invalid engine, want none", len(agent.frames))
+			httpRec := env.do(http.MethodPost, "/api/sessions",
+				`{"node_id":"`+rec.ID+`","directory":"/work","engine":"`+engine+`"}`)
+			requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+			if len(agent.frames) != 0 {
+				t.Fatalf("agent received %d requests for invalid engine %q, want none", len(agent.frames), engine)
+			}
 		}
 	})
 }

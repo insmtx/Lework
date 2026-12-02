@@ -264,8 +264,8 @@ func (a *API) handleListEngines(w http.ResponseWriter, r *http.Request) {
 // 路径取值先于节点查询校验：非法 engine/action 不应当借 404 暴露节点是否存在。
 func (a *API) handleEngineLifecycle(w http.ResponseWriter, r *http.Request) {
 	engine := r.PathValue("engine")
-	if engine != "opencode" && engine != "codex" {
-		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode or codex")
+	if engine != "opencode" && engine != "codex" && engine != "dsh" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, codex or dsh")
 		return
 	}
 	var method string
