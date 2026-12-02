@@ -25,6 +25,8 @@ export interface SessionSidebarProps {
 	stateOf: (nodeID: string, sessionID: string) => SessionState | undefined;
 	pendingOf: (nodeID: string, sessionID: string) => number;
 	archivedOf?: (nodeID: string, sessionID: string) => boolean;
+	/** 判断会话自上次打开后是否有新内容。 */
+	unreadOf?: (nodeID: string, sessionID: string, updatedAt: string | undefined) => boolean;
 	/** 行标记用的乐观归档状态；缺省时退回 archivedOf。 */
 	markedArchivedOf?: (nodeID: string, sessionID: string) => boolean;
 	onToggleArchived?: (nodeID: string, sessionID: string) => void;
@@ -51,6 +53,7 @@ export function SessionSidebar({
 	stateOf,
 	pendingOf,
 	archivedOf,
+	unreadOf,
 	markedArchivedOf,
 	onToggleArchived,
 	onRefresh,
@@ -78,6 +81,7 @@ export function SessionSidebar({
 			const pending = pendingOf(ref.nodeID, ref.session.id);
 			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
 			const archived = (markedArchivedOf ?? archivedOf)?.(ref.nodeID, ref.session.id) ?? false;
+			const unread = unreadOf?.(ref.nodeID, ref.session.id, ref.session.updatedAt) ?? false;
 			return (
 				<div
 					key={rowKey}
@@ -96,13 +100,21 @@ export function SessionSidebar({
 							className="flex min-w-0 flex-1 items-start gap-2 rounded-lg py-1.5 text-left"
 						>
 							<span className="min-w-0 flex-1">
-								<span
-									className={cn(
-										"block truncate text-sm font-medium",
-										archived && "text-muted-foreground line-through",
-									)}
-								>
-									{ref.session.title || ref.session.id}
+								<span className="flex min-w-0 items-center gap-1.5">
+									<span
+										className={cn(
+											"truncate text-sm font-medium",
+											archived && "text-muted-foreground line-through",
+										)}
+									>
+										{ref.session.title || ref.session.id}
+									</span>
+									{unread ? (
+										<span
+											aria-label="未读"
+											className="size-1.5 shrink-0 rounded-full bg-[var(--lework-primary)]"
+										/>
+									) : null}
 								</span>
 								<span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
 									<span

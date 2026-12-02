@@ -1,10 +1,12 @@
 "use client";
 
+import { isUnread, type Watermarks, watermarkKey } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
+import { markRead, readWatermarks } from "./read-state";
 import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
@@ -91,6 +93,7 @@ export function ControlConsole({
 
 	const [sessions, setSessions] = useState<Session[]>([]);
 	const [sessionsError, setSessionsError] = useState<string | null>(null);
+	const [watermarks, setWatermarks] = useState<Watermarks>({});
 	const [sessionsRefresh, setSessionsRefresh] = useState(0);
 	const [selectedSessionID, setSelectedSessionID] = useState<string | null>(
 		initialSessionID ?? null,
@@ -112,6 +115,9 @@ export function ControlConsole({
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
+
+	// 已读水位只在挂载时读一次，避免 SSR 与客户端首帧不一致。
+	useEffect(() => setWatermarks(readWatermarks()), []);
 
 	const selectedNode = useMemo(
 		() => nodes.find((node) => node.id === selectedNodeID) ?? null,
@@ -600,7 +606,12 @@ export function ControlConsole({
 			nodes={nodes}
 			selectedNodeID={selectedNodeID}
 			selectedSessionID={selectedSessionID}
+			unreadOf={(nodeID, sessionID, updatedAt) =>
+				isUnread(updatedAt, watermarks[watermarkKey(nodeID, sessionID)], Date.now())
+			}
 			onSelectSession={(nodeID, sessionID) => {
+				const next = markRead(watermarks, nodeID, sessionID);
+				if (next !== watermarks) setWatermarks(next);
 				// 换节点时先丢掉旧列表，避免新节点配上旧会话的目录。
 				if (nodeID !== selectedNodeID) setSessions([]);
 				setSelectedNodeID(nodeID);

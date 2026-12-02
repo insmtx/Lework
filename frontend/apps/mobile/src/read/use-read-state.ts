@@ -10,7 +10,7 @@ import {
 	serializeWatermarks,
 	type Watermarks,
 	watermarkKey,
-} from "./read-state";
+} from "@lework/api";
 
 // ignoreWriteError 是故意的：SecureStore 写入失败（设备锁定、值超长）只影响
 // 本轮之后的未读计算，不能让它冒泡到页面或者阻塞滚动。
