@@ -84,3 +84,8 @@ jobs:
 
       - name: Build control plane
         run: pnpm --filter @lework/control-plane build
+
+      - name: Build web
+        env:
+          NEXT_PUBLIC_LEWORK_API_BASE_URL: /v1
+        run: pnpm --filter @lework/web build
