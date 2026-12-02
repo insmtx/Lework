@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { ApiClient, FileReadResult } from "@lework/api";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../context";
 import { FileBrowser } from "./file-browser";
@@ -25,9 +25,15 @@ const file: FileReadResult = {
 	truncated: false,
 };
 
-function fakeClient(readFile: (node: string, directory: string, path: string) => Promise<FileReadResult>) {
+function fakeClient(
+	readFile: (node: string, directory: string, path: string) => Promise<FileReadResult>,
+) {
 	return {
-		listFiles: vi.fn().mockResolvedValue([]),
+		listFiles: vi.fn((_node: string, _dir: string, path: string) =>
+			Promise.resolve(
+				path === "" ? [{ path: "src/", type: "directory" }] : [{ path: "a.ts", type: "file" }],
+			),
+		),
 		readFile: vi.fn(readFile),
 		fileDownloadUrl: vi.fn().mockReturnValue("/api/nodes/n1/files/download"),
 	} as unknown as ApiClient;
@@ -36,7 +42,12 @@ function fakeClient(readFile: (node: string, directory: string, path: string) =>
 function renderBrowser(client: ApiClient, initialPath: string, requestKey: number) {
 	return render(
 		<ControlApiProvider client={client}>
-			<FileBrowser nodeID="n1" directory="/repo" initialPath={initialPath} requestKey={requestKey} />
+			<FileBrowser
+				nodeID="n1"
+				directory="/repo"
+				initialPath={initialPath}
+				requestKey={requestKey}
+			/>
 		</ControlApiProvider>,
 	);
 }
@@ -44,12 +55,14 @@ function renderBrowser(client: ApiClient, initialPath: string, requestKey: numbe
 afterEach(cleanup);
 
 describe("FileBrowser initialPath", () => {
-	it("打开会话里的相对路径并按父目录定位列表", async () => {
+	it("打开会话里的相对路径并懒加载展开定位", async () => {
 		const client = fakeClient(vi.fn().mockResolvedValue(file));
 		renderBrowser(client, "src/a.ts", 1);
 
 		await waitFor(() => expect(client.readFile).toHaveBeenCalledWith("n1", "/repo", "src/a.ts"));
 		expect(client.listFiles).toHaveBeenCalledWith("n1", "/repo", "src");
+		expect(await screen.findByText("src")).toBeTruthy();
+		expect(await screen.findByText("a.ts")).toBeTruthy();
 		expect(await screen.findByText("export const a = 1;")).toBeInTheDocument();
 	});
 
@@ -65,5 +78,44 @@ describe("FileBrowser initialPath", () => {
 		);
 
 		await waitFor(() => expect(client.readFile).toHaveBeenCalledTimes(2));
+	});
+
+	it("只保留最后一次点击的文件", async () => {
+		let resolveA: (value: FileReadResult) => void = () => undefined;
+		const client = fakeClient((_node, _dir, path) =>
+			path === "a.ts"
+				? new Promise<FileReadResult>((resolve) => {
+						resolveA = resolve;
+					})
+				: Promise.resolve({ ...file, path: "b.ts", content: "export const b = 2;" }),
+		);
+		vi.mocked(client.listFiles).mockResolvedValue([
+			{ path: "a.ts", type: "file" },
+			{ path: "b.ts", type: "file" },
+		]);
+		renderBrowser(client, "", 1);
+
+		fireEvent.click(await screen.findByText("a.ts"));
+		fireEvent.click(await screen.findByText("b.ts"));
+		expect(await screen.findByText("export const b = 2;")).toBeInTheDocument();
+
+		await act(async () => {
+			resolveA(file);
+		});
+		expect(screen.queryByText("export const a = 1;")).toBeNull();
+	});
+
+	it("切换节点时清空旧预览", async () => {
+		const client = fakeClient(vi.fn().mockResolvedValue(file));
+		const { rerender } = renderBrowser(client, "src/a.ts", 1);
+		expect(await screen.findByText("export const a = 1;")).toBeInTheDocument();
+
+		rerender(
+			<ControlApiProvider client={client}>
+				<FileBrowser nodeID="n2" directory="/repo" requestKey={1} />
+			</ControlApiProvider>,
+		);
+
+		await waitFor(() => expect(screen.queryByText("export const a = 1;")).toBeNull());
 	});
 });

@@ -3,27 +3,19 @@
 import { Button } from "@lework/ui/components/ui/button";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { cn } from "@lework/ui/lib/utils";
-import { ChevronRight, FileText, Folder, Loader2, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cleanName, isSafeRelative, joinPath } from "../../components/file-paths";
+import { Loader2, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FilePreview } from "../../components/file-preview";
+import { FileTree } from "../../components/file-tree";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
-import type { FileInfo, FileReadResult, NodeView, ProjectSummary } from "../../types";
+import type { FileReadResult, NodeView, ProjectSummary } from "../../types";
 import { projectNodeCanonical, resolveProjectNode } from "./project-node";
 
 /** baseName 取路径最后一段，兼容 Windows 分隔符。 */
 function baseName(path: string): string {
 	const parts = path.split(/[\\/]/).filter(Boolean);
 	return parts[parts.length - 1] ?? path;
-}
-
-/** sortEntries 保证目录在前，同级按路径稳定排序。 */
-function sortEntries(entries: FileInfo[]): FileInfo[] {
-	return [...entries].sort((a, b) => {
-		if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
-		return a.path.localeCompare(b.path);
-	});
 }
 
 /**
@@ -45,15 +37,12 @@ export function ProjectFilesView({
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [dirError, setDirError] = useState<string | null>(null);
 	const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
-	const [cache, setCache] = useState<Record<string, FileInfo[]>>({});
-	const [expanded, setExpanded] = useState<Record<string, true>>({});
-	const [pendingDirs, setPendingDirs] = useState<Record<string, true>>({});
+	const [reloadKey, setReloadKey] = useState(0);
 	const [selected, setSelected] = useState<FileReadResult | null>(null);
 	const [fileLoading, setFileLoading] = useState(false);
 	const [fileError, setFileError] = useState<string | null>(null);
-	// 节点切换或刷新后，旧请求的结果必须丢弃，避免把上一个节点的文件显示在新节点下。
+	// 节点切换或刷新后，旧的文件读取结果必须丢弃，避免显示上一个节点的内容。
 	const generation = useRef(0);
 
 	useEffect(() => {
@@ -91,64 +80,16 @@ export function ProjectFilesView({
 	);
 	const canBrowse = Boolean(selectedProjectNode?.online && canonical);
 
-	const loadDir = useCallback(
-		async (dir: string) => {
-			if (!selectedNodeID || !canonical) return;
-			const request = generation.current;
-			setPendingDirs((prev) => ({ ...prev, [dir]: true }));
-			try {
-				const entries = await client.listFiles(selectedNodeID, canonical, dir);
-				if (request !== generation.current) return;
-				setDirError(null);
-				setCache((prev) => ({ ...prev, [dir]: entries }));
-			} catch (caught) {
-				if (request !== generation.current) return;
-				setDirError(caught instanceof Error ? caught.message : "无法读取目录");
-			} finally {
-				if (request === generation.current) {
-					setPendingDirs((prev) => {
-						const next = { ...prev };
-						delete next[dir];
-						return next;
-					});
-				}
-			}
-		},
-		[canonical, client, selectedNodeID],
-	);
-
 	useEffect(() => {
 		if (!canBrowse) return;
 		generation.current += 1;
-		setCache({});
-		setExpanded({});
-		setPendingDirs({});
 		setSelected(null);
 		setFileLoading(false);
 		setFileError(null);
-		setDirError(null);
-		void loadDir("");
-	}, [canBrowse, loadDir]);
-
-	const toggleDir = (dir: string) => {
-		if (!isSafeRelative(dir)) {
-			setDirError("文件路径超出了工作区范围。");
-			return;
-		}
-		if (expanded[dir]) {
-			setExpanded((prev) => {
-				const next = { ...prev };
-				delete next[dir];
-				return next;
-			});
-			return;
-		}
-		setExpanded((prev) => ({ ...prev, [dir]: true }));
-		if (cache[dir] === undefined && !pendingDirs[dir]) void loadDir(dir);
-	};
+	}, [canBrowse, canonical, selectedNodeID]);
 
 	const openFile = async (path: string) => {
-		if (!selectedNodeID || !canonical || !isSafeRelative(path)) return;
+		if (!selectedNodeID || !canonical) return;
 		const request = generation.current;
 		setFileLoading(true);
 		setFileError(null);
@@ -165,75 +106,14 @@ export function ProjectFilesView({
 
 	const reload = () => {
 		generation.current += 1;
-		setCache({});
-		setExpanded({});
-		setPendingDirs({});
 		setSelected(null);
 		setFileLoading(false);
 		setFileError(null);
-		setDirError(null);
-		void loadDir("");
+		setReloadKey((value) => value + 1);
 	};
 
 	const nodeName = (nodeID: string) =>
 		nodes.find((node) => node.id === nodeID)?.name ?? nodeID.slice(0, 8);
-
-	const renderLevel = (dir: string, depth: number): ReactNode => {
-		const entries = cache[dir];
-		if (entries === undefined) {
-			return pendingDirs[dir] ? (
-				<div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-					<Loader2 className="size-3.5 animate-spin" /> 正在加载…
-				</div>
-			) : null;
-		}
-		if (entries.length === 0) {
-			return (
-				<p
-					className="px-3 py-2 text-xs text-muted-foreground"
-					style={{ paddingLeft: `${12 + depth * 14}px` }}
-				>
-					此目录为空
-				</p>
-			);
-		}
-		return sortEntries(entries).map((entry) => {
-			const name = cleanName(entry.path);
-			const full = joinPath(dir, entry.path);
-			const isDir = entry.type === "directory";
-			return (
-				<div key={full}>
-					<button
-						type="button"
-						onClick={() => (isDir ? toggleDir(full) : void openFile(full))}
-						className={cn(
-							"flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-xs hover:bg-muted",
-							isDir && "font-medium",
-						)}
-						style={{ paddingLeft: `${8 + depth * 14}px` }}
-					>
-						{isDir ? (
-							<ChevronRight
-								className={cn(
-									"size-3.5 shrink-0 transition-transform",
-									expanded[full] && "rotate-90",
-								)}
-							/>
-						) : (
-							<span className="size-3.5 shrink-0" />
-						)}
-						{isDir ? (
-							<Folder className="size-3.5 shrink-0 text-[var(--lework-warning)]" />
-						) : (
-							<FileText className="size-3.5 shrink-0 text-muted-foreground" />
-						)}
-						<span className="truncate font-mono">{name}</span>
-					</button>
-					{isDir && expanded[full] ? renderLevel(full, depth + 1) : null}
-				</div>
-			);
-		});
-	};
 
 	if (error) {
 		return (
@@ -332,12 +212,13 @@ export function ProjectFilesView({
 								isMobile ? "min-h-0 flex-1 border-r-0" : "w-72 shrink-0",
 							)}
 						>
-							{dirError ? (
-								<p className="border-b bg-destructive/5 px-3 py-1.5 text-[11px] text-destructive">
-									{dirError}
-								</p>
-							) : null}
-							<div className="min-h-0 flex-1 overflow-y-auto p-1.5">{renderLevel("", 0)}</div>
+							<FileTree
+								nodeID={selectedNodeID ?? ""}
+								directory={canonical ?? ""}
+								selectedPath={selected?.path}
+								onSelectFile={(path) => void openFile(path)}
+								reloadKey={reloadKey}
+							/>
 						</div>
 					)}
 
