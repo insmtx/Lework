@@ -15,7 +15,7 @@ import {
 	Workflow,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { engineLabel, hasTerminal, sessionEngine } from "../engines";
+import { engineLabel, hasAlwaysApproval, hasTerminal, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import type {
 	FormAnswerValue,
@@ -255,6 +255,7 @@ export function SessionPanel({
 					loading={loadingMessages}
 					streamConnected={streamConnected}
 					nodeConnected={(node?.connected ?? false) && !offline}
+					allowAlways={hasAlwaysApproval(engine)}
 					hasOlder={hasOlder}
 					loadingOlder={loadingOlder}
 					onLoadOlder={onLoadOlder}

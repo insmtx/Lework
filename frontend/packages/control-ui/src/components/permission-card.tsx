@@ -11,10 +11,17 @@ interface PermissionCardProps {
 	permission: PermissionRequest;
 	/** 节点离线时按钮不可点，避免把必然失败的请求发出去。 */
 	disabled?: boolean;
+	/** dsh 只接受 accept/decline，不提供 always 选项。 */
+	allowAlways?: boolean;
 	onResolve: (permission: PermissionRequest, decision: PermissionDecision) => Promise<void>;
 }
 
-export function PermissionCard({ permission, disabled, onResolve }: PermissionCardProps) {
+export function PermissionCard({
+	permission,
+	disabled,
+	allowAlways = true,
+	onResolve,
+}: PermissionCardProps) {
 	const [busy, setBusy] = useState<PermissionDecision | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
@@ -62,15 +69,17 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 							{busy === "once" ? <Loader2 className="size-3.5 animate-spin" /> : null}
 							允许一次
 						</Button>
-						<Button
-							size="sm"
-							variant="secondary"
-							onClick={() => void resolve("always")}
-							disabled={disabled || busy !== null}
-						>
-							{busy === "always" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-							总是允许
-						</Button>
+						{allowAlways ? (
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() => void resolve("always")}
+								disabled={disabled || busy !== null}
+							>
+								{busy === "always" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								总是允许
+							</Button>
+						) : null}
 						<Button
 							size="sm"
 							variant="outline"
@@ -82,7 +91,8 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 						</Button>
 					</div>
 					<p className="mt-2 text-[11px] text-[var(--lework-text-muted)]">
-						「总是允许」会保存为项目级规则；「拒绝」也会拒绝本会话中其他待处理请求。
+						{allowAlways ? "「总是允许」会保存为项目级规则；" : ""}
+						「拒绝」也会拒绝本会话中其他待处理请求。
 					</p>
 					{error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
 				</div>
