@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fileRoute } from "../config";
-import { fileBaseDirectory, resolveFileLink } from "./file-links";
+import { fileBaseDirectory, resolveFileLink, resolveWorkspaceTarget } from "./file-links";
 
 describe("resolveFileLink", () => {
 	it("相对路径按会话目录解析", () => {
@@ -75,10 +74,36 @@ describe("fileBaseDirectory", () => {
 	});
 });
 
-describe("fileRoute", () => {
-	it("节点、目录和路径都编码进 query", () => {
-		expect(fileRoute("node 1", "/repo/docs", "a b/plan.md")).toBe(
-			"/file/node%201?directory=%2Frepo%2Fdocs&path=a%20b%2Fplan.md",
-		);
+describe("resolveWorkspaceTarget", () => {
+	it("会话内的相对路径原地打开", () => {
+		expect(resolveWorkspaceTarget("src/a.ts", "/repo")).toBe("src/a.ts");
+		expect(resolveWorkspaceTarget("./docs/b.md", "/repo")).toBe("docs/b.md");
+	});
+
+	it("会话内的绝对路径转换成相对目录", () => {
+		expect(resolveWorkspaceTarget("/repo/src/a.ts", "/repo")).toBe("src/a.ts");
+		expect(resolveWorkspaceTarget("file:///repo/docs/b.md", "/repo")).toBe("docs/b.md");
+	});
+
+	it("去掉行号后缀", () => {
+		expect(resolveWorkspaceTarget("src/a.ts:12", "/repo")).toBe("src/a.ts");
+		expect(resolveWorkspaceTarget("./docs/b.md#L3", "/repo")).toBe("docs/b.md");
+	});
+
+	it("越出会话目录的路径不跳转", () => {
+		expect(resolveWorkspaceTarget("/etc/passwd", "/repo")).toBeNull();
+		expect(resolveWorkspaceTarget("/repo/../etc/passwd", "/repo")).toBeNull();
+		expect(resolveWorkspaceTarget("../../etc/passwd", "/repo")).toBeNull();
+	});
+
+	it("会话目录末尾分隔符不影响判断", () => {
+		expect(resolveWorkspaceTarget("/repo/src/a.ts", "/repo/")).toBe("src/a.ts");
+		expect(resolveWorkspaceTarget("C:\\repo\\src\\a.ts", "C:\\repo")).toBe("src/a.ts");
+	});
+
+	it("外链、锚点与空目录不处理", () => {
+		expect(resolveWorkspaceTarget("https://example.com/a.ts", "/repo")).toBeNull();
+		expect(resolveWorkspaceTarget("#section", "/repo")).toBeNull();
+		expect(resolveWorkspaceTarget("src/a.ts", "")).toBeNull();
 	});
 });

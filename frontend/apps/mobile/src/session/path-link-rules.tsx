@@ -8,7 +8,7 @@ import {
 import { Text, type TextStyle } from "react-native";
 import type { RenderFunction, RenderRules } from "react-native-markdown-display";
 
-import { findFilePathSpans } from "./file-paths";
+import { findFilePathSpans } from "@lework/api";
 
 type ResolvePath = (token: string) => string | null;
 type OpenRoute = (route: string) => void;

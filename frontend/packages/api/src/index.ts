@@ -1,4 +1,6 @@
 export * from "./archive";
+export * from "./file-links";
+export * from "./file-paths";
 export * from "./attachments";
 export type { ApiClient, RequestContext } from "./client";
 export { ApiError, createApiClient } from "./client";

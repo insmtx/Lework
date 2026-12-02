@@ -6,7 +6,7 @@ import Markdown, { renderRules } from "react-native-markdown-display";
 import { fileRoute } from "../config";
 import { type ColorScheme, darkTheme, lightTheme, type Theme } from "../theme/theme";
 import { useFontScale } from "../theme/use-theme";
-import { resolveFileLink } from "./file-links";
+import { resolveFileLink } from "@lework/api";
 import { withFilePathLinks } from "./path-link-rules";
 import { withSelectableText } from "./selectable-rules";
 
