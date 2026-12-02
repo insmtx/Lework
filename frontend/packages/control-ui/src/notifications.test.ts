@@ -37,8 +37,9 @@ afterEach(() => {
 });
 
 describe("notifyCompletion", () => {
-	it("只在页面不可见且已授权时通知", () => {
+	it("页面不可见、已开启且已授权时通知", () => {
 		setHidden(true);
+		setNotificationEnabled(true);
 		notifyCompletion("任务完成", "会话已结束");
 		expect(FakeNotification.instances).toEqual([
 			{ title: "任务完成", body: "会话已结束" },
@@ -62,14 +63,23 @@ describe("notifyCompletion", () => {
 		expect(FakeNotification.instances).toHaveLength(0);
 	});
 
-	it("开关默认开启，可按存储关闭", () => {
-		expect(isNotificationEnabled()).toBe(true);
-		setNotificationEnabled(false);
+	it("开关默认关闭，需要用户明确开启", () => {
 		expect(isNotificationEnabled()).toBe(false);
+		setNotificationEnabled(true);
+		expect(isNotificationEnabled()).toBe(true);
 	});
 });
 
 describe("notification badge", () => {
+	it("未授权时也累计角标", () => {
+		setHidden(true);
+		FakeNotification.permission = "default";
+		notifyCompletion("任务完成");
+
+		expect(document.title).toBe("(1) Lework");
+		expect(FakeNotification.instances).toHaveLength(0);
+	});
+
 	it("累加标题角标并用真实标题复位", () => {
 		bumpNotificationBadge();
 		expect(document.title).toBe("(1) Lework");

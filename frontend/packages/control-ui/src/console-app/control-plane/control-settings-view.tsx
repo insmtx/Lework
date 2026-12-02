@@ -100,7 +100,7 @@ export function ControlSettingsView({
 	const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
 	const [voices, setVoices] = useState<SpeechVoice[]>([]);
 	const [notifySupported, setNotifySupported] = useState(false);
-	const [notifyEnabled, setNotifyEnabled] = useState(true);
+	const [notifyEnabled, setNotifyEnabled] = useState(false);
 	const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
 	const [passwordBusy, setPasswordBusy] = useState(false);
 	const [passwordStatus, setPasswordStatus] = useState<{ ok: boolean; text: string } | null>(null);

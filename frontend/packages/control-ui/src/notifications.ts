@@ -6,13 +6,13 @@ const DEDUPE_LIMIT = 64;
 let badge = 0;
 const lastNotified = new Map<string, number>();
 
-/** 通知开关默认开启；存储不可用时按开启处理。 */
+/** 通知默认关闭，必须由用户在设置页明确开启并授予权限。 */
 export function isNotificationEnabled(): boolean {
 	if (typeof window === "undefined") return false;
 	try {
-		return window.localStorage.getItem(NOTIFICATION_KEY) !== "false";
+		return window.localStorage.getItem(NOTIFICATION_KEY) === "true";
 	} catch {
-		return true;
+		return false;
 	}
 }
 
@@ -36,9 +36,7 @@ export function supportsNotifications(): boolean {
  * 用户自己能看到结果，不弹通知也不增加角标。
  */
 export function notifyCompletion(title: string, body?: string, key?: string): void {
-	if (typeof window === "undefined" || !supportsNotifications()) return;
-	if (!isNotificationEnabled() || Notification.permission !== "granted") return;
-	if (!document.hidden) return;
+	if (typeof window === "undefined" || !document.hidden) return;
 
 	const now = Date.now();
 	if (key) {
@@ -52,8 +50,16 @@ export function notifyCompletion(title: string, body?: string, key?: string): vo
 		lastNotified.set(key, now);
 	}
 
-	new Notification(title, body ? { body } : undefined);
+	// 角标不需要权限：没开系统通知时，标题上的未读数量仍然有用。
 	bumpNotificationBadge();
+	if (!supportsNotifications() || !isNotificationEnabled()) return;
+	if (Notification.permission !== "granted") return;
+
+	try {
+		new Notification(title, body ? { body } : undefined);
+	} catch {
+		// 权限可能在检查与构造之间被收回；静默即可，角标已经记过。
+	}
 }
 
 function baseTitle(): string {

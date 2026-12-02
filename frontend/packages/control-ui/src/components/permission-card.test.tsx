@@ -51,6 +51,16 @@ describe("PermissionCard reject reason", () => {
 		expect(screen.queryByLabelText("拒绝理由（可选）")).toBeNull();
 	});
 
+	it("按 Esc 取消填写理由", () => {
+		render(<PermissionCard permission={permission} onResolve={vi.fn()} />);
+
+		fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
+		fireEvent.keyDown(screen.getByLabelText("拒绝理由（可选）"), { key: "Escape" });
+
+		expect(screen.getByRole("button", { name: "拒绝" })).toBeInTheDocument();
+		expect(screen.queryByLabelText("拒绝理由（可选）")).toBeNull();
+	});
+
 	it("允许一次不要求理由", async () => {
 		const onResolve = vi.fn().mockResolvedValue(undefined);
 		render(<PermissionCard permission={permission} onResolve={onResolve} />);

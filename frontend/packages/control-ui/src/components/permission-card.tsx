@@ -68,6 +68,9 @@ export function PermissionCard({ permission, disabled, onResolve }: PermissionCa
 								onChange={(event) => setReason(event.target.value)}
 								placeholder="说明拒绝原因（可选）"
 								aria-label="拒绝理由（可选）"
+								onKeyDown={(event) => {
+									if (event.key === "Escape") setRejecting(false);
+								}}
 								className="min-h-16 text-xs"
 								disabled={disabled || busy !== null}
 							/>

@@ -119,10 +119,21 @@ describe("ControlSettingsView", () => {
 		render(<ControlSettingsView />);
 
 		const toggle = await screen.findByRole("switch");
-		expect(toggle).toHaveAttribute("aria-checked", "true");
+		expect(toggle).toHaveAttribute("aria-checked", "false");
 		fireEvent.click(toggle);
 
-		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("false");
+		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("true");
+	});
+
+	it("requests permission when notifications are first enabled", async () => {
+		const requestPermission = vi.fn().mockResolvedValue("granted");
+		vi.stubGlobal("Notification", { permission: "default", requestPermission });
+		render(<ControlSettingsView />);
+
+		fireEvent.click(await screen.findByRole("switch"));
+
+		await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
+		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("true");
 	});
 
 	it("hides the notification section without browser support", () => {
