@@ -28,6 +28,7 @@ const (
 	defaultReadiness = 30 * time.Second
 	stopTimeout      = 5 * time.Second
 	stderrLimit      = 4096
+	scannerLimit     = 1 << 20
 )
 
 // modeManaged 表示 supervisor 自己拉起的子进程正在服务；本实现从不附着到
@@ -48,16 +49,17 @@ type SupervisorConfig struct {
 	Env []string
 }
 
-// Supervisor 串行化 dsh web 的启动。所有操作共用同一把锁，因此并发 Ensure
-// 不会竞态出两个进程。
+// Supervisor 串行化 dsh web 的启动与停止。startMu 覆盖整段启动等待，mu 只
+// 保护 cmd/status/exited，因此 Status 不会被一次慢启动阻塞。
 type Supervisor struct {
-	mu sync.Mutex
+	startMu sync.Mutex
 
+	mu     sync.Mutex
 	cfg    SupervisorConfig
 	status supervisor.Status
+	cmd    *exec.Cmd
+	exited chan error
 
-	cmd              *exec.Cmd
-	exited           chan error
 	readinessTimeout time.Duration
 }
 
@@ -75,53 +77,56 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	return &Supervisor{cfg: cfg}
 }
 
-// Ensure 让 dsh web 可用并返回状态。已经跟踪到运行中的进程时直接返回，
-// 绝不重复拉起。
+// Ensure 让 dsh web 可用并返回状态。已经跟踪到存活进程时直接返回，绝不重复
+// 拉起；进程已退出则清理陈旧状态后重新拉起。
 //
 // ctx 只约束启动等待；进程本身比本次调用活得久，由 Stop 结束。
 func (s *Supervisor) Ensure(ctx context.Context) (supervisor.Status, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.ensureLocked(ctx)
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	return s.ensure(ctx)
 }
 
 // Restart 先停止已跟踪的进程，再重新 Ensure。
 func (s *Supervisor) Restart(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 
-	if err := s.stopLocked(ctx); err != nil {
+	if err := s.stop(ctx); err != nil {
 		return err
 	}
-	_, err := s.ensureLocked(ctx)
+	_, err := s.ensure(ctx)
 	return err
 }
 
 // Stop 结束已跟踪的进程、删除 service file 并清空状态。重复调用是安全的。
+// 它与 Ensure 共用 startMu，因此可能等待一次进行中的启动结束后才执行。
 func (s *Supervisor) Stop(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.stopLocked(ctx)
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	return s.stop(ctx)
 }
 
-// Status 返回最近一次观察到的状态，不触碰进程。
+// Status 返回最近一次观察到的状态，只读短状态，不触碰进程。
 func (s *Supervisor) Status() supervisor.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status
 }
 
-// ensureLocked 在持有 s.mu 时执行 Ensure。
-func (s *Supervisor) ensureLocked(ctx context.Context) (supervisor.Status, error) {
-	if s.cmd != nil {
-		return s.status, nil
+// ensure 在持有 startMu 时执行一次 Ensure。慢启动期间不持 mu，Status 仍可读。
+func (s *Supervisor) ensure(ctx context.Context) (supervisor.Status, error) {
+	// 幂等路径：已跟踪的进程若已退出，running 会清掉陈旧状态与 service
+	// file 并返回 false，让本次调用重新拉起，而不是永久返回死进程快照。
+	if status, running := s.running(); running {
+		return status, nil
 	}
 
 	home := strings.TrimSpace(s.cfg.Home)
 	if home == "" {
 		defaultHome, err := DefaultHome()
 		if err != nil {
-			return s.fail(err), err
+			return s.failStart(err)
 		}
 		home = defaultHome
 	}
@@ -129,8 +134,7 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (supervisor.Status, error
 	// 路径去 stat，可能误读工作区里的同名文件。
 	if s.cfg.SeedFrom != "" {
 		if err := SeedHome(home, s.cfg.SeedFrom); err != nil {
-			err = fmt.Errorf("播种 dsh home: %w", err)
-			return s.fail(err), err
+			return s.failStart(fmt.Errorf("播种 dsh home: %w", err))
 		}
 	}
 
@@ -150,8 +154,7 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (supervisor.Status, error
 
 	if err := cmd.Start(); err != nil {
 		_ = stdoutWriter.Close()
-		err = fmt.Errorf("启动 dsh web: %w", err)
-		return s.fail(err), err
+		return s.failStart(fmt.Errorf("启动 dsh web: %w", err))
 	}
 
 	// Wait 必须由同一个人负责回收；等待结束后关闭管道让扫描协程看到 EOF。
@@ -171,33 +174,28 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (supervisor.Status, error
 	var cause error
 	select {
 	case raw := <-readyURL:
-		token, tokenErr := tokenFromURL(raw)
-		if tokenErr != nil {
-			cause = tokenErr
-			break
+		// 就绪行与退出可能同时就绪；发布前再确认进程还活着，否则会把已死
+		// 进程的地址写进 service file。
+		select {
+		case waitErr := <-exited:
+			exited = nil
+			cause = earlyExitError(waitErr)
+		default:
+			if err := s.publish(raw, cmd.Process.Pid); err != nil {
+				cause = err
+			} else {
+				s.mu.Lock()
+				s.cmd, s.exited = cmd, exited
+				s.status = supervisor.Status{Running: true, Mode: modeManaged, BaseURL: raw}
+				status := s.status
+				s.mu.Unlock()
+				return status, nil
+			}
 		}
-		info := servicefile.DshInfo{
-			URL:     raw,
-			Token:   token,
-			Port:    s.cfg.Port,
-			PID:     cmd.Process.Pid,
-			Updated: time.Now().UTC(),
-		}
-		if err := servicefile.WriteDsh(info); err != nil {
-			cause = fmt.Errorf("发布 dsh service file: %w", err)
-			break
-		}
-		s.cmd, s.exited = cmd, exited
-		s.status = supervisor.Status{Running: true, Mode: modeManaged, BaseURL: raw}
-		return s.status, nil
 	case waitErr := <-exited:
 		// 已退出就没有可等待的进程，置空避免清理阶段再次阻塞。
 		exited = nil
-		if waitErr != nil {
-			cause = fmt.Errorf("dsh web 未就绪即退出: %w", waitErr)
-		} else {
-			cause = errors.New("dsh web 未输出就绪地址即退出")
-		}
+		cause = earlyExitError(waitErr)
 	case <-timer.C:
 		cause = fmt.Errorf("dsh web 在 %s 内未就绪", s.readiness())
 	case <-ctx.Done():
@@ -216,12 +214,38 @@ func (s *Supervisor) ensureLocked(ctx context.Context) (supervisor.Status, error
 	return s.fail(cause), cause
 }
 
-// stopLocked 先清空跟踪状态再结束进程，停止失败也不会留下半死进程被当成
-// 运行中。
-func (s *Supervisor) stopLocked(ctx context.Context) error {
+// running 在 mu 下判断是否有存活进程。已退出时顺手清理陈旧状态与 service
+// file，返回 false 让调用方重新拉起。
+func (s *Supervisor) running() (supervisor.Status, bool) {
+	s.mu.Lock()
+	cmd, exited := s.cmd, s.exited
+	if cmd == nil {
+		status := s.status
+		s.mu.Unlock()
+		return status, false
+	}
+	select {
+	case <-exited:
+		s.cmd, s.exited = nil, nil
+		s.status = supervisor.Status{}
+		s.mu.Unlock()
+		_ = servicefile.RemoveDsh()
+		return supervisor.Status{}, false
+	default:
+		status := s.status
+		s.mu.Unlock()
+		return status, true
+	}
+}
+
+// stop 清空跟踪状态后结束进程并删除 service file，停止失败也不会留下半死进
+// 程被当成运行中。
+func (s *Supervisor) stop(ctx context.Context) error {
+	s.mu.Lock()
 	cmd, exited := s.cmd, s.exited
 	s.cmd, s.exited = nil, nil
 	s.status = supervisor.Status{}
+	s.mu.Unlock()
 
 	var errs []error
 	if cmd != nil && cmd.Process != nil {
@@ -240,6 +264,25 @@ func (s *Supervisor) stopLocked(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// publish 校验 token 并原子写入 service file；只有它成功后才记录运行状态。
+func (s *Supervisor) publish(raw string, pid int) error {
+	token, err := tokenFromURL(raw)
+	if err != nil {
+		return err
+	}
+	info := servicefile.DshInfo{
+		URL:     raw,
+		Token:   token,
+		Port:    s.cfg.Port,
+		PID:     pid,
+		Updated: time.Now().UTC(),
+	}
+	if err := servicefile.WriteDsh(info); err != nil {
+		return fmt.Errorf("发布 dsh service file: %w", err)
+	}
+	return nil
 }
 
 // killAndWait 结束启动失败的命令并回收，避免留下僵尸进程。
@@ -270,8 +313,26 @@ func (s *Supervisor) readiness() time.Duration {
 	return s.readinessTimeout
 }
 
+// earlyExitError 把子进程退出翻译成可读错误；退出码 0 也意味着没有就绪地址。
+func earlyExitError(waitErr error) error {
+	if waitErr != nil {
+		return fmt.Errorf("dsh web 未就绪即退出: %w", waitErr)
+	}
+	return errors.New("dsh web 未输出就绪地址即退出")
+}
+
+// failStart 在拉起前失败时清理上次崩溃可能留下的 service file，再记录错误。
+func (s *Supervisor) failStart(err error) (supervisor.Status, error) {
+	if rmErr := servicefile.RemoveDsh(); rmErr != nil {
+		err = errors.Join(err, rmErr)
+	}
+	return s.fail(err), err
+}
+
 // fail 记录错误并返回快照，使 Ensure 的返回值和 Status() 保持一致。
 func (s *Supervisor) fail(err error) supervisor.Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.status = supervisor.Status{Error: err.Error()}
 	return s.status
 }
@@ -279,6 +340,7 @@ func (s *Supervisor) fail(err error) supervisor.Status {
 // scanReadyURL 排空 stdout，并在首次看到就绪行时把 URL 交给 Ensure。
 func scanReadyURL(stdout io.Reader, out chan<- string) {
 	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), scannerLimit)
 	sent := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -290,6 +352,10 @@ func scanReadyURL(stdout io.Reader, out chan<- string) {
 			sent = true
 		default:
 		}
+	}
+	// 扫描因单行超长等原因提前结束时也要继续排空，否则管道写端会卡死。
+	if scanner.Err() != nil {
+		_, _ = io.Copy(io.Discard, stdout)
 	}
 }
 
