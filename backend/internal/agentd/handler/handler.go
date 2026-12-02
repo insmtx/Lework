@@ -572,7 +572,11 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
 		}
-		return h.listGlobalFormsMerged(ctx, p.Directory)
+		forms, err := h.listGlobalFormsMerged(ctx, p.Directory)
+		if err != nil {
+			return nil, err
+		}
+		return forms, nil
 
 	case "form.reply":
 		var p FormReplyParams
@@ -1346,13 +1350,19 @@ func (h *Handler) listGlobalFormsMerged(ctx context.Context, directory string) (
 	if err != nil {
 		return nil, err
 	}
+	// 与 OpenCode 基础列表使用同一份解析后的目录；空目录保留“列出全部”语义。
+	resolved := ""
+	if directory != "" {
+		resolved = resolvePath(directory)
+	}
 	out := base
 	seen := make(map[string]struct{}, len(base))
 	for _, form := range base {
-		seen[formKey(directory, form)] = struct{}{}
+		seen[formKey(resolved, form)] = struct{}{}
 	}
 
 	var errs []error
+	attempted := 0
 	for _, name := range engineOrder {
 		if name == engine.OpenCode {
 			continue
@@ -1365,13 +1375,14 @@ func (h *Handler) listGlobalFormsMerged(ctx context.Context, directory string) (
 		if !ok {
 			continue
 		}
-		forms, err := lister.ListGlobalForms(ctx, directory)
+		attempted++
+		forms, err := lister.ListGlobalForms(ctx, resolved)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
 		for _, form := range forms {
-			key := formKey(directory, form)
+			key := formKey(resolved, form)
 			if _, ok := seen[key]; ok {
 				continue
 			}
@@ -1379,7 +1390,7 @@ func (h *Handler) listGlobalFormsMerged(ctx context.Context, directory string) (
 			out = append(out, form)
 		}
 	}
-	if len(out) == 0 && len(errs) > 0 {
+	if len(out) == 0 && attempted > 0 && len(errs) == attempted {
 		return nil, errors.Join(errs...)
 	}
 	return out, nil

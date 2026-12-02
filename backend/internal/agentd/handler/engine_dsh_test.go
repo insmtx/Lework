@@ -35,13 +35,16 @@ type fakeBackend struct {
 	createdDirectory string
 	created          opencode.Session
 
-	forms          []opencode.FormInfo
-	formsErr       error
-	globalForms    []opencode.FormInfo
-	globalFormsErr error
-	replyCalls     int
-	repliedFormID  string
-	repliedAnswer  map[string]any
+	forms            []opencode.FormInfo
+	formsErr         error
+	globalForms      []opencode.FormInfo
+	globalFormsErr   error
+	globalDirectory  string
+	replyCalls       int
+	repliedSessionID string
+	repliedFormID    string
+	repliedDirectory string
+	repliedAnswer    map[string]any
 }
 
 func (f *fakeBackend) ListChildSessions(_ context.Context, parentID string) ([]opencode.Session, error) {
@@ -60,17 +63,20 @@ func (f *fakeBackend) ListForms(_ context.Context, _ string) ([]opencode.FormInf
 	return f.forms, f.formsErr
 }
 
-func (f *fakeBackend) ListGlobalForms(_ context.Context, _ string) ([]opencode.FormInfo, error) {
+func (f *fakeBackend) ListGlobalForms(_ context.Context, directory string) ([]opencode.FormInfo, error) {
+	f.globalDirectory = directory
 	return f.globalForms, f.globalFormsErr
 }
 
 func (f *fakeBackend) ReplyForm(
 	_ context.Context,
-	_, formID, _ string,
+	sessionID, formID, directory string,
 	answer map[string]any,
 ) error {
 	f.replyCalls++
+	f.repliedSessionID = sessionID
 	f.repliedFormID = formID
+	f.repliedDirectory = directory
 	f.repliedAnswer = answer
 	return nil
 }
@@ -213,12 +219,16 @@ func TestFormReplyUsesReplier(t *testing.T) {
 	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
 
 	_, err := h.Handle(context.Background(), "form.reply",
-		json.RawMessage(`{"session_id":"session-1","form_id":"f1","answer":{"q0":"a"}}`))
+		json.RawMessage(`{"session_id":"session-1","form_id":"f1","directory":"/work/foo","answer":{"q0":"a"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backend.replyCalls != 1 || backend.repliedFormID != "f1" || backend.repliedAnswer["q0"] != "a" {
-		t.Fatalf("dsh reply = %d/%q/%#v, want 1/f1/a", backend.replyCalls, backend.repliedFormID, backend.repliedAnswer)
+	if backend.replyCalls != 1 || backend.repliedSessionID != "session-1" ||
+		backend.repliedFormID != "f1" || backend.repliedDirectory != "/work/foo" ||
+		backend.repliedAnswer["q0"] != "a" {
+		t.Fatalf("dsh reply = %d/%q/%q/%q/%#v, want forwarded args",
+			backend.replyCalls, backend.repliedSessionID, backend.repliedFormID,
+			backend.repliedDirectory, backend.repliedAnswer)
 	}
 	if oc.replyFormCalls != 0 {
 		t.Fatalf("opencode reply calls = %d, want 0", oc.replyFormCalls)
@@ -226,15 +236,19 @@ func TestFormReplyUsesReplier(t *testing.T) {
 }
 
 func TestFormGlobalListMergesDshWhenOpencodeFails(t *testing.T) {
+	directory := t.TempDir()
 	oc := &fakeOpenCode{locationFormsErr: errors.New("boom")}
 	backend := &fakeBackend{globalForms: []opencode.FormInfo{{ID: "dsh-form", SessionID: "global"}}}
 	h := New(oc, fakeSupervisor{})
 	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
 
-	result, err := h.Handle(context.Background(), "form.global_list",
-		json.RawMessage(`{"directory":"/work/foo"}`))
+	params, _ := json.Marshal(map[string]string{"directory": directory})
+	result, err := h.Handle(context.Background(), "form.global_list", params)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := resolvePath(directory); backend.globalDirectory != want {
+		t.Fatalf("dsh directory = %q, want resolved %q", backend.globalDirectory, want)
 	}
 	forms, ok := result.([]opencode.FormInfo)
 	if !ok || len(forms) != 1 || forms[0].ID != "dsh-form" {
@@ -243,14 +257,37 @@ func TestFormGlobalListMergesDshWhenOpencodeFails(t *testing.T) {
 }
 
 func TestFormGlobalListEmptyAndAllFail(t *testing.T) {
+	errDshList := errors.New("dsh down")
 	oc := &fakeOpenCode{locationFormsErr: errors.New("boom")}
-	backend := &fakeBackend{globalFormsErr: errors.New("dsh down")}
+	backend := &fakeBackend{globalFormsErr: errDshList}
 	h := New(oc, fakeSupervisor{})
 	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
 
 	result, err := h.Handle(context.Background(), "form.global_list", json.RawMessage(`{}`))
-	if err == nil {
-		t.Fatalf("result = %#v, want joined error", result)
+	if result != nil {
+		t.Fatalf("result = %#v, want nil", result)
+	}
+	if !errors.Is(err, errDshList) {
+		t.Fatalf("err = %v, want wrapping %v", err, errDshList)
+	}
+}
+
+func TestFormGlobalListPartialListerSuccess(t *testing.T) {
+	// 一个引擎返回空、另一个失败时不算全失败，不应整体报错。
+	oc := &fakeOpenCode{locationFormsErr: errors.New("boom")}
+	backend := &fakeBackend{}
+	failing := &fakeBackend{globalFormsErr: errors.New("codex down")}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
+	h.AddEngine(engine.Codex, failing, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "form.global_list", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms, ok := result.([]opencode.FormInfo)
+	if !ok || len(forms) != 0 {
+		t.Fatalf("result = %#v, want empty slice", result)
 	}
 }
 
