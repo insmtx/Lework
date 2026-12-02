@@ -289,10 +289,13 @@ var ErrUnknownMethod = errors.New("agentd: unknown method")
 // Handler dispatches one request at a time to the OpenCode API or supervisor.
 // It never logs params, so prompt text stays out of agent logs.
 type Handler struct {
-	opencode    OpenCodeAPI
-	supervisor  SupervisorAPI
-	idempotency *idempotencyStore
-	pty         *ptyManager
+	opencode OpenCodeAPI
+	// openCodeTerminals wraps opencode so terminal callers never touch the raw
+	// client and every engine is reached through the same interface.
+	openCodeTerminals opencode.TerminalBackend
+	supervisor        SupervisorAPI
+	idempotency       *idempotencyStore
+	pty               *ptyManager
 	// workspaceRoots confines session.create and file/PTY access when non-empty.
 	// Roots come from config.Config.WorkspaceRoots, which Validate already
 	// required to be absolute.
@@ -325,13 +328,14 @@ func WithWorkspaceRoots(roots ...string) Option {
 // OpenCode engine is registered by default so existing callers are unchanged.
 func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 	h := &Handler{
-		opencode:     openCode,
-		supervisor:   service,
-		idempotency:  newIdempotencyStore(idempotencyTTL),
-		pty:          newPTYManager(),
-		engines:      map[string]engine.SessionBackend{engine.OpenCode: openCode},
-		engineSupers: map[string]SupervisorAPI{engine.OpenCode: service},
-		owners:       newOwnerCache(maxOwnerEntries),
+		opencode:          openCode,
+		openCodeTerminals: opencode.NewTerminalBackend(openCode),
+		supervisor:        service,
+		idempotency:       newIdempotencyStore(idempotencyTTL),
+		pty:               newPTYManager(),
+		engines:           map[string]engine.SessionBackend{engine.OpenCode: openCode},
+		engineSupers:      map[string]SupervisorAPI{engine.OpenCode: service},
+		owners:            newOwnerCache(maxOwnerEntries),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -350,7 +354,18 @@ func (h *Handler) PTYEvents() <-chan protocol.Event {
 // the control-plane connection ends so a dropped agent cannot leave shell
 // processes behind.
 func (h *Handler) ClosePTYs() {
-	h.pty.closeAll(h.opencode)
+	h.pty.closeAll()
+}
+
+// terminalBackend resolves the terminal owner for a session; OpenCode always
+// routes through the wrapper so callers never touch the raw client.
+func (h *Handler) terminalBackend(sessionID string) (opencode.TerminalBackend, bool) {
+	name := h.sessionEngineName(sessionID)
+	if name == engine.OpenCode {
+		return h.openCodeTerminals, true
+	}
+	tb, ok := h.engines[name].(opencode.TerminalBackend)
+	return tb, ok
 }
 
 // Handle executes method with params and returns the value the runner should
@@ -936,8 +951,10 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 	if p.SessionID == "" {
 		return nil, errors.New("pty.create: session_id is required")
 	}
-	// PTYs are an OpenCode feature; reject before confinement touches OpenCode.
-	if h.sessionEngineName(p.SessionID) == engine.Codex {
+	// Resolve the owner before confinement touches OpenCode. Codex has no
+	// TerminalBackend, so it and any engine without one fail here.
+	backend, ok := h.terminalBackend(p.SessionID)
+	if !ok {
 		return nil, ErrEngineUnsupported
 	}
 	if p.Directory == "" {
@@ -976,7 +993,7 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 		env = map[string]string{}
 	}
 
-	terminal, err := h.opencode.CreatePersistentTerminal(ctx, p.SessionID, opencode.CreateTerminalRequest{
+	terminal, err := backend.CreateTerminal(ctx, p.SessionID, opencode.CreateTerminalRequest{
 		Command: command,
 		Args:    args,
 		Cwd:     cwd,
@@ -988,13 +1005,14 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 		return nil, err
 	}
 	if terminal.ID == "" {
-		return nil, errors.New("pty.create: OpenCode returned an empty terminal id")
+		return nil, errors.New("pty.create: backend returned an empty terminal id")
 	}
 	h.pty.add(&terminalSession{
 		id:        terminal.ID,
 		sessionID: p.SessionID,
 		cols:      p.Cols,
 		rows:      p.Rows,
+		backend:   backend,
 	})
 	return terminal, nil
 }
@@ -1009,7 +1027,7 @@ func (h *Handler) attachPTY(params json.RawMessage) (any, error) {
 	if p.PTYID == "" {
 		return nil, errors.New("pty.attach: pty_id is required")
 	}
-	if err := h.pty.attach(p.PTYID, h.opencode); err != nil {
+	if err := h.pty.attach(p.PTYID); err != nil {
 		return nil, err
 	}
 	return struct {
@@ -1017,7 +1035,7 @@ func (h *Handler) attachPTY(params json.RawMessage) (any, error) {
 	}{Attached: true}, nil
 }
 
-// writePTY decodes base64 terminal input and forwards it to OpenCode.
+// writePTY decodes base64 terminal input and forwards it to the owning backend.
 func (h *Handler) writePTY(ctx context.Context, params json.RawMessage) (any, error) {
 	var p PTYWriteParams
 	if err := decodeParams("pty.write", params, &p); err != nil {
@@ -1066,7 +1084,7 @@ func (h *Handler) closePTY(params json.RawMessage) (any, error) {
 	if p.PTYID == "" {
 		return nil, errors.New("pty.close: pty_id is required")
 	}
-	h.pty.close(p.PTYID, h.opencode)
+	h.pty.close(p.PTYID)
 	return nil, nil
 }
 

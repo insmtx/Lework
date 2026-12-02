@@ -22,6 +22,11 @@ var _ FormLister = (*dsh.Backend)(nil)
 var _ GlobalFormLister = (*dsh.Backend)(nil)
 var _ FormReplier = (*dsh.Backend)(nil)
 
+// Terminal routing relies on both the real DSH backend and the test double
+// implementing the engine-facing terminal contract.
+var _ opencode.TerminalBackend = (*dsh.Backend)(nil)
+var _ opencode.TerminalBackend = (*fakeBackend)(nil)
+
 // fakeBackend embeds the interface so a test only has to override the methods
 // it exercises; an unexpected call panics on the nil embedded value.
 type fakeBackend struct {
@@ -45,6 +50,37 @@ type fakeBackend struct {
 	repliedFormID    string
 	repliedDirectory string
 	repliedAnswer    map[string]any
+
+	// terminal receives terminal lifecycle calls so pty routing can be asserted.
+	terminal *fakeTerminalBackend
+}
+
+func (f *fakeBackend) CreateTerminal(
+	ctx context.Context,
+	sessionID string,
+	req opencode.CreateTerminalRequest,
+) (opencode.PersistentTerminal, error) {
+	if f.terminal == nil {
+		return opencode.PersistentTerminal{}, errors.New("fakeBackend: no terminal backend")
+	}
+	return f.terminal.CreateTerminal(ctx, sessionID, req)
+}
+
+func (f *fakeBackend) AttachTerminal(
+	ctx context.Context,
+	sessionID, terminalID string,
+) (opencode.TerminalAttachment, error) {
+	if f.terminal == nil {
+		return nil, errors.New("fakeBackend: no terminal backend")
+	}
+	return f.terminal.AttachTerminal(ctx, sessionID, terminalID)
+}
+
+func (f *fakeBackend) CloseTerminal(ctx context.Context, sessionID, terminalID string) error {
+	if f.terminal == nil {
+		return errors.New("fakeBackend: no terminal backend")
+	}
+	return f.terminal.CloseTerminal(ctx, sessionID, terminalID)
 }
 
 func (f *fakeBackend) ListChildSessions(_ context.Context, parentID string) ([]opencode.Session, error) {

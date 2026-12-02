@@ -1345,7 +1345,7 @@ func TestPTYWriteResizeAndClose(t *testing.T) {
 	oc := &fakeOpenCode{}
 	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
 	conn := &fakeTerminalConn{}
-	h.pty.add(&terminalSession{id: "pty_1", sessionID: "ses_1", cols: 80, rows: 24, conn: conn})
+	h.pty.add(&terminalSession{id: "pty_1", sessionID: "ses_1", cols: 80, rows: 24, conn: conn, backend: h.openCodeTerminals})
 
 	writeParams, _ := json.Marshal(PTYWriteParams{PTYID: "pty_1", Data: base64.StdEncoding.EncodeToString([]byte("hi"))})
 	if _, err := h.Handle(context.Background(), "pty.write", writeParams); err != nil {
