@@ -89,12 +89,23 @@ func (c *Client) Call(ctx context.Context, method string, args any) (json.RawMes
 
 // CallKey 以指定参数名发起一元 RPC，返回 result.value 的原始字节。
 func (c *Client) CallKey(ctx context.Context, method, argKey string, args any) (json.RawMessage, error) {
+	return c.call(ctx, method, map[string]any{argKey: args})
+}
+
+// CallArgs 把 args 直接当作 payload.args；终端方法在顶层混排 agentId 与 id，
+// 走不了 Call 的单参数包装。只允许传对象类型，非对象会被 DSH 拒绝。
+func (c *Client) CallArgs(ctx context.Context, method string, args any) (json.RawMessage, error) {
+	return c.call(ctx, method, args)
+}
+
+// call 是三种入口共用的信封与响应处理，参数体由调用方决定。
+func (c *Client) call(ctx context.Context, method string, args any) (json.RawMessage, error) {
 	envelope := rpcRequest{
 		Type:   "client-request",
 		RPCID:  c.rpcID.Add(1),
 		Method: method,
 	}
-	envelope.Payload.Args = map[string]any{argKey: args}
+	envelope.Payload.Args = args
 	body, err := json.Marshal(envelope)
 	if err != nil {
 		return nil, fmt.Errorf("encode dsh %s request: %w", method, err)
@@ -185,16 +196,27 @@ func checkSuccess(resp *http.Response, path string) error {
 	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
 		return nil
 	}
-	return fmt.Errorf("dsh %s: unexpected status %s", path, resp.Status)
+	return &statusError{path: path, status: resp.StatusCode, text: resp.Status}
 }
 
-// rpcRequest 是 DSH 的一元 RPC 信封；payload.args 只有一个键，键名由方法决定。
+// statusError 保留状态码，调用方可用 errors.As 区分 404 这类语义。
+type statusError struct {
+	path   string
+	status int
+	text   string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("dsh %s: unexpected status %s", e.path, e.text)
+}
+
+// rpcRequest 是 DSH 的一元 RPC 信封；payload.args 由方法决定键名。
 type rpcRequest struct {
 	Type    string `json:"type"`
 	RPCID   uint64 `json:"rpcId"`
 	Method  string `json:"method"`
 	Payload struct {
-		Args map[string]any `json:"args"`
+		Args any `json:"args"`
 	} `json:"payload"`
 }
 
