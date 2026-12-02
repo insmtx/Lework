@@ -90,9 +90,16 @@ func (s *Stream) Next(ctx context.Context) (json.RawMessage, error) {
 		return nil, fmt.Errorf("dsh stream next: set read deadline: %w", err)
 	}
 	// ReadMessage 不感知 ctx，用即刻到期的 deadline 把阻塞的读唤醒。
+	// done 保证 Next 返回前 watchdog 已退出，否则它在返回后补设的 deadline
+	// 会毒化下一次 Next 的读（表现为健康的流偶发 i/o timeout）。
 	stop := make(chan struct{})
-	defer close(stop)
+	done := make(chan struct{})
+	defer func() {
+		close(stop)
+		<-done
+	}()
 	go func() {
+		defer close(done)
 		select {
 		case <-ctx.Done():
 			_ = s.conn.SetReadDeadline(time.Now())

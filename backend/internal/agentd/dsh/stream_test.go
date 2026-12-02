@@ -124,3 +124,82 @@ func TestStreamNextRespectsCancelledContext(t *testing.T) {
 		t.Fatal("want error on cancelled context")
 	}
 }
+
+func TestStreamNextCancelsBlockedRead(t *testing.T) {
+	up := websocket.Upgrader{}
+	upgraded := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		close(upgraded)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	s, err := c.OpenStream(context.Background(), "$events", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	<-upgraded
+
+	// ctx 在 Next 进入阻塞读之后才取消，覆盖 watchdog 唤醒路径。
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() {
+		_, err := s.Next(ctx)
+		errc <- err
+	}()
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestOpenStreamCarriesAuthCookie(t *testing.T) {
+	up := websocket.Upgrader{}
+	gotCookie := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.SetCookie(w, &http.Cookie{Name: "dsh-auth-abc", Value: "1", Path: "/"})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		case "/api/remote.mux":
+			gotCookie <- r.Header.Get("Cookie")
+			conn, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_ = conn.ReadJSON(&map[string]any{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Authenticate(context.Background(), "tok"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.OpenStream(context.Background(), "$events", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if cookie := <-gotCookie; !strings.Contains(cookie, "dsh-auth-abc=1") {
+		t.Fatalf("cookie = %q", cookie)
+	}
+}
