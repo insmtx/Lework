@@ -30,6 +30,7 @@ import {
 import { sessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
 import { findProjectForSession, projectDirectoryOnNode } from "../../../src/projects/model";
+import { engineLabel, hasAlwaysApproval, sessionEngine } from "../../../src/session/engine";
 import { FormCard } from "../../../src/session/form-card";
 import { MessageRow } from "../../../src/session/message-row";
 import { filterVisibleMessages } from "../../../src/session/messages";
@@ -61,9 +62,11 @@ function MessageSeparator() {
 
 function ApprovalCard({
 	permission,
+	allowAlways,
 	onReply,
 }: {
 	permission: PendingPermission;
+	allowAlways: boolean;
 	onReply: (decision: "once" | "always" | "reject", message?: string) => Promise<void>;
 }) {
 	const theme = useTheme();
@@ -122,13 +125,15 @@ function ApprovalCard({
 				>
 					<Text style={styles.primaryButtonText}>Allow once</Text>
 				</Pressable>
-				<Pressable
-					style={[styles.secondaryButton, busy && styles.disabled]}
-					disabled={busy}
-					onPress={() => void respond("always")}
-				>
-					<Text style={styles.secondaryButtonText}>Always</Text>
-				</Pressable>
+				{allowAlways ? (
+					<Pressable
+						style={[styles.secondaryButton, busy && styles.disabled]}
+						disabled={busy}
+						onPress={() => void respond("always")}
+					>
+						<Text style={styles.secondaryButtonText}>Always</Text>
+					</Pressable>
+				) : null}
 				<Pressable
 					style={[styles.rejectButton, busy && styles.disabled]}
 					disabled={busy}
@@ -239,6 +244,8 @@ export default function SessionScreen() {
 		() => nodeSessions.sessions.find((session) => session.id === sessionID) ?? null,
 		[nodeSessions.sessions, sessionID],
 	);
+	// dsh 审批只接受 accept/decline，不提供 always；按会话引擎裁剪按钮。
+	const allowAlways = hasAlwaysApproval(sessionEngine(current ?? {}));
 	const project = useMemo(
 		() => (current ? findProjectForSession(current, projects.projects) : null),
 		[current, projects.projects],
@@ -467,6 +474,9 @@ export default function SessionScreen() {
 				sweep={<RowSweep state={shownStatus} color={nodeColor} />}
 				status={
 					<View style={styles.topStatus}>
+						{current ? (
+							<Text style={styles.engineText}>{engineLabel(sessionEngine(current))}</Text>
+						) : null}
 						{nodeColor ? <View style={[styles.nodeDot, { backgroundColor: nodeColor }]} /> : null}
 						<SessionStatusIcon state={shownStatus} color={statusColor(theme, tone)} size={15} />
 					</View>
@@ -534,6 +544,7 @@ export default function SessionScreen() {
 								<ApprovalCard
 									key={permission.id}
 									permission={permission}
+									allowAlways={allowAlways}
 									onReply={(decision, message) => reply(permission.id, decision, message)}
 								/>
 							))}
@@ -617,6 +628,7 @@ function createStyles(theme: Theme) {
 	return StyleSheet.create({
 		screen: { flex: 1, backgroundColor: colors.background },
 		topStatus: { flexDirection: "row", alignItems: "center", gap: 5 },
+		engineText: { fontSize: 11, color: colors.textMuted },
 		nodeDot: { width: 8, height: 8, borderRadius: 4 },
 		center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
 		title: { fontSize: 18, fontWeight: "600", color: colors.text },

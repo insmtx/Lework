@@ -43,6 +43,9 @@ export interface GlobalComposerProps {
 	onPickTarget?: () => void;
 	/** 会话页标题已经写明了对象，再显示 chip 就是重复信息。 */
 	showChip?: boolean;
+	/** 可选引擎名；仅在当前节点支持多个引擎时传入。 */
+	engineLabel?: string;
+	onPickEngine?: () => void;
 	/** 会话页用它把光标预置到输入框；其它页面不传。 */
 	inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }
@@ -106,19 +109,32 @@ export function GlobalComposer(props: GlobalComposerProps) {
 	return (
 		<View style={[styles.container, { paddingBottom: baseBottom + keyboardInset }]}>
 			{props.disabledReason ? <Text style={styles.reason}>{props.disabledReason}</Text> : null}
-			{props.target && props.showChip !== false ? (
-				<Pressable disabled={!props.onPickTarget} onPress={props.onPickTarget} style={styles.chip}>
-					<Text style={styles.chipText} numberOfLines={1}>
-						{props.target.projectName}
-						{props.target.showNode === false
-							? ""
-							: props.target.nodeID
-								? ` · ${props.target.nodeName ?? props.target.nodeID}`
-								: " · 节点离线"}
-						{props.onPickTarget ? "  ▾" : ""}
-					</Text>
-				</Pressable>
-			) : null}
+			<View style={styles.chips}>
+				{props.target && props.showChip !== false ? (
+					<Pressable
+						disabled={!props.onPickTarget}
+						onPress={props.onPickTarget}
+						style={styles.chip}
+					>
+						<Text style={styles.chipText} numberOfLines={1}>
+							{props.target.projectName}
+							{props.target.showNode === false
+								? ""
+								: props.target.nodeID
+									? ` · ${props.target.nodeName ?? props.target.nodeID}`
+									: " · 节点离线"}
+							{props.onPickTarget ? "  ▾" : ""}
+						</Text>
+					</Pressable>
+				) : null}
+				{props.engineLabel ? (
+					<Pressable onPress={props.onPickEngine} style={styles.chip}>
+						<Text style={styles.chipText} numberOfLines={1}>
+							引擎 · {props.engineLabel} ▾
+						</Text>
+					</Pressable>
+				) : null}
+			</View>
 			{props.attachments.length > 0 ? (
 				<View style={styles.attachments}>
 					{props.attachments.map((attachment, index) => (
@@ -187,7 +203,8 @@ function createStyles(theme: Theme) {
 			gap: 6,
 		},
 		reason: { fontSize: 12, color: colors.warning },
-		chip: { alignSelf: "flex-start", paddingVertical: 2 },
+		chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
+		chip: { paddingVertical: 2 },
 		chipText: { fontSize: 12, color: colors.textSecondary, maxWidth: 280 },
 		row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
 		attachments: { flexDirection: "row", flexWrap: "wrap", gap: 6 },

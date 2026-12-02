@@ -352,6 +352,78 @@ func TestReadOpenCodeMissingFileIsNotExist(t *testing.T) {
 
 // 老版本只写密码、不写 URL；这种文件不能拿来 attach，必须当成不可用，
 // 否则 agent 会拿空地址去健康检查。
+func TestDshServiceFileRoundTripAndPermissions(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	info := DshInfo{URL: "http://127.0.0.1:4098/?token=abc", Token: "abc", Port: 4098, PID: 42}
+	if err := WriteDsh(info); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadDsh()
+	if err != nil || got.Token != "abc" || got.Port != 4098 {
+		t.Fatalf("read = %+v, err = %v", got, err)
+	}
+	path, _ := statePath(dshFileName)
+	fi, _ := os.Stat(path)
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o", fi.Mode().Perm())
+	}
+	if err := RemoveDsh(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDsh(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("after remove err = %v", err)
+	}
+}
+
+func TestDshWriteRejectsMissingURLOrToken(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	tests := []struct {
+		name string
+		info DshInfo
+	}{
+		{name: "missing url", info: DshInfo{Token: "secret"}},
+		{name: "missing token", info: DshInfo{URL: "http://127.0.0.1:4098"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := WriteDsh(tt.info); err == nil {
+				t.Fatal("WriteDsh() error = nil, want validation error")
+			}
+		})
+	}
+}
+
+func TestDshReadRejectsInvalidContent(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+	}{
+		{name: "missing url", payload: `{"token":"secret"}`},
+		{name: "missing token", payload: `{"url":"http://127.0.0.1:4098"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stateHome := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", stateHome)
+			path, err := statePath(dshFileName)
+			if err != nil {
+				t.Fatalf("statePath() error = %v", err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatalf("create dsh state dir: %v", err)
+			}
+			if err := os.WriteFile(path, []byte(tt.payload), 0o600); err != nil {
+				t.Fatalf("write dsh service file: %v", err)
+			}
+
+			if _, err := ReadDsh(); err == nil {
+				t.Fatal("ReadDsh() error = nil, want invalid content error")
+			}
+		})
+	}
+}
+
 func TestReadOpenCodeRejectsMissingURL(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

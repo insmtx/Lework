@@ -1,4 +1,4 @@
-// Package engine 定义节点 agent 可替换的执行引擎（OpenCode、Codex）共享的
+// Package engine 定义节点 agent 可替换的执行引擎（OpenCode、DSH、Codex）共享的
 // 会话后端与事件源契约，让上层不必关心具体引擎。
 package engine
 
@@ -14,6 +14,7 @@ import (
 // 支持的引擎名称；Session.Engine 使用这些值。
 const (
 	OpenCode = "opencode"
+	DSH      = "dsh"
 	Codex    = "codex"
 )
 

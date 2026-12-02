@@ -169,9 +169,9 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Engine = strings.TrimSpace(req.Engine)
 	switch req.Engine {
-	case "", "opencode", "codex":
+	case "", "opencode", "dsh", "codex":
 	default:
-		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode or codex")
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh or codex")
 		return
 	}
 	if !a.allowNode(w, r, req.NodeID) {

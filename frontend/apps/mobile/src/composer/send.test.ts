@@ -41,6 +41,9 @@ describe("sendToProject", () => {
 		await sendToProject(client, "n1", "/w", "hi", "k1", [], "codex");
 		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "codex");
 
+		await sendToProject(client, "n1", "/w", "hi", "k1", [], "dsh");
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "dsh");
+
 		await sendToProject(client, "n1", "/w", "hi", "k1");
 		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", undefined);
 	});

@@ -12,8 +12,8 @@ import (
 )
 
 // engineOrder fixes the merge order for list results and node.info, so the
-// browser sees a stable opencode-then-codex sequence.
-var engineOrder = []string{engine.OpenCode, engine.Codex}
+// browser sees a stable opencode-then-dsh-then-codex sequence.
+var engineOrder = []string{engine.OpenCode, engine.DSH, engine.Codex}
 
 // maxOwnerEntries bounds the session-to-engine cache. Session ids are not
 // reused, so an unbounded cache would leak one string pair per session.
@@ -105,7 +105,8 @@ func (c *ownerCache) put(sessionID, name string) {
 }
 
 // sessionEngineName resolves the engine for a session id: a cached owner wins,
-// then the OpenCode "ses_" prefix, then the Codex UUID shape.
+// then the OpenCode "ses_" prefix, then the DSH "session-" prefix when DSH is
+// registered, then the Codex UUID shape.
 func (h *Handler) sessionEngineName(sessionID string) string {
 	if name, ok := h.owners.get(sessionID); ok {
 		if _, registered := h.engines[name]; registered {
@@ -114,6 +115,13 @@ func (h *Handler) sessionEngineName(sessionID string) string {
 	}
 	if strings.HasPrefix(sessionID, "ses_") {
 		return engine.OpenCode
+	}
+	// DSH ids are "session-<uuid>"; only claim them when the engine exists so
+	// an OpenCode-only node keeps its previous routing.
+	if strings.HasPrefix(sessionID, "session-") {
+		if _, ok := h.engines[engine.DSH]; ok {
+			return engine.DSH
+		}
 	}
 	if isSessionUUID(sessionID) {
 		if _, ok := h.engines[engine.Codex]; ok {
@@ -131,6 +139,30 @@ func (h *Handler) sessionEngine(sessionID string) engine.SessionBackend {
 		return backend
 	}
 	return h.engines[engine.OpenCode]
+}
+
+// ChildSessionLister is implemented by backends that expose a child-session
+// tree without an OpenCode-style directory argument.
+type ChildSessionLister interface {
+	ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error)
+}
+
+// FormLister is implemented by backends that expose pending forms for a
+// session; form.list prefers it over the OpenCode client.
+type FormLister interface {
+	ListForms(ctx context.Context, sessionID string) ([]opencode.FormInfo, error)
+}
+
+// GlobalFormLister is implemented by backends that expose location-level
+// forms; form.global_list merges it with the OpenCode base list.
+type GlobalFormLister interface {
+	ListGlobalForms(ctx context.Context, directory string) ([]opencode.FormInfo, error)
+}
+
+// FormReplier is implemented by backends that answer a pending form; form.reply
+// prefers it over the OpenCode client.
+type FormReplier interface {
+	ReplyForm(ctx context.Context, sessionID, formID, directory string, answer map[string]any) error
 }
 
 // isSessionUUID reports the 8-4-4-4-12 shape only; the handler does not need to

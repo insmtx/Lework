@@ -34,6 +34,8 @@ interface ConversationProps {
 	streamConnected: boolean;
 	/** 节点是否在线决定请求能否成功，是真正的发送开关。 */
 	nodeConnected: boolean;
+	/** dsh 只接受 accept/decline，不提供 always 选项。 */
+	allowAlways?: boolean;
 	hasOlder: boolean;
 	loadingOlder: boolean;
 	onLoadOlder: () => Promise<void>;
@@ -186,6 +188,7 @@ export function Conversation({
 	loading,
 	streamConnected,
 	nodeConnected,
+	allowAlways = true,
 	hasOlder,
 	loadingOlder,
 	onLoadOlder,
@@ -301,6 +304,7 @@ export function Conversation({
 									key={permission.id}
 									permission={permission}
 									disabled={!nodeConnected}
+									allowAlways={allowAlways}
 									onResolve={onResolvePermission}
 								/>
 							))}

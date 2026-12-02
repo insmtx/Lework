@@ -1,27 +1,34 @@
 import type { NodeView, Session } from "./types";
 
-export type Engine = "opencode" | "codex";
+export type Engine = "opencode" | "dsh" | "codex";
 
 /** sessionEngine 返回会话所属引擎；老控制面/老会话缺省 opencode。 */
 export function sessionEngine(session: Pick<Session, "engine">): Engine {
-	return session.engine === "codex" ? "codex" : "opencode";
+	return session.engine === "dsh" ? "dsh" : session.engine === "codex" ? "codex" : "opencode";
 }
 
-/** engineLabel 是徽标文案：OpenCode / Codex。 */
+/** engineLabel 是徽标文案：OpenCode / DSH / Codex。 */
 export function engineLabel(engine: Engine): string {
+	if (engine === "dsh") return "DSH";
 	return engine === "codex" ? "Codex" : "OpenCode";
 }
 
-/** availableEngines 列出节点可选引擎；含 engine.codex capability 时才加 codex。 */
+/** availableEngines 列出节点可选引擎，顺序为 opencode、dsh、codex。 */
 export function availableEngines(
 	node: Pick<NodeView, "capabilities"> | null | undefined,
 ): Engine[] {
-	// opencode 是默认引擎，老 agent 不上报 capability 也始终可选。
-	if (node?.capabilities?.includes("engine.codex")) return ["opencode", "codex"];
-	return ["opencode"];
+	const engines: Engine[] = ["opencode"];
+	if (node?.capabilities?.includes("engine.dsh")) engines.push("dsh");
+	if (node?.capabilities?.includes("engine.codex")) engines.push("codex");
+	return engines;
 }
 
-/** hasTerminal 表示该引擎会话是否有终端入口（codex 无 PTY）。 */
+/** hasTerminal 表示该引擎会话是否有终端入口（codex 无 PTY，dsh 有原生终端）。 */
 export function hasTerminal(engine: Engine): boolean {
 	return engine !== "codex";
+}
+
+/** hasAlwaysApproval 表示审批是否提供 always 选项；dsh 只接受 accept/decline。 */
+export function hasAlwaysApproval(engine: Engine): boolean {
+	return engine !== "dsh";
 }

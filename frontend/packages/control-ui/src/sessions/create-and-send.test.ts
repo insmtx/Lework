@@ -66,5 +66,8 @@ describe("createSessionAndSend", () => {
 
 		await createSessionAndSend(client, input({ files: [], engine: "codex" }));
 		expect(client.createSession).toHaveBeenCalledWith("n1", "/work/demo", "codex");
+
+		await createSessionAndSend(client, input({ files: [], engine: "dsh" }));
+		expect(client.createSession).toHaveBeenLastCalledWith("n1", "/work/demo", "dsh");
 	});
 });

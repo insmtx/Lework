@@ -70,3 +70,24 @@ describe("PermissionCard reject reason", () => {
 		await waitFor(() => expect(onResolve).toHaveBeenCalledWith(permission, "once", undefined));
 	});
 });
+
+describe("PermissionCard allowAlways", () => {
+	it("allowAlways=false 时隐藏总是允许，保留允许一次与拒绝", () => {
+		render(
+			<PermissionCard
+				permission={permission}
+				allowAlways={false}
+				onResolve={async () => undefined}
+			/>,
+		);
+		expect(screen.getByRole("button", { name: "允许一次" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "拒绝" })).toBeInTheDocument();
+		expect(screen.queryByText("总是允许")).toBeNull();
+		expect(screen.getByText("「拒绝」也会拒绝本会话中其他待处理请求。")).toBeInTheDocument();
+	});
+
+	it("省略 allowAlways 时显示总是允许", () => {
+		render(<PermissionCard permission={permission} onResolve={async () => undefined} />);
+		expect(screen.getByText("总是允许")).toBeInTheDocument();
+	});
+});

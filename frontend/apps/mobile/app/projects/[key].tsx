@@ -22,12 +22,14 @@ import {
 	resolveTarget,
 } from "../../src/projects/model";
 import { useProjectSchedules } from "../../src/schedules/use-project-schedules";
+import { availableEngines, type Engine, engineLabel } from "../../src/session/engine";
 import { useProjectSessions } from "../../src/sessions/use-project-sessions";
 import type { Theme } from "../../src/theme/theme";
 import { useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
 import { GlobalComposer } from "../../src/ui/global-composer";
 import { LoadingScreen } from "../../src/ui/loading";
+import { OptionSheet } from "../../src/ui/option-sheet";
 import { SchedulePanel } from "../../src/ui/schedule-panel";
 import { SessionRow } from "../../src/ui/session-row";
 
@@ -92,6 +94,16 @@ export default function ProjectScreen() {
 	const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
 	const [sending, setSending] = useState(false);
 	const [pickerOpen, setPickerOpen] = useState(false);
+	const [engine, setEngine] = useState<Engine>("opencode");
+	const [engineSheetOpen, setEngineSheetOpen] = useState(false);
+
+	const targetNode = useMemo(
+		() => nodes.find((node) => node.id === nodeID) ?? null,
+		[nodes, nodeID],
+	);
+	const engineOptions = useMemo(() => availableEngines(targetNode), [targetNode]);
+	// 项目主节点可以切换；选中的引擎在当前节点不支持时回到 opencode。
+	const effectiveEngine: Engine = engineOptions.includes(engine) ? engine : "opencode";
 
 	useEffect(() => {
 		if (!hasScope) {
@@ -139,6 +151,7 @@ export default function ProjectScreen() {
 				text,
 				newIdempotencyKey(nodeID, "new"),
 				attachments,
+				effectiveEngine,
 			);
 			await store.save({ projectKey: scopeProjectKey, nodeID: scopeNodeID }, "");
 			setDraft("");
@@ -159,6 +172,7 @@ export default function ProjectScreen() {
 		scopeNodeID,
 		draft,
 		attachments,
+		effectiveEngine,
 		store,
 		sessions,
 	]);
@@ -310,6 +324,23 @@ export default function ProjectScreen() {
 				attachments={attachments}
 				onPickAttachments={() => void pickFiles()}
 				onRemoveAttachment={removeAttachment}
+				engineLabel={engineOptions.length > 1 ? engineLabel(effectiveEngine) : undefined}
+				onPickEngine={() => setEngineSheetOpen(true)}
+			/>
+
+			<OptionSheet
+				visible={engineSheetOpen}
+				title="选择引擎"
+				items={engineOptions.map((option) => ({
+					key: option,
+					label: engineLabel(option),
+					selected: option === effectiveEngine,
+				}))}
+				onSelect={(key) => {
+					setEngineSheetOpen(false);
+					setEngine(key as Engine);
+				}}
+				onClose={() => setEngineSheetOpen(false)}
 			/>
 
 			<Modal

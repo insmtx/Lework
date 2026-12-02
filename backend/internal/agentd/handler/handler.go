@@ -289,10 +289,13 @@ var ErrUnknownMethod = errors.New("agentd: unknown method")
 // Handler dispatches one request at a time to the OpenCode API or supervisor.
 // It never logs params, so prompt text stays out of agent logs.
 type Handler struct {
-	opencode    OpenCodeAPI
-	supervisor  SupervisorAPI
-	idempotency *idempotencyStore
-	pty         *ptyManager
+	opencode OpenCodeAPI
+	// openCodeTerminals wraps opencode so terminal callers never touch the raw
+	// client and every engine is reached through the same interface.
+	openCodeTerminals opencode.TerminalBackend
+	supervisor        SupervisorAPI
+	idempotency       *idempotencyStore
+	pty               *ptyManager
 	// workspaceRoots confines session.create and file/PTY access when non-empty.
 	// Roots come from config.Config.WorkspaceRoots, which Validate already
 	// required to be absolute.
@@ -325,13 +328,14 @@ func WithWorkspaceRoots(roots ...string) Option {
 // OpenCode engine is registered by default so existing callers are unchanged.
 func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 	h := &Handler{
-		opencode:     openCode,
-		supervisor:   service,
-		idempotency:  newIdempotencyStore(idempotencyTTL),
-		pty:          newPTYManager(),
-		engines:      map[string]engine.SessionBackend{engine.OpenCode: openCode},
-		engineSupers: map[string]SupervisorAPI{engine.OpenCode: service},
-		owners:       newOwnerCache(maxOwnerEntries),
+		opencode:          openCode,
+		openCodeTerminals: opencode.NewTerminalBackend(openCode),
+		supervisor:        service,
+		idempotency:       newIdempotencyStore(idempotencyTTL),
+		pty:               newPTYManager(),
+		engines:           map[string]engine.SessionBackend{engine.OpenCode: openCode},
+		engineSupers:      map[string]SupervisorAPI{engine.OpenCode: service},
+		owners:            newOwnerCache(maxOwnerEntries),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -350,7 +354,18 @@ func (h *Handler) PTYEvents() <-chan protocol.Event {
 // the control-plane connection ends so a dropped agent cannot leave shell
 // processes behind.
 func (h *Handler) ClosePTYs() {
-	h.pty.closeAll(h.opencode)
+	h.pty.closeAll()
+}
+
+// terminalBackend resolves the terminal owner for a session; OpenCode always
+// routes through the wrapper so callers never touch the raw client.
+func (h *Handler) terminalBackend(sessionID string) (opencode.TerminalBackend, bool) {
+	name := h.sessionEngineName(sessionID)
+	if name == engine.OpenCode {
+		return h.openCodeTerminals, true
+	}
+	tb, ok := h.engines[name].(opencode.TerminalBackend)
+	return tb, ok
 }
 
 // Handle executes method with params and returns the value the runner should
@@ -443,6 +458,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 				return nil, err
 			}
 		}
+		if lister, ok := h.sessionEngine(parentID).(ChildSessionLister); ok {
+			return lister.ListChildSessions(ctx, parentID)
+		}
 		return h.opencode.ListChildSessions(ctx, parentID, p.Directory)
 
 	case "session.create":
@@ -454,7 +472,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if name == "" {
 			name = engine.OpenCode
 		}
-		if name != engine.OpenCode && name != engine.Codex {
+		if name != engine.OpenCode && name != engine.DSH && name != engine.Codex {
 			return nil, fmt.Errorf("session.create: unknown engine %q", name)
 		}
 		backend, ok := h.engines[name]
@@ -559,6 +577,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if h.sessionEngineName(p.SessionID) == engine.Codex {
 			return []opencode.FormInfo{}, nil
 		}
+		if lister, ok := h.sessionEngine(p.SessionID).(FormLister); ok {
+			return lister.ListForms(ctx, p.SessionID)
+		}
 		return h.opencode.ListForms(ctx, p.SessionID)
 
 	case "form.global_list":
@@ -566,7 +587,11 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
 		}
-		return h.listGlobalForms(ctx, p.Directory)
+		forms, err := h.listGlobalFormsMerged(ctx, p.Directory)
+		if err != nil {
+			return nil, err
+		}
+		return forms, nil
 
 	case "form.reply":
 		var p FormReplyParams
@@ -579,6 +604,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := validateFormAnswer(p.Answer); err != nil {
 			return nil, err
 		}
+		if replier, ok := h.sessionEngine(p.SessionID).(FormReplier); ok {
+			return nil, replier.ReplyForm(ctx, p.SessionID, p.FormID, p.Directory, p.Answer)
+		}
 		return nil, h.opencode.ReplyForm(ctx, p.SessionID, p.FormID, p.Directory, p.Answer)
 
 	case "form.cancel":
@@ -588,6 +616,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		if p.SessionID == "" || p.FormID == "" {
 			return nil, errors.New("form.cancel: session_id and form_id are required")
+		}
+		if h.sessionEngineName(p.SessionID) != engine.OpenCode {
+			return nil, ErrEngineUnsupported
 		}
 		return nil, h.opencode.CancelForm(ctx, p.SessionID, p.FormID, p.Directory, p.Message)
 
@@ -920,8 +951,10 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 	if p.SessionID == "" {
 		return nil, errors.New("pty.create: session_id is required")
 	}
-	// PTYs are an OpenCode feature; reject before confinement touches OpenCode.
-	if h.sessionEngineName(p.SessionID) == engine.Codex {
+	// Resolve the owner before confinement touches OpenCode. Codex has no
+	// TerminalBackend, so it and any engine without one fail here.
+	backend, ok := h.terminalBackend(p.SessionID)
+	if !ok {
 		return nil, ErrEngineUnsupported
 	}
 	if p.Directory == "" {
@@ -960,7 +993,7 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 		env = map[string]string{}
 	}
 
-	terminal, err := h.opencode.CreatePersistentTerminal(ctx, p.SessionID, opencode.CreateTerminalRequest{
+	terminal, err := backend.CreateTerminal(ctx, p.SessionID, opencode.CreateTerminalRequest{
 		Command: command,
 		Args:    args,
 		Cwd:     cwd,
@@ -972,13 +1005,14 @@ func (h *Handler) createPTY(ctx context.Context, params json.RawMessage) (any, e
 		return nil, err
 	}
 	if terminal.ID == "" {
-		return nil, errors.New("pty.create: OpenCode returned an empty terminal id")
+		return nil, errors.New("pty.create: backend returned an empty terminal id")
 	}
 	h.pty.add(&terminalSession{
 		id:        terminal.ID,
 		sessionID: p.SessionID,
 		cols:      p.Cols,
 		rows:      p.Rows,
+		backend:   backend,
 	})
 	return terminal, nil
 }
@@ -993,7 +1027,7 @@ func (h *Handler) attachPTY(params json.RawMessage) (any, error) {
 	if p.PTYID == "" {
 		return nil, errors.New("pty.attach: pty_id is required")
 	}
-	if err := h.pty.attach(p.PTYID, h.opencode); err != nil {
+	if err := h.pty.attach(p.PTYID); err != nil {
 		return nil, err
 	}
 	return struct {
@@ -1001,7 +1035,7 @@ func (h *Handler) attachPTY(params json.RawMessage) (any, error) {
 	}{Attached: true}, nil
 }
 
-// writePTY decodes base64 terminal input and forwards it to OpenCode.
+// writePTY decodes base64 terminal input and forwards it to the owning backend.
 func (h *Handler) writePTY(ctx context.Context, params json.RawMessage) (any, error) {
 	var p PTYWriteParams
 	if err := decodeParams("pty.write", params, &p); err != nil {
@@ -1050,7 +1084,7 @@ func (h *Handler) closePTY(params json.RawMessage) (any, error) {
 	if p.PTYID == "" {
 		return nil, errors.New("pty.close: pty_id is required")
 	}
-	h.pty.close(p.PTYID, h.opencode)
+	h.pty.close(p.PTYID)
 	return nil, nil
 }
 
@@ -1324,6 +1358,70 @@ func (h *Handler) listGlobalForms(ctx context.Context, directory string) ([]open
 		return h.listGlobalFormsIn(ctx, []string{resolvePath(directory)}), nil
 	}
 	return h.listGlobalFormsIn(ctx, h.formDirectories()), nil
+}
+
+// listGlobalFormsMerged 先取 OpenCode 的基础列表，再叠加其他引擎的位置级表单。
+// 单个引擎失败只跳过它；只有全部失败且结果为空时才返回合并错误，
+// 避免 dsh 的表单因为 OpenCode 故障被丢弃。
+func (h *Handler) listGlobalFormsMerged(ctx context.Context, directory string) ([]opencode.FormInfo, error) {
+	base, err := h.listGlobalForms(ctx, directory)
+	if err != nil {
+		return nil, err
+	}
+	// 与 OpenCode 基础列表使用同一份解析后的目录；空目录保留“列出全部”语义。
+	resolved := ""
+	if directory != "" {
+		resolved = resolvePath(directory)
+	}
+	out := base
+	seen := make(map[string]struct{}, len(base))
+	for _, form := range base {
+		seen[formKey(resolved, form)] = struct{}{}
+	}
+
+	var errs []error
+	attempted := 0
+	for _, name := range engineOrder {
+		if name == engine.OpenCode {
+			continue
+		}
+		backend, ok := h.engines[name]
+		if !ok {
+			continue
+		}
+		lister, ok := backend.(GlobalFormLister)
+		if !ok {
+			continue
+		}
+		attempted++
+		forms, err := lister.ListGlobalForms(ctx, resolved)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		for _, form := range forms {
+			key := formKey(resolved, form)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, form)
+		}
+	}
+	if len(out) == 0 && attempted > 0 && len(errs) == attempted {
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
+}
+
+// formKey 用目录和 id 定位一张表单；未带目录的结果回退到请求目录，
+// 这样不同来源的同一张表单只出现一次。
+func formKey(requested string, form opencode.FormInfo) string {
+	directory := form.Directory
+	if directory == "" {
+		directory = requested
+	}
+	return directory + "\x00" + form.ID
 }
 
 func (h *Handler) listGlobalFormsIn(ctx context.Context, directories []string) []opencode.FormInfo {

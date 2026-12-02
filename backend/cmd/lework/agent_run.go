@@ -26,6 +26,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/codex"
 	agentdconfig "github.com/insmtx/lework/backend/internal/agentd/config"
 	"github.com/insmtx/lework/backend/internal/agentd/credential"
+	"github.com/insmtx/lework/backend/internal/agentd/dsh"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/handler"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
@@ -116,6 +117,10 @@ type agentRuntime struct {
 	codexService *codex.Supervisor
 	codexURL     string
 	codexToken   string
+	// DSH 同样是可选引擎。字段为 nil 表示本节点未启用或未起来。
+	dsh        *dshRuntime
+	dshClient  *dsh.Client
+	dshBackend *dsh.Backend
 	// events 是实际传给 runner 的事件源：Codex 起来时是合并器，否则是 OpenCode。
 	events engine.EventSource
 	// serviceURL 是 client 实际使用的端点。附着用户共享服务时它不等于
@@ -256,6 +261,14 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 		runtime.codexToken = codexRT.token
 	}
 
+	// DSH 同理：探测或配置失败只降级，不影响 OpenCode。
+	dshRT, err := buildDshRuntime(ctx, cfg, exec.LookPath)
+	if err != nil {
+		logs.Warnf("lework-agent: dsh disabled: %s", redact(err, cfg.EnrollmentToken))
+	} else if dshRT != nil {
+		runtime.dsh = dshRT
+	}
+
 	return runtime, nil
 }
 
@@ -288,14 +301,12 @@ func (a *agentRuntime) Run(ctx context.Context) error {
 	if a.codexService != nil {
 		a.startCodex(ctx)
 	}
-
-	// 引擎列表决定 hello 上报的 capabilities：Codex 没起来就不能声称支持。
-	engines := []string{engine.OpenCode}
-	events := engine.EventSource(a.client)
-	if a.codexBackend != nil {
-		engines = append(engines, engine.Codex)
-		events = engine.NewMerger(a.client, a.codexBackend)
+	if a.dsh != nil {
+		a.startDsh(ctx)
 	}
+
+	// 引擎列表决定 hello 上报的 capabilities：只有真正起来的引擎才上报。
+	engines, events := a.mergeEngines()
 	a.events = events
 
 	logs.Infof("lework-agent: starting node %q", a.cfg.NodeName)
@@ -351,8 +362,29 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 	logs.Infof("lework-agent: codex app-server ready")
 }
 
+// mergeEngines 按 OpenCode → DSH → Codex 的顺序汇总已就绪的引擎与事件源。
+// 只有主事件源（OpenCode）始终存在；其余只在实际起来后加入。
+// 它假定 a.client 是 OpenCode 源，Run 的初始化检查已保证这一点。
+func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
+	engines := []string{engine.OpenCode}
+	sources := []engine.EventSource{a.client}
+	if a.dshBackend != nil {
+		engines = append(engines, engine.DSH)
+		sources = append(sources, a.dshBackend)
+	}
+	if a.codexBackend != nil {
+		engines = append(engines, engine.Codex)
+		sources = append(sources, a.codexBackend)
+	}
+	var events engine.EventSource = a.client
+	if len(sources) > 1 {
+		events = engine.NewMerger(sources...)
+	}
+	return engines, events
+}
+
 // Close 停止 agent 托管的子进程，避免 daemon 退出后留下孤儿进程。
-// 可重复调用：Stop 在没有受管子进程时是空操作。OpenCode 先停，Codex 后停。
+// 可重复调用：Stop 在没有受管子进程时是空操作。OpenCode 先停，DSH 次之，Codex 最后。
 func (a *agentRuntime) Close() error {
 	if a == nil || a.cfg == nil {
 		return nil
@@ -361,6 +393,7 @@ func (a *agentRuntime) Close() error {
 		stopService(a.service, a.cfg.EnrollmentToken)
 		a.unpublishService()
 	}
+	a.stopDsh()
 	a.stopCodex()
 	return nil
 }

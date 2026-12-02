@@ -129,7 +129,7 @@ export function ProjectView({
 		? (nodes.find((node) => node.id === resolved.node.node_id) ?? null)
 		: null;
 	const engines = availableEngines(targetNode);
-	const engineForSend = engines.length > 1 ? engine : undefined;
+	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
 	const onlineNodeIDs =
 		project?.nodes.filter((node) => node.online).map((node) => node.node_id) ?? [];
 	const {
