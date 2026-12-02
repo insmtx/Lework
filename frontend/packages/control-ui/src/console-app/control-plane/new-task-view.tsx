@@ -161,7 +161,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	}
 
 	const engines = availableEngines(selectedNode);
-	const engineForSend = engines.length > 1 ? engine : undefined;
+	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
 	const usableNode = Boolean(selectedNode?.connected && nodeCanCreateSession(selectedNode));
 	const hasUsableNode = nodes.some((node) => node.connected && nodeCanCreateSession(node));
 	const canSend = usableNode && Boolean(directory);

@@ -30,7 +30,7 @@ import {
 import { sessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
 import { findProjectForSession, projectDirectoryOnNode } from "../../../src/projects/model";
-import { hasAlwaysApproval, sessionEngine } from "../../../src/session/engine";
+import { engineLabel, hasAlwaysApproval, sessionEngine } from "../../../src/session/engine";
 import { FormCard } from "../../../src/session/form-card";
 import { MessageRow } from "../../../src/session/message-row";
 import { filterVisibleMessages } from "../../../src/session/messages";
@@ -474,6 +474,9 @@ export default function SessionScreen() {
 				sweep={<RowSweep state={shownStatus} color={nodeColor} />}
 				status={
 					<View style={styles.topStatus}>
+						{current ? (
+							<Text style={styles.engineText}>{engineLabel(sessionEngine(current))}</Text>
+						) : null}
 						{nodeColor ? <View style={[styles.nodeDot, { backgroundColor: nodeColor }]} /> : null}
 						<SessionStatusIcon state={shownStatus} color={statusColor(theme, tone)} size={15} />
 					</View>
@@ -625,6 +628,7 @@ function createStyles(theme: Theme) {
 	return StyleSheet.create({
 		screen: { flex: 1, backgroundColor: colors.background },
 		topStatus: { flexDirection: "row", alignItems: "center", gap: 5 },
+		engineText: { fontSize: 11, color: colors.textMuted },
 		nodeDot: { width: 8, height: 8, borderRadius: 4 },
 		center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
 		title: { fontSize: 18, fontWeight: "600", color: colors.text },
