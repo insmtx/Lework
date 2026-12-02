@@ -1,7 +1,7 @@
 import type { ContentPart, Message } from "@lework/api";
 
 import type { ProcessDisplay, ToolDisplay } from "../settings/preferences";
-import { visibleReasoning } from "./process";
+import { visibleReasoning } from "@lework/api";
 
 /**
  * messageText 优先用聚合文本；部分消息只带 parts，需要现场拼。

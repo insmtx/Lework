@@ -7,9 +7,11 @@ import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from 
 import { useEffect, useRef, useState } from "react";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
 import { useSpeech } from "../use-speech";
+import { useDisplayPreferences } from "../display-preferences";
 import { Composer } from "./composer";
 import { FormCard } from "./form-card";
 import { PermissionCard } from "./permission-card";
+import { ReasoningCard } from "./reasoning-card";
 import { ToolCardList } from "./tool-call/tool-card";
 
 interface ConversationProps {
@@ -50,10 +52,12 @@ function MessageTurn({
 	message,
 	directory,
 	onOpenFile,
+	processDisplay,
 }: {
 	message: Message;
 	directory?: string;
 	onOpenFile?: (path: string) => void;
+	processDisplay: "hidden" | "brief" | "full";
 }) {
 	const speech = useSpeech({
 		key: message.id,
@@ -142,6 +146,9 @@ function MessageTurn({
 					/>
 				</div>
 			) : null}
+			{processDisplay !== "hidden" ? (
+				<ReasoningCard message={message} mode={processDisplay === "full" ? "full" : "brief"} />
+			) : null}
 			{message.parts?.length ? <ToolCardList parts={message.parts} /> : null}
 			{message.error ? (
 				<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
@@ -174,6 +181,7 @@ export function Conversation({
 }: ConversationProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
+	const { prefs } = useDisplayPreferences();
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: new items should scroll to bottom
 	useEffect(() => {
@@ -232,6 +240,7 @@ export function Conversation({
 								message={message}
 								directory={directory}
 								onOpenFile={onOpenFile}
+								processDisplay={prefs.processDisplay}
 							/>
 						))}
 					</div>

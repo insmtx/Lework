@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../types";
 import { Conversation } from "./conversation";
@@ -114,5 +114,28 @@ describe("Conversation file links", () => {
 		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
 
 		expect(onOpenFile).toHaveBeenCalledWith("src/a.ts");
+	});
+});
+
+describe("Conversation reasoning", () => {
+	const withReasoning: Message = {
+		id: "m1",
+		role: "assistant",
+		text: "答案",
+		parts: [{ type: "reasoning", text: "先想一步" }],
+	};
+
+	it("默认展示思考过程", () => {
+		renderConversation([withReasoning]);
+		expect(screen.getByText("思考过程")).toBeTruthy();
+		expect(screen.getByText("先想一步")).toBeTruthy();
+	});
+
+	it("hidden 偏好下不渲染思考过程", async () => {
+		window.localStorage.setItem("lework-display-prefs", JSON.stringify({ processDisplay: "hidden" }));
+		renderConversation([withReasoning]);
+
+		await waitFor(() => expect(screen.queryByText("思考过程")).toBeNull());
+		window.localStorage.clear();
 	});
 });
