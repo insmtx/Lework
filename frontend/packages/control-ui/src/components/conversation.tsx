@@ -222,24 +222,29 @@ export function Conversation({
 			{/* 键盘弹出时 composer 需要贴着可视区域底部，并让开 iPhone 的 Home 指示条。 */}
 			<div className="border-t bg-background/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:px-6 md:pb-3">
 				<div className="mx-auto max-w-3xl space-y-2">
-					{/* 表单需要先回答，放在审批卡之前，顺序与会话页一致。 */}
-					{forms.map((form) => (
-						<FormCard
-							key={form.id}
-							form={form}
-							disabled={!nodeConnected}
-							onSubmit={(answer) => onSubmitForm(form, answer)}
-							onCancel={() => onCancelForm(form)}
-						/>
-					))}
-					{permissions.map((permission) => (
-						<PermissionCard
-							key={permission.id}
-							permission={permission}
-							disabled={!nodeConnected}
-							onResolve={onResolvePermission}
-						/>
-					))}
+					{/* 长幅面表单/审批卡在固定浮层里滚动，避免把输入框和可操作区域顶出屏幕。 */}
+					{forms.length > 0 || permissions.length > 0 ? (
+						<div className="max-h-[50vh] space-y-2 overflow-y-auto overscroll-contain">
+							{/* 表单需要先回答，放在审批卡之前，顺序与会话页一致。 */}
+							{forms.map((form) => (
+								<FormCard
+									key={form.id}
+									form={form}
+									disabled={!nodeConnected}
+									onSubmit={(answer) => onSubmitForm(form, answer)}
+									onCancel={() => onCancelForm(form)}
+								/>
+							))}
+							{permissions.map((permission) => (
+								<PermissionCard
+									key={permission.id}
+									permission={permission}
+									disabled={!nodeConnected}
+									onResolve={onResolvePermission}
+								/>
+							))}
+						</div>
+					) : null}
 					<Composer
 						onSend={onSend}
 						resetKey={sessionID}
