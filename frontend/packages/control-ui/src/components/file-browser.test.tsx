@@ -29,6 +29,7 @@ function fakeClient(readFile: (node: string, directory: string, path: string) =>
 	return {
 		listFiles: vi.fn().mockResolvedValue([]),
 		readFile: vi.fn(readFile),
+		fileDownloadUrl: vi.fn().mockReturnValue("/api/nodes/n1/files/download"),
 	} as unknown as ApiClient;
 }
 

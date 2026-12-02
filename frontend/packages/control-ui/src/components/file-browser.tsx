@@ -222,7 +222,11 @@ export function FileBrowser({ nodeID, directory, initialPath, requestKey }: File
 							</p>
 						</div>
 					) : (
-						<FilePreview file={selected} onBack={isMobile ? () => setSelected(null) : undefined} />
+						<FilePreview
+							file={selected}
+							onBack={isMobile ? () => setSelected(null) : undefined}
+							downloadUrl={client.fileDownloadUrl(nodeID, directory, selected.path)}
+						/>
 					)}
 				</div>
 			)}

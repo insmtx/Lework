@@ -31,7 +31,7 @@ describe("FilePreview", () => {
 		expect(screen.getByText("下载")).toBeTruthy();
 	});
 
-	it("warns instead of downloading truncated content", () => {
+	it("warns instead of offering a data-uri download for truncated content", () => {
 		render(
 			<FilePreview
 				file={{
@@ -45,5 +45,49 @@ describe("FilePreview", () => {
 		);
 		expect(screen.queryByText("下载")).toBeNull();
 		expect(screen.getByText("仅显示文件前 512 KiB。")).toBeTruthy();
+	});
+
+	it("renders markdown files as markdown", () => {
+		render(
+			<FilePreview
+				file={{
+					path: "docs/a.md",
+					encoding: "utf-8",
+					content: "# 标题\n\n正文",
+					size: 20,
+					truncated: false,
+				}}
+			/>,
+		);
+		expect(screen.getByRole("heading", { name: "标题" })).toBeTruthy();
+		expect(screen.queryByText("# 标题")).toBeNull();
+	});
+
+	it("renders images from base64 content", () => {
+		render(
+			<FilePreview
+				file={{ path: "a.png", encoding: "base64", content: "AAEC", size: 3, truncated: false }}
+			/>,
+		);
+		const image = screen.getByRole("img");
+		expect(image.getAttribute("src")).toBe("data:image/png;base64,AAEC");
+	});
+
+	it("offers a full download even when the preview is truncated", () => {
+		render(
+			<FilePreview
+				file={{
+					path: "big.md",
+					encoding: "utf-8",
+					content: "# 截断",
+					size: 900000,
+					truncated: true,
+				}}
+				downloadUrl="/api/nodes/n1/files/download?directory=%2Frepo&path=big.md"
+			/>,
+		);
+		expect(screen.getByRole("link", { name: /下载/ }).getAttribute("href")).toBe(
+			"/api/nodes/n1/files/download?directory=%2Frepo&path=big.md",
+		);
 	});
 });
