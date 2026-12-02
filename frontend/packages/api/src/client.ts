@@ -88,7 +88,11 @@ export interface ApiClient {
 	stopOpenCode(node: string): Promise<unknown>;
 	listSessions(node: string, directory?: string): Promise<Session[]>;
 	listChildSessions(node: string, session: string, directory?: string): Promise<Session[]>;
-	createSession(node: string, directory: string, engine?: "opencode" | "codex"): Promise<Session>;
+	createSession(
+		node: string,
+		directory: string,
+		engine?: "opencode" | "dsh" | "codex",
+	): Promise<Session>;
 	renameSession(node: string, session: string, title: string): Promise<unknown>;
 	deleteSession(node: string, session: string): Promise<unknown>;
 	listMessages(
