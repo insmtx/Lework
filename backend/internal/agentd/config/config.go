@@ -21,6 +21,8 @@ const (
 	defaultServiceMode    = "shared"
 	defaultCodexBinary    = "codex"
 	defaultCodexPort      = 4097
+	defaultDshBinary      = "dsh"
+	defaultDshPort        = 4098
 )
 
 // Config is the agent daemon configuration read from agent.yaml.
@@ -50,6 +52,8 @@ type Config struct {
 	OpenCode OpenCodeConfig `yaml:"opencode"`
 	// Codex configures the optional local codex app-server.
 	Codex CodexConfig `yaml:"codex"`
+	// Dsh configures the optional local dsh engine.
+	Dsh DshConfig `yaml:"dsh"`
 	// WorktreeRoot is where git worktrees are created.
 	WorktreeRoot string `yaml:"worktree_root"`
 	// RepoCacheRoot is where cloned repositories are cached.
@@ -79,6 +83,20 @@ type CodexConfig struct {
 	Port int `yaml:"port"`
 	// Env holds extra environment variables for the codex process.
 	Env map[string]string `yaml:"env"`
+}
+
+// DshConfig controls the optional local dsh engine.
+type DshConfig struct {
+	// Enabled forces the engine on/off. Nil defers to binary discovery.
+	Enabled *bool `yaml:"enabled"`
+	// Binary is the dsh executable name or absolute path.
+	Binary string `yaml:"binary"`
+	// Port is the local dsh port.
+	Port int `yaml:"port"`
+	// Home overrides the dsh state directory.
+	Home string `yaml:"home"`
+	// SeedFrom is an optional directory copied into Home on first start.
+	SeedFrom string `yaml:"seed_from"`
 }
 
 // Load reads agent.yaml from path, applies defaults, and returns the config.
@@ -133,10 +151,17 @@ func (c *Config) applyDefaults() {
 	if c.Codex.Port == 0 {
 		c.Codex.Port = defaultCodexPort
 	}
+	if c.Dsh.Binary == "" {
+		c.Dsh.Binary = defaultDshBinary
+	}
+	if c.Dsh.Port == 0 {
+		c.Dsh.Port = defaultDshPort
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return
 	}
+	c.Dsh.Home = expandHomePath(c.Dsh.Home, home)
 	if c.WorktreeRoot == "" {
 		c.WorktreeRoot = filepath.Join(home, ".lework", "worktrees")
 	}
@@ -204,4 +229,30 @@ func (c *Config) CodexEnabled() bool {
 	}
 	_, err := exec.LookPath(binary)
 	return err == nil
+}
+
+// DshEnabled reports whether the dsh engine should be wired. An explicit enabled
+// value wins; otherwise the binary must be discoverable on PATH so a missing dsh
+// never stops the agent from starting.
+func (c *Config) DshEnabled() bool {
+	if c.Dsh.Enabled != nil {
+		return *c.Dsh.Enabled
+	}
+	binary := c.Dsh.Binary
+	if binary == "" {
+		binary = defaultDshBinary
+	}
+	_, err := exec.LookPath(binary)
+	return err == nil
+}
+
+// expandHomePath 展开开头的 ~；空路径与相对路径原样返回，由运行时解析。
+func expandHomePath(path, home string) string {
+	if path == "~" {
+		return home
+	}
+	if strings.HasPrefix(path, "~/") {
+		return filepath.Join(home, path[2:])
+	}
+	return path
 }

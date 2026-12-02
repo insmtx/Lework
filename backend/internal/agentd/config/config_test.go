@@ -215,6 +215,54 @@ func TestCodexEnabledDefaultsToPathLookup(t *testing.T) {
 	}
 }
 
+func TestDshConfigDefaults(t *testing.T) {
+	cfg := Default()
+	if cfg.Dsh.Binary != "dsh" || cfg.Dsh.Port != 4098 {
+		t.Fatalf("dsh defaults = %+v", cfg.Dsh)
+	}
+	if cfg.Dsh.Enabled != nil {
+		t.Fatalf("dsh enabled must default to nil (binary discovery)")
+	}
+}
+
+func TestDshConfigExpandsHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cfg := Default()
+	cfg.Dsh.Home = "~/dsh-home"
+	cfg.ApplyDefaults()
+	if !filepath.IsAbs(cfg.Dsh.Home) || strings.Contains(cfg.Dsh.Home, "~") {
+		t.Fatalf("home = %q", cfg.Dsh.Home)
+	}
+}
+
+func TestDshEnabledFollowsConfigAndDiscovery(t *testing.T) {
+	off := false
+	cfg := Default()
+	cfg.Dsh.Enabled = &off
+	if cfg.DshEnabled() {
+		t.Fatal("explicit false must disable dsh")
+	}
+}
+
+// TestDshEnabledDefersToBinary 确认未显式配置时按二进制是否存在决定，
+// 用例用临时文件代替真实 dsh，不依赖宿主机安装。
+func TestDshEnabledDefersToBinary(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "dsh-present")
+	if err := os.WriteFile(present, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absent := filepath.Join(dir, "dsh-absent")
+
+	if cfg := (Config{Dsh: DshConfig{Binary: present}}); !cfg.DshEnabled() {
+		t.Fatalf("DshEnabled() = false, want true for %s", present)
+	}
+	if cfg := (Config{Dsh: DshConfig{Binary: absent}}); cfg.DshEnabled() {
+		t.Fatalf("DshEnabled() = true, want false for %s", absent)
+	}
+}
+
 func TestValidateRejectsBadCodexPort(t *testing.T) {
 	for _, port := range []int{-1, 0, 65536} {
 		cfg := validConfigWithCredentialFile("")
