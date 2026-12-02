@@ -147,6 +147,24 @@ type ChildSessionLister interface {
 	ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error)
 }
 
+// FormLister is implemented by backends that expose pending forms for a
+// session; form.list prefers it over the OpenCode client.
+type FormLister interface {
+	ListForms(ctx context.Context, sessionID string) ([]opencode.FormInfo, error)
+}
+
+// GlobalFormLister is implemented by backends that expose location-level
+// forms; form.global_list merges it with the OpenCode base list.
+type GlobalFormLister interface {
+	ListGlobalForms(ctx context.Context, directory string) ([]opencode.FormInfo, error)
+}
+
+// FormReplier is implemented by backends that answer a pending form; form.reply
+// prefers it over the OpenCode client.
+type FormReplier interface {
+	ReplyForm(ctx context.Context, sessionID, formID, directory string, answer map[string]any) error
+}
+
 // isSessionUUID reports the 8-4-4-4-12 shape only; the handler does not need to
 // validate the hex digits to tell a Codex thread from an OpenCode session.
 func isSessionUUID(id string) bool {

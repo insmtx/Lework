@@ -562,6 +562,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if h.sessionEngineName(p.SessionID) == engine.Codex {
 			return []opencode.FormInfo{}, nil
 		}
+		if lister, ok := h.sessionEngine(p.SessionID).(FormLister); ok {
+			return lister.ListForms(ctx, p.SessionID)
+		}
 		return h.opencode.ListForms(ctx, p.SessionID)
 
 	case "form.global_list":
@@ -569,7 +572,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
 		}
-		return h.listGlobalForms(ctx, p.Directory)
+		return h.listGlobalFormsMerged(ctx, p.Directory)
 
 	case "form.reply":
 		var p FormReplyParams
@@ -582,6 +585,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := validateFormAnswer(p.Answer); err != nil {
 			return nil, err
 		}
+		if replier, ok := h.sessionEngine(p.SessionID).(FormReplier); ok {
+			return nil, replier.ReplyForm(ctx, p.SessionID, p.FormID, p.Directory, p.Answer)
+		}
 		return nil, h.opencode.ReplyForm(ctx, p.SessionID, p.FormID, p.Directory, p.Answer)
 
 	case "form.cancel":
@@ -591,6 +597,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		if p.SessionID == "" || p.FormID == "" {
 			return nil, errors.New("form.cancel: session_id and form_id are required")
+		}
+		if h.sessionEngineName(p.SessionID) != engine.OpenCode {
+			return nil, ErrEngineUnsupported
 		}
 		return nil, h.opencode.CancelForm(ctx, p.SessionID, p.FormID, p.Directory, p.Message)
 
@@ -1327,6 +1336,63 @@ func (h *Handler) listGlobalForms(ctx context.Context, directory string) ([]open
 		return h.listGlobalFormsIn(ctx, []string{resolvePath(directory)}), nil
 	}
 	return h.listGlobalFormsIn(ctx, h.formDirectories()), nil
+}
+
+// listGlobalFormsMerged 先取 OpenCode 的基础列表，再叠加其他引擎的位置级表单。
+// 单个引擎失败只跳过它；只有全部失败且结果为空时才返回合并错误，
+// 避免 dsh 的表单因为 OpenCode 故障被丢弃。
+func (h *Handler) listGlobalFormsMerged(ctx context.Context, directory string) ([]opencode.FormInfo, error) {
+	base, err := h.listGlobalForms(ctx, directory)
+	if err != nil {
+		return nil, err
+	}
+	out := base
+	seen := make(map[string]struct{}, len(base))
+	for _, form := range base {
+		seen[formKey(directory, form)] = struct{}{}
+	}
+
+	var errs []error
+	for _, name := range engineOrder {
+		if name == engine.OpenCode {
+			continue
+		}
+		backend, ok := h.engines[name]
+		if !ok {
+			continue
+		}
+		lister, ok := backend.(GlobalFormLister)
+		if !ok {
+			continue
+		}
+		forms, err := lister.ListGlobalForms(ctx, directory)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		for _, form := range forms {
+			key := formKey(directory, form)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, form)
+		}
+	}
+	if len(out) == 0 && len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
+}
+
+// formKey 用目录和 id 定位一张表单；未带目录的结果回退到请求目录，
+// 这样不同来源的同一张表单只出现一次。
+func formKey(requested string, form opencode.FormInfo) string {
+	directory := form.Directory
+	if directory == "" {
+		directory = requested
+	}
+	return directory + "\x00" + form.ID
 }
 
 func (h *Handler) listGlobalFormsIn(ctx context.Context, directories []string) []opencode.FormInfo {

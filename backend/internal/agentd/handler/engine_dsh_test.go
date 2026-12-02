@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -16,6 +17,11 @@ import (
 // explicit so a signature drift fails at compile time.
 var _ ChildSessionLister = (*dsh.Backend)(nil)
 
+// The form hooks are optional interfaces; DSH must keep satisfying them.
+var _ FormLister = (*dsh.Backend)(nil)
+var _ GlobalFormLister = (*dsh.Backend)(nil)
+var _ FormReplier = (*dsh.Backend)(nil)
+
 // fakeBackend embeds the interface so a test only has to override the methods
 // it exercises; an unexpected call panics on the nil embedded value.
 type fakeBackend struct {
@@ -28,6 +34,14 @@ type fakeBackend struct {
 	createCalls      int
 	createdDirectory string
 	created          opencode.Session
+
+	forms          []opencode.FormInfo
+	formsErr       error
+	globalForms    []opencode.FormInfo
+	globalFormsErr error
+	replyCalls     int
+	repliedFormID  string
+	repliedAnswer  map[string]any
 }
 
 func (f *fakeBackend) ListChildSessions(_ context.Context, parentID string) ([]opencode.Session, error) {
@@ -40,6 +54,25 @@ func (f *fakeBackend) CreateSession(_ context.Context, directory string) (openco
 	f.createCalls++
 	f.createdDirectory = directory
 	return f.created, nil
+}
+
+func (f *fakeBackend) ListForms(_ context.Context, _ string) ([]opencode.FormInfo, error) {
+	return f.forms, f.formsErr
+}
+
+func (f *fakeBackend) ListGlobalForms(_ context.Context, _ string) ([]opencode.FormInfo, error) {
+	return f.globalForms, f.globalFormsErr
+}
+
+func (f *fakeBackend) ReplyForm(
+	_ context.Context,
+	_, formID, _ string,
+	answer map[string]any,
+) error {
+	f.replyCalls++
+	f.repliedFormID = formID
+	f.repliedAnswer = answer
+	return nil
 }
 
 func TestSessionEngineNameDshPrefix(t *testing.T) {
@@ -150,5 +183,88 @@ func TestSessionCreateAllowsDsh(t *testing.T) {
 	}
 	if got := h.sessionEngineName("session-new"); got != engine.DSH {
 		t.Fatalf("owner engine = %q, want %q", got, engine.DSH)
+	}
+}
+
+func TestFormListUsesFormLister(t *testing.T) {
+	oc := &fakeOpenCode{}
+	backend := &fakeBackend{forms: []opencode.FormInfo{{ID: "f1", SessionID: "session-1"}}}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "form.list",
+		json.RawMessage(`{"session_id":"session-1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oc.listFormsCalls != 0 {
+		t.Fatalf("opencode list forms calls = %d, want 0", oc.listFormsCalls)
+	}
+	forms, ok := result.([]opencode.FormInfo)
+	if !ok || len(forms) != 1 || forms[0].ID != "f1" {
+		t.Fatalf("result = %#v, want one dsh form", result)
+	}
+}
+
+func TestFormReplyUsesReplier(t *testing.T) {
+	oc := &fakeOpenCode{}
+	backend := &fakeBackend{}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
+
+	_, err := h.Handle(context.Background(), "form.reply",
+		json.RawMessage(`{"session_id":"session-1","form_id":"f1","answer":{"q0":"a"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backend.replyCalls != 1 || backend.repliedFormID != "f1" || backend.repliedAnswer["q0"] != "a" {
+		t.Fatalf("dsh reply = %d/%q/%#v, want 1/f1/a", backend.replyCalls, backend.repliedFormID, backend.repliedAnswer)
+	}
+	if oc.replyFormCalls != 0 {
+		t.Fatalf("opencode reply calls = %d, want 0", oc.replyFormCalls)
+	}
+}
+
+func TestFormGlobalListMergesDshWhenOpencodeFails(t *testing.T) {
+	oc := &fakeOpenCode{locationFormsErr: errors.New("boom")}
+	backend := &fakeBackend{globalForms: []opencode.FormInfo{{ID: "dsh-form", SessionID: "global"}}}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "form.global_list",
+		json.RawMessage(`{"directory":"/work/foo"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms, ok := result.([]opencode.FormInfo)
+	if !ok || len(forms) != 1 || forms[0].ID != "dsh-form" {
+		t.Fatalf("result = %#v, want one dsh global form", result)
+	}
+}
+
+func TestFormGlobalListEmptyAndAllFail(t *testing.T) {
+	oc := &fakeOpenCode{locationFormsErr: errors.New("boom")}
+	backend := &fakeBackend{globalFormsErr: errors.New("dsh down")}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "form.global_list", json.RawMessage(`{}`))
+	if err == nil {
+		t.Fatalf("result = %#v, want joined error", result)
+	}
+}
+
+func TestFormCancelForDshIsUnsupported(t *testing.T) {
+	oc := &fakeOpenCode{}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, &fakeBackend{}, fakeSupervisor{})
+
+	_, err := h.Handle(context.Background(), "form.cancel",
+		json.RawMessage(`{"session_id":"session-1","form_id":"f1"}`))
+	if !errors.Is(err, ErrEngineUnsupported) {
+		t.Fatalf("err = %v, want ErrEngineUnsupported", err)
+	}
+	if oc.cancelFormCalls != 0 {
+		t.Fatalf("opencode cancel calls = %d, want 0", oc.cancelFormCalls)
 	}
 }
