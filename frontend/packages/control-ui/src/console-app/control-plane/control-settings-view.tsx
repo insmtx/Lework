@@ -15,9 +15,10 @@ import {
 	writeStoredSpeechVoice,
 } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
+import { Input } from "@lework/ui/components/ui/input";
 import { Switch } from "@lework/ui/components/ui/switch";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -98,6 +99,9 @@ export function ControlSettingsView({
 	const [voices, setVoices] = useState<SpeechVoice[]>([]);
 	const [notifySupported, setNotifySupported] = useState(false);
 	const [notifyEnabled, setNotifyEnabled] = useState(true);
+	const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+	const [passwordBusy, setPasswordBusy] = useState(false);
+	const [passwordStatus, setPasswordStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
 	// 朗读偏好也只在客户端读，理由同下面的地址：SSR 时不存在 localStorage。
 	useEffect(() => {
@@ -157,6 +161,32 @@ export function ControlSettingsView({
 			cancelled = true;
 		};
 	}, [client, cache]);
+
+	const submitPassword = async (event: FormEvent) => {
+		event.preventDefault();
+		if (passwords.next.length < 8) {
+			setPasswordStatus({ ok: false, text: "新密码至少 8 位。" });
+			return;
+		}
+		if (passwords.next !== passwords.confirm) {
+			setPasswordStatus({ ok: false, text: "两次输入的新密码不一致。" });
+			return;
+		}
+		setPasswordBusy(true);
+		setPasswordStatus(null);
+		try {
+			await client.changePassword(passwords.current, passwords.next);
+			setPasswords({ current: "", next: "", confirm: "" });
+			setPasswordStatus({ ok: true, text: "密码已更新，其他设备需要重新登录。" });
+		} catch (caught) {
+			setPasswordStatus({
+				ok: false,
+				text: caught instanceof Error ? caught.message : "修改密码失败",
+			});
+		} finally {
+			setPasswordBusy(false);
+		}
+	};
 
 	const logout = async () => {
 		try {
@@ -221,6 +251,73 @@ export function ControlSettingsView({
 						) : null}
 					</div>
 				</section>
+
+				{status === "connected" ? (
+					<section className="lework-card max-w-2xl space-y-3 p-5">
+						<div>
+							<h2 className="lework-card-title">修改密码</h2>
+							<p className="mt-1 lework-text-caption">
+								修改后其他设备会退出登录，当前会话保持有效。
+							</p>
+						</div>
+						<form className="space-y-3" onSubmit={submitPassword}>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">当前密码</span>
+								<Input
+									aria-label="当前密码"
+									type="password"
+									autoComplete="current-password"
+									value={passwords.current}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, current: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">新密码</span>
+								<Input
+									aria-label="新密码"
+									type="password"
+									autoComplete="new-password"
+									value={passwords.next}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, next: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">确认新密码</span>
+								<Input
+									aria-label="确认新密码"
+									type="password"
+									autoComplete="new-password"
+									value={passwords.confirm}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, confirm: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							{passwordStatus ? (
+								<p
+									className={
+										passwordStatus.ok
+											? "text-xs text-[var(--lework-success)]"
+											: "text-xs text-[var(--lework-danger)]"
+									}
+								>
+									{passwordStatus.text}
+								</p>
+							) : null}
+							<Button type="submit" size="sm" disabled={passwordBusy}>
+								{passwordBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								更新密码
+							</Button>
+						</form>
+					</section>
+				) : null}
 
 				{theme ? (
 					<section className="lework-card max-w-2xl space-y-3 p-5">
