@@ -1,0 +1,117 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/insmtx/lework/backend/internal/agentd/engine"
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
+)
+
+// fakeBackend embeds the interface so a test only has to override the methods
+// it exercises; an unexpected call panics on the nil embedded value.
+type fakeBackend struct {
+	engine.SessionBackend
+
+	childCalls    int
+	childParentID string
+	children      []opencode.Session
+
+	createCalls      int
+	createdDirectory string
+	created          opencode.Session
+}
+
+func (f *fakeBackend) ListChildSessions(_ context.Context, parentID string) ([]opencode.Session, error) {
+	f.childCalls++
+	f.childParentID = parentID
+	return f.children, nil
+}
+
+func (f *fakeBackend) CreateSession(_ context.Context, directory string) (opencode.Session, error) {
+	f.createCalls++
+	f.createdDirectory = directory
+	return f.created, nil
+}
+
+func TestSessionEngineNameDshPrefix(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.AddEngine(engine.DSH, &fakeBackend{}, fakeSupervisor{})
+
+	if got := h.sessionEngineName("session-abc"); got != engine.DSH {
+		t.Fatalf("engine = %q, want %q", got, engine.DSH)
+	}
+	if got := h.sessionEngineName("ses_1"); got != engine.OpenCode {
+		t.Fatalf("ses_ engine = %q, want %q", got, engine.OpenCode)
+	}
+}
+
+func TestSessionChildrenUsesChildLister(t *testing.T) {
+	oc := &fakeOpenCode{}
+	dsh := &fakeBackend{children: []opencode.Session{{ID: "session-child"}}}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, dsh, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "session.children",
+		json.RawMessage(`{"session_id":"session-abc","directory":""}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dsh.childCalls != 1 || dsh.childParentID != "session-abc" {
+		t.Fatalf("child calls = %d/%q, want 1/session-abc", dsh.childCalls, dsh.childParentID)
+	}
+	if oc.childrenCalls != 0 {
+		t.Fatalf("opencode children calls = %d, want 0", oc.childrenCalls)
+	}
+	sessions, ok := result.([]opencode.Session)
+	if !ok || len(sessions) != 1 || sessions[0].ID != "session-child" {
+		t.Fatalf("result = %#v, want one session-child", result)
+	}
+}
+
+func TestSessionChildrenConfinesDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	oc := &fakeOpenCode{}
+	dsh := &fakeBackend{}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+	h.AddEngine(engine.DSH, dsh, fakeSupervisor{})
+
+	params, _ := json.Marshal(SessionChildrenParams{SessionID: "session-abc", Directory: outside})
+	_, err := h.Handle(context.Background(), "session.children", params)
+	if err == nil || !strings.Contains(err.Error(), "outside workspace_roots") {
+		t.Fatalf("err = %v, want outside workspace_roots", err)
+	}
+	if dsh.childCalls != 0 {
+		t.Fatalf("dsh child calls = %d, want 0", dsh.childCalls)
+	}
+	if oc.childrenCalls != 0 {
+		t.Fatalf("opencode children calls = %d, want 0", oc.childrenCalls)
+	}
+}
+
+func TestSessionCreateAllowsDsh(t *testing.T) {
+	oc := &fakeOpenCode{}
+	dsh := &fakeBackend{created: opencode.Session{ID: "session-new"}}
+	h := New(oc, fakeSupervisor{})
+	h.AddEngine(engine.DSH, dsh, fakeSupervisor{status: supervisor.Status{Running: true}})
+
+	result, err := h.Handle(context.Background(), "session.create",
+		json.RawMessage(`{"directory":"/work","engine":"dsh"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dsh.createCalls != 1 || dsh.createdDirectory != "/work" {
+		t.Fatalf("create = %d/%q, want 1//work", dsh.createCalls, dsh.createdDirectory)
+	}
+	session, ok := result.(opencode.Session)
+	if !ok || session.ID != "session-new" || session.Engine != engine.DSH {
+		t.Fatalf("result = %#v, want session-new tagged dsh", result)
+	}
+	if got := h.sessionEngineName("session-new"); got != engine.DSH {
+		t.Fatalf("owner engine = %q, want %q", got, engine.DSH)
+	}
+}

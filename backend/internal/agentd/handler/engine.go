@@ -115,6 +115,13 @@ func (h *Handler) sessionEngineName(sessionID string) string {
 	if strings.HasPrefix(sessionID, "ses_") {
 		return engine.OpenCode
 	}
+	// DSH ids are "session-<uuid>"; only claim them when the engine exists so
+	// an OpenCode-only node keeps its previous routing.
+	if strings.HasPrefix(sessionID, "session-") {
+		if _, ok := h.engines[engine.DSH]; ok {
+			return engine.DSH
+		}
+	}
 	if isSessionUUID(sessionID) {
 		if _, ok := h.engines[engine.Codex]; ok {
 			return engine.Codex
@@ -131,6 +138,12 @@ func (h *Handler) sessionEngine(sessionID string) engine.SessionBackend {
 		return backend
 	}
 	return h.engines[engine.OpenCode]
+}
+
+// ChildSessionLister is implemented by backends that expose a child-session
+// tree without an OpenCode-style directory argument.
+type ChildSessionLister interface {
+	ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error)
 }
 
 // isSessionUUID reports the 8-4-4-4-12 shape only; the handler does not need to

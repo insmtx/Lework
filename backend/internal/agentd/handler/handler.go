@@ -443,6 +443,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 				return nil, err
 			}
 		}
+		if lister, ok := h.sessionEngine(parentID).(ChildSessionLister); ok {
+			return lister.ListChildSessions(ctx, parentID)
+		}
 		return h.opencode.ListChildSessions(ctx, parentID, p.Directory)
 
 	case "session.create":
@@ -454,7 +457,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if name == "" {
 			name = engine.OpenCode
 		}
-		if name != engine.OpenCode && name != engine.Codex {
+		if name != engine.OpenCode && name != engine.DSH && name != engine.Codex {
 			return nil, fmt.Errorf("session.create: unknown engine %q", name)
 		}
 		backend, ok := h.engines[name]
