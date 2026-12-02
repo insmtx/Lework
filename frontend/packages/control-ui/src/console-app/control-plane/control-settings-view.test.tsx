@@ -97,6 +97,7 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	window.localStorage.clear();
+	document.documentElement.style.fontSize = "";
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 	storeMock.isPrivateDeployment = false;
 });
@@ -156,6 +157,18 @@ describe("ControlSettingsView", () => {
 		fireEvent.click(screen.getByRole("button", { name: "更新密码" }));
 		expect(await screen.findByText("两次输入的新密码不一致。")).toBeTruthy();
 		expect(changePasswordMock).not.toHaveBeenCalled();
+	});
+
+	it("persists display preferences and applies the font size", async () => {
+		render(<ControlSettingsView />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "完整" }));
+		expect(
+			JSON.parse(window.localStorage.getItem("lework-display-prefs") ?? "null"),
+		).toMatchObject({ processDisplay: "full" });
+
+		fireEvent.click(screen.getByRole("button", { name: "大" }));
+		await waitFor(() => expect(document.documentElement.style.fontSize).toBe("18px"));
 	});
 
 	it("shows the account, address and desktop edit action", async () => {

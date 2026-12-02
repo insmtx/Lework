@@ -22,6 +22,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
+import { useDisplayPreferences } from "../../display-preferences";
 import {
 	isNotificationEnabled,
 	setNotificationEnabled,
@@ -90,6 +91,7 @@ export function ControlSettingsView({
 	onReload?: () => void;
 }) {
 	const { client, cache } = useControlApi();
+	const { prefs: displayPrefs, setPrefs: setDisplayPrefs } = useDisplayPreferences();
 	const theme = useThemeMode();
 	const [account, setAccount] = useState("未登录");
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
@@ -318,6 +320,80 @@ export function ControlSettingsView({
 						</form>
 					</section>
 				) : null}
+
+				<section className="lework-card max-w-2xl space-y-4 p-5">
+					<div>
+						<h2 className="lework-card-title">显示</h2>
+						<p className="mt-1 lework-text-caption">只影响这台设备的展示，不改变会话内容。</p>
+					</div>
+					{(
+						[
+							{
+								label: "思考过程",
+								value: displayPrefs.processDisplay,
+								options: [
+									["hidden", "隐藏"],
+									["brief", "摘要"],
+									["full", "完整"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										processDisplay: value as typeof displayPrefs.processDisplay,
+									}),
+							},
+							{
+								label: "工具详情",
+								value: displayPrefs.toolDisplay,
+								options: [
+									["hidden", "隐藏"],
+									["collapsed", "折叠"],
+									["expanded", "展开"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										toolDisplay: value as typeof displayPrefs.toolDisplay,
+									}),
+							},
+							{
+								label: "字号",
+								value: displayPrefs.fontSize,
+								options: [
+									["small", "小"],
+									["standard", "标准"],
+									["large", "大"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										fontSize: value as typeof displayPrefs.fontSize,
+									}),
+							},
+						] as const
+					).map((group) => (
+						<fieldset
+							key={group.label}
+							className="m-0 flex flex-wrap items-center gap-2 border-0 p-0"
+						>
+							<legend className="mr-2 text-xs text-[var(--lework-text-muted)]">
+								{group.label}
+							</legend>
+							{group.options.map(([value, label]) => (
+								<Button
+									key={value}
+									type="button"
+									size="sm"
+									variant={group.value === value ? "default" : "outline"}
+									aria-pressed={group.value === value}
+									onClick={() => group.set(value)}
+								>
+									{label}
+								</Button>
+							))}
+						</fieldset>
+					))}
+				</section>
 
 				{theme ? (
 					<section className="lework-card max-w-2xl space-y-3 p-5">

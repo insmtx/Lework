@@ -54,11 +54,13 @@ function MessageTurn({
 	directory,
 	onOpenFile,
 	processDisplay,
+	toolDisplay,
 }: {
 	message: Message;
 	directory?: string;
 	onOpenFile?: (path: string) => void;
 	processDisplay: "hidden" | "brief" | "full";
+	toolDisplay: "hidden" | "collapsed" | "expanded";
 }) {
 	const speech = useSpeech({
 		key: message.id,
@@ -150,7 +152,17 @@ function MessageTurn({
 			{processDisplay !== "hidden" ? (
 				<ReasoningCard message={message} mode={processDisplay === "full" ? "full" : "brief"} />
 			) : null}
-			{message.parts?.length ? <ToolCardList parts={message.parts} /> : null}
+			{
+				/* 过程隐藏时仍保留需要回答的 question 工具。 */
+				(() => {
+					const parts = message.parts?.filter(
+						(part) => toolDisplay !== "hidden" || part.type !== "tool" || part.tool === "question",
+					);
+					return parts?.length ? (
+						<ToolCardList parts={parts} defaultExpanded={toolDisplay === "expanded"} />
+					) : null;
+				})()
+			}
 			{message.error ? (
 				<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
 					{message.error.message}
@@ -208,8 +220,7 @@ export function Conversation({
 				aria-label="对话内容"
 				onScroll={(event) => {
 					const element = event.currentTarget;
-					const nearBottom =
-						element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+					const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
 					stickToBottom.current = nearBottom;
 					setAtBottom(nearBottom);
 				}}
@@ -255,6 +266,7 @@ export function Conversation({
 								directory={directory}
 								onOpenFile={onOpenFile}
 								processDisplay={prefs.processDisplay}
+								toolDisplay={prefs.toolDisplay}
 							/>
 						))}
 					</div>

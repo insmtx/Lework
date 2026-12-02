@@ -42,6 +42,7 @@ function renderConversation(messages: Message[]) {
 
 afterEach(() => {
 	cleanup();
+	window.localStorage.clear();
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 });
 
@@ -163,5 +164,49 @@ describe("Conversation scroll to latest", () => {
 	it("停留在底部时不显示按钮", () => {
 		renderConversation([{ id: "m1", role: "assistant", text: "第一条" }]);
 		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+});
+
+describe("Conversation tool display", () => {
+	const withTool: Message = {
+		id: "m1",
+		role: "assistant",
+		text: "跑一下",
+		parts: [
+			{
+				type: "tool",
+				tool: "bash",
+				callID: "c1",
+				state: { status: "completed", input: { command: "pnpm test" } },
+			},
+		],
+	};
+
+	it("展开偏好下已完成卡片默认展开", async () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "expanded" }),
+		);
+		renderConversation([withTool]);
+
+		await waitFor(() =>
+			expect(
+				screen
+					.getByRole("button", { name: "展开或收起工具调用详情" })
+					.getAttribute("aria-expanded"),
+			).toBe("true"),
+		);
+	});
+
+	it("隐藏偏好下不渲染普通工具", async () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "hidden" }),
+		);
+		renderConversation([withTool]);
+
+		await waitFor(() =>
+			expect(screen.queryByRole("button", { name: "展开或收起工具调用详情" })).toBeNull(),
+		);
 	});
 });

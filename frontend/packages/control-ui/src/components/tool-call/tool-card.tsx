@@ -15,17 +15,24 @@ import { ToolBlocks } from "./tool-blocks";
  * 通常展开后原地显示块内容；子代理改用弹层，因为它的 prompt 和结果都是长文，
  * 挤在会话流里会盖住上下文。
  */
-export function ToolCard({ part }: { part: ContentPart }) {
+export function ToolCard({
+	part,
+	defaultExpanded = false,
+}: {
+	part: ContentPart;
+	/** 展示偏好为「展开」时，已完成的卡片也直接展开。 */
+	defaultExpanded?: boolean;
+}) {
 	const view = useMemo(() => toolView(part), [part]);
 	const running = view?.tone === "running";
 	// 运行中默认展开，跑完收起；用户自己点过就不再替他改变。
-	const [expanded, setExpanded] = useState(running);
+	const [expanded, setExpanded] = useState(running || defaultExpanded);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const userToggled = useRef(false);
 
 	useEffect(() => {
-		if (!running && !userToggled.current) setExpanded(false);
-	}, [running]);
+		if (!running && !userToggled.current) setExpanded(defaultExpanded);
+	}, [running, defaultExpanded]);
 
 	if (!view) return null;
 
@@ -97,14 +104,24 @@ export function ToolCard({ part }: { part: ContentPart }) {
 	);
 }
 
-export function ToolCardList({ parts }: { parts: ContentPart[] }) {
+export function ToolCardList({
+	parts,
+	defaultExpanded = false,
+}: {
+	parts: ContentPart[];
+	defaultExpanded?: boolean;
+}) {
 	const tools = parts.filter((part) => part.type === "tool");
 	if (tools.length === 0) return null;
 
 	return (
 		<div className="mt-2 space-y-1.5">
 			{tools.map((part, index) => (
-				<ToolCard key={part.callID || `${part.tool || "tool"}-${index}`} part={part} />
+				<ToolCard
+					key={part.callID || `${part.tool || "tool"}-${index}`}
+					part={part}
+					defaultExpanded={defaultExpanded}
+				/>
 			))}
 		</div>
 	);
