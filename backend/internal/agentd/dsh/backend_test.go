@@ -44,6 +44,20 @@ type fakeClient struct {
 	lastMethod string
 	lastArgKey string
 	lastArgs   any
+
+	// 终端桩：terminalID 是 create 的返回 id，terminalStream 脚本化 follow 帧；
+	// 其余字段记录最后一次调用，便于断言附件 id 与参数被正确转发。
+	terminalID         string
+	terminalCols       int
+	terminalRows       int
+	terminalStream     EventStream
+	followedAttachment string
+	writtenAttachment  string
+	writtenData        string
+	resizedAttachment  string
+	resizedCols        int
+	resizedRows        int
+	closedTerminal     string
 }
 
 func (f *fakeClient) ListSessionItems(context.Context) ([]SessionListItem, error) {
@@ -90,23 +104,38 @@ func (f *fakeClient) ChangesDiff(_ context.Context, _ string, _, index int) (Cha
 	return ChangesDiff{}, ErrNoChanges
 }
 
-func (f *fakeClient) CreateTerminal(context.Context, string, int, int) (TerminalInfo, error) {
-	return TerminalInfo{}, nil
+func (f *fakeClient) CreateTerminal(_ context.Context, sessionID string, cols, rows int) (TerminalInfo, error) {
+	f.calls = append(f.calls, "createTerminal:"+sessionID)
+	f.terminalCols, f.terminalRows = cols, rows
+	return TerminalInfo{ID: f.terminalID}, nil
 }
 
-func (f *fakeClient) WriteTerminal(context.Context, string, string, string, []byte) error {
+func (f *fakeClient) WriteTerminal(_ context.Context, _, terminalID, attachmentID string, data []byte) error {
+	f.calls = append(f.calls, "writeTerminal:"+terminalID)
+	f.writtenAttachment = attachmentID
+	f.writtenData = string(data)
 	return nil
 }
 
-func (f *fakeClient) ResizeTerminal(context.Context, string, string, string, int, int) error {
+func (f *fakeClient) ResizeTerminal(_ context.Context, _, terminalID, attachmentID string, cols, rows int) error {
+	f.calls = append(f.calls, "resizeTerminal:"+terminalID)
+	f.resizedAttachment = attachmentID
+	f.resizedCols, f.resizedRows = cols, rows
 	return nil
 }
 
-func (f *fakeClient) CloseTerminal(context.Context, string, string) error {
+func (f *fakeClient) CloseTerminal(_ context.Context, _, terminalID string) error {
+	f.calls = append(f.calls, "closeTerminal:"+terminalID)
+	f.closedTerminal = terminalID
 	return nil
 }
 
-func (f *fakeClient) FollowTerminal(context.Context, string, string, string) (EventStream, error) {
+func (f *fakeClient) FollowTerminal(_ context.Context, _, terminalID, attachmentID string) (EventStream, error) {
+	f.calls = append(f.calls, "followTerminal:"+terminalID)
+	f.followedAttachment = attachmentID
+	if f.terminalStream != nil {
+		return f.terminalStream, nil
+	}
 	return f.stream, f.streamErr
 }
 

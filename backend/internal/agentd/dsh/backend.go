@@ -147,6 +147,7 @@ type Backend struct {
 	clientID           string
 	pendingPermissions map[string]pendingPermission
 	pendingForms       map[string]pendingForm
+	terminals          map[string]terminalState
 }
 
 // 编译期确认会话操作与事件源都完整。
@@ -165,6 +166,7 @@ func NewBackend(client rpcClient) *Backend {
 		subs:               make(map[uint64]*eventSub),
 		pendingPermissions: make(map[string]pendingPermission),
 		pendingForms:       make(map[string]pendingForm),
+		terminals:          make(map[string]terminalState),
 		retryDelay:         time.Second,
 	}
 }
