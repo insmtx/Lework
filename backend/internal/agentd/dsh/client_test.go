@@ -139,3 +139,13 @@ func TestClientPostEventsResult(t *testing.T) {
 		t.Fatalf("outcome value = %+v", body.Args.Outcome.Value)
 	}
 }
+
+func TestNewClientIgnoresTokenQuery(t *testing.T) {
+	c, err := NewClient("http://127.0.0.1:4098/?token=secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.baseURL != "http://127.0.0.1:4098" {
+		t.Fatalf("baseURL = %q, want origin without token query", c.baseURL)
+	}
+}

@@ -33,6 +33,9 @@ func NewClient(rawURL string) (*Client, error) {
 	if u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("dsh url %q is not absolute", rawURL)
 	}
+	// 发布端点带 ?token=，但 RPC 路径必须以 origin 为基准；token 只交给
+	// Authenticate 换取 cookie，留在 query 里会把 /api/<method> 拼进根路径。
+	u.RawQuery = ""
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, fmt.Errorf("create dsh cookie jar: %w", err)
