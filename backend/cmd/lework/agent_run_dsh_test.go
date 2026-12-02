@@ -22,6 +22,45 @@ func dshVersionScript(t *testing.T, output string) string {
 	return path
 }
 
+func TestBuildDshRuntimeAutoCompatibleBuildsSupervisor(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	cfg := agentdconfig.Default()
+	cfg.Dsh.Enabled = nil
+	cfg.Dsh.Port = 0
+	cfg.Dsh.Home = ""
+	binary := dshVersionScript(t, "dsh 0.2.0")
+
+	rt, err := buildDshRuntime(context.Background(), &cfg, func(string) (string, error) {
+		return binary, nil
+	})
+	if err != nil {
+		t.Fatalf("buildDshRuntime() error = %v, want nil", err)
+	}
+	if rt == nil || rt.supervisor == nil {
+		t.Fatalf("rt = %+v, want a supervisor", rt)
+	}
+	if rt.url != "http://127.0.0.1:4098" {
+		t.Fatalf("url = %q, want http://127.0.0.1:4098", rt.url)
+	}
+}
+
+func TestBuildDshRuntimeAutoProbeErrorIsNil(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	cfg := agentdconfig.Default()
+	cfg.Dsh.Enabled = nil
+	path := filepath.Join(t.TempDir(), "dsh")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write failing dsh script: %v", err)
+	}
+
+	rt, err := buildDshRuntime(context.Background(), &cfg, func(string) (string, error) {
+		return path, nil
+	})
+	if err != nil || rt != nil {
+		t.Fatalf("rt = %+v, err = %v", rt, err)
+	}
+}
+
 func TestBuildDshRuntimeDisabledByExplicitFalse(t *testing.T) {
 	cfg := agentdconfig.Default()
 	cfg.Dsh.Enabled = boolPtr(false)

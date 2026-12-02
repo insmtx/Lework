@@ -51,12 +51,14 @@ func buildDshRuntime(
 	compatible, reason, err := dsh.ProbeVersion(ctx, resolved)
 	if err != nil {
 		if cfg.Dsh.Enabled == nil {
+			logs.Warnf("lework-agent: dsh disabled: %s", redact(err, cfg.EnrollmentToken))
 			return nil, nil
 		}
 		return nil, fmt.Errorf("lework-agent: probe dsh version: %w", err)
 	}
 	if !compatible {
 		if cfg.Dsh.Enabled == nil {
+			logs.Warnf("lework-agent: dsh disabled: %s", reason)
 			return nil, nil
 		}
 		return nil, fmt.Errorf("lework-agent: dsh is not usable: %s", reason)
@@ -89,7 +91,11 @@ func buildDshRuntime(
 // startDsh 拉起 dsh web、用 service file 发布的 token 认证并启动事件后端。
 // 任何失败都降级为「本节点无 DSH」，与 OpenCode 的可用性互不影响。
 func (a *agentRuntime) startDsh(ctx context.Context) {
-	if a == nil || a.dsh == nil || a.dsh.supervisor == nil {
+	// 重复调用直接返回；cfg/handler 缺失时也不猜，保持方法可独立调用。
+	if a == nil || a.cfg == nil || a.handler == nil {
+		return
+	}
+	if a.dsh == nil || a.dsh.supervisor == nil || a.dshBackend != nil {
 		return
 	}
 	if _, err := a.dsh.supervisor.Ensure(ctx); err != nil {
