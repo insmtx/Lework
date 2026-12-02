@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 // fakeClient 实现完整的 rpcClient；未用到的终端方法留空桩。
@@ -26,6 +28,15 @@ type fakeClient struct {
 
 	stream    EventStream
 	streamErr error
+	// streams 按 endpoint 分派脚本化流；没有条目时回退到 stream。
+	streams map[string][]EventStream
+
+	// PostEventsResult 的回执与最后一次调用参数。
+	postErr      error
+	lastClientID string
+	lastEventID  string
+	lastOutcome  any
+	lastAnswers  []formAnswer
 
 	lastMethod string
 	lastArgKey string
@@ -98,11 +109,21 @@ func (f *fakeClient) FollowTerminal(context.Context, string, string, string) (Ev
 
 func (f *fakeClient) OpenStream(_ context.Context, endpoint string, _ any) (EventStream, error) {
 	f.calls = append(f.calls, "stream:"+endpoint)
+	if queued := f.streams[endpoint]; len(queued) > 0 {
+		f.streams[endpoint] = queued[1:]
+		return queued[0], nil
+	}
 	return f.stream, f.streamErr
 }
 
-func (f *fakeClient) PostEventsResult(context.Context, string, string, any) error {
-	return nil
+func (f *fakeClient) PostEventsResult(_ context.Context, clientID, eventID string, outcome any) error {
+	f.lastClientID = clientID
+	f.lastEventID = eventID
+	f.lastOutcome = outcome
+	if forms, ok := outcome.(formOutcome); ok {
+		f.lastAnswers = forms.Answers
+	}
+	return f.postErr
 }
 
 func (f *fakeClient) CallKey(_ context.Context, method, argKey string, args any) (json.RawMessage, error) {
@@ -117,10 +138,15 @@ type fakeStream struct {
 	frames []json.RawMessage
 	index  int
 	closed bool
+	// err 是帧耗尽后的返回值，默认 io.EOF；全局流用它模拟断线。
+	err error
 }
 
 func (s *fakeStream) Next(context.Context) (json.RawMessage, error) {
 	if s.index >= len(s.frames) {
+		if s.err != nil {
+			return nil, s.err
+		}
 		return nil, io.EOF
 	}
 	frame := s.frames[s.index]
@@ -393,5 +419,308 @@ func TestOpenSnapshotRejectsNonSnapshotAndCloses(t *testing.T) {
 	}
 }
 
-// 确保 Backend 实现 engine.SessionBackend；Task 12 补事件源。
+// readyStream 是 $events 的首帧脚本；clientId 由 Start 保存。
+func readyStream(clientID string) *fakeStream {
+	return &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"ready","clientId":"` + clientID + `"}`),
+	}}
+}
+
+// emptyArchivedStream 是 workspace/follow 的空 baseline。
+func emptyArchivedStream() *fakeStream {
+	return &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"baseline","value":{"items":[],"archivedSessionIds":[],"pinnedSessionIds":[]}}`),
+	}}
+}
+
+// emptyTitlesStream 是 session/control 的空 baseline。
+func emptyTitlesStream() *fakeStream {
+	return &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"baseline","value":{"projections":{}}}`),
+	}}
+}
+
+// globalClient 备好三条全局流，调用方可按 endpoint 替换。
+func globalClient(events EventStream) *fakeClient {
+	return &fakeClient{streams: map[string][]EventStream{
+		"$events":          {events},
+		"workspace/follow": {emptyArchivedStream()},
+		"session/control":  {emptyTitlesStream()},
+	}}
+}
+
+func TestStartReadsBaselines(t *testing.T) {
+	f := globalClient(readyStream("client-9"))
+	f.streams["workspace/follow"] = []EventStream{&fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"baseline","value":{"items":[],"archivedSessionIds":["session-old"],"pinnedSessionIds":[]}}`),
+	}}}
+	f.streams["session/control"] = []EventStream{&fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"baseline","value":{"projections":{"session-1":{"asOfSeq":3,"values":{"title":"标题"}}}}}`),
+	}}}
+
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if b.clientID != "client-9" {
+		t.Fatalf("clientID = %q", b.clientID)
+	}
+	b.mu.Lock()
+	_, archived := b.archived["session-old"]
+	title := b.titles["session-1"]
+	b.mu.Unlock()
+	if !archived {
+		t.Fatal("archived baseline not applied")
+	}
+	if title != "标题" {
+		t.Fatalf("title = %q", title)
+	}
+}
+
+func TestSubscribeEventsPublishesEmit(t *testing.T) {
+	events := &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"type":"ready","clientId":"client-1"}`),
+		json.RawMessage(`{"type":"emit","event":"api-session/status","args":["session-1"]}`),
+	}}
+	b := NewBackend(globalClient(events))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := b.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	select {
+	case ev := <-ch:
+		if ev.Type != "session.updated" || ev.SessionID != "session-1" {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no event published")
+	}
+}
+
+func TestReplyPermissionMapsAlwaysToAllowedOnce(t *testing.T) {
+	f := &fakeClient{}
+	b := NewBackend(f)
+	b.clientID = "client-1"
+	b.pendingPermissions["e1"] = pendingPermission{SessionID: "session-1", Request: opencode.PermissionRequest{ID: "e1"}}
+	if err := b.ReplyPermission(context.Background(), "session-1", "e1", "always", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.lastOutcome; got != "allowed-once" {
+		t.Fatalf("outcome = %q", got)
+	}
+}
+
+func TestReplyPermissionMapsDecisionsAndClearsCache(t *testing.T) {
+	for _, tc := range []struct{ decision, want string }{
+		{"once", "allowed-once"},
+		{"always", "allowed-once"},
+		{"reject", "rejected"},
+		{"decline", "rejected"},
+	} {
+		t.Run(tc.decision, func(t *testing.T) {
+			f := &fakeClient{}
+			b := NewBackend(f)
+			b.clientID = "client-1"
+			b.pendingPermissions["e1"] = pendingPermission{SessionID: "session-1", Request: opencode.PermissionRequest{ID: "e1"}}
+
+			if err := b.ReplyPermission(context.Background(), "session-1", "e1", tc.decision, ""); err != nil {
+				t.Fatal(err)
+			}
+			if f.lastOutcome != tc.want {
+				t.Fatalf("outcome = %v, want %q", f.lastOutcome, tc.want)
+			}
+			if f.lastClientID != "client-1" || f.lastEventID != "e1" {
+				t.Fatalf("posted client = %q event = %q", f.lastClientID, f.lastEventID)
+			}
+			if _, ok := b.pendingPermissions["e1"]; ok {
+				t.Fatal("permission cache not cleared")
+			}
+		})
+	}
+}
+
+func TestReplyPermissionRejectsUnknownAndNotReady(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	b.clientID = "client-1"
+	if err := b.ReplyPermission(context.Background(), "session-1", "missing", "once", ""); err == nil {
+		t.Fatal("want error for unknown permission")
+	}
+
+	b = NewBackend(&fakeClient{})
+	b.pendingPermissions["e1"] = pendingPermission{SessionID: "session-1", Request: opencode.PermissionRequest{ID: "e1"}}
+	if err := b.ReplyPermission(context.Background(), "session-1", "e1", "once", ""); err == nil {
+		t.Fatal("want error before $events is ready")
+	}
+
+	b = NewBackend(&fakeClient{})
+	b.clientID = "client-1"
+	b.pendingPermissions["e1"] = pendingPermission{SessionID: "session-1", Request: opencode.PermissionRequest{ID: "e1"}}
+	if err := b.ReplyPermission(context.Background(), "session-1", "e1", "maybe", ""); err == nil {
+		t.Fatal("want error for unsupported decision")
+	}
+}
+
+func TestReplyFormBuildsAnswers(t *testing.T) {
+	f := &fakeClient{}
+	b := NewBackend(f)
+	b.clientID = "client-1"
+	b.pendingForms["e2"] = pendingForm{
+		SessionID: "session-1",
+		Questions: []question{{ID: "q1"}, {ID: "q2"}},
+		Form:      opencode.FormInfo{ID: "e2", SessionID: "session-1"},
+	}
+	err := b.ReplyForm(context.Background(), "session-1", "e2", "/work", map[string]any{
+		"q1": "A", "q2__custom": "free",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.lastAnswers) != 2 || f.lastAnswers[0].ID != "q1" || f.lastAnswers[1].Custom != "free" {
+		t.Fatalf("answers = %+v", f.lastAnswers)
+	}
+	if f.lastClientID != "client-1" || f.lastEventID != "e2" {
+		t.Fatalf("posted client = %q event = %q", f.lastClientID, f.lastEventID)
+	}
+	if _, ok := b.pendingForms["e2"]; ok {
+		t.Fatal("form cache not cleared")
+	}
+}
+
+func TestReplyFormMultiSelectAndCustom(t *testing.T) {
+	f := &fakeClient{}
+	b := NewBackend(f)
+	b.clientID = "client-1"
+	b.pendingForms["e3"] = pendingForm{
+		SessionID: "session-1",
+		Questions: []question{{ID: "q1"}, {ID: "q2"}},
+		Form:      opencode.FormInfo{ID: "e3", SessionID: "session-1"},
+	}
+	err := b.ReplyForm(context.Background(), "session-1", "e3", "/work", map[string]any{
+		"q2": []any{"A", "B"}, "q2__custom": "额外",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.lastAnswers) != 2 {
+		t.Fatalf("answers = %+v", f.lastAnswers)
+	}
+	second := f.lastAnswers[1]
+	if len(second.Selected) != 2 || second.Selected[0] != "A" || second.Selected[1] != "B" || second.Custom != "额外" {
+		t.Fatalf("second answer = %+v", second)
+	}
+}
+
+func TestReplyFormRejectsUnknown(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	b.clientID = "client-1"
+	if err := b.ReplyForm(context.Background(), "session-1", "missing", "/work", nil); err == nil {
+		t.Fatal("want error for unknown form")
+	}
+}
+
+func TestListChildSessionsFiltersParent(t *testing.T) {
+	f := &fakeClient{items: []SessionListItem{
+		{ID: "child", ParentID: "parent-1", Cwd: "/work"},
+		{ID: "other", ParentID: "parent-2", Cwd: "/work"},
+	}}
+	b := NewBackend(f)
+	b.titles["child"] = "子会话"
+
+	got, err := b.ListChildSessions(context.Background(), "parent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "child" || got[0].Engine != engine.DSH || got[0].Title != "子会话" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestListGlobalFormsFillsDirectoryAndFilters(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	b.cwds["session-1"] = "/work"
+	b.cwds["session-2"] = "/other"
+	b.pendingForms["f1"] = pendingForm{SessionID: "session-1", Form: opencode.FormInfo{ID: "f1", SessionID: "session-1"}}
+	b.pendingForms["f2"] = pendingForm{SessionID: "session-2", Form: opencode.FormInfo{ID: "f2", SessionID: "session-2"}}
+	b.pendingForms["f3"] = pendingForm{SessionID: "session-3", Form: opencode.FormInfo{ID: "f3", SessionID: "session-3"}}
+
+	got, err := b.ListGlobalForms(context.Background(), "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "f1" || got[0].Directory != "/work" {
+		t.Fatalf("got = %+v", got)
+	}
+
+	all, err := b.ListGlobalForms(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("all = %+v", all)
+	}
+}
+
+func TestEnsureFollowReadsSnapshotAndCaches(t *testing.T) {
+	follow := &fakeStream{frames: []json.RawMessage{
+		json.RawMessage(`{"header":{"cwd":"/work"},"cursor":12,"records":[{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}],"hasMore":false}`),
+	}}
+	f := globalClient(readyStream("client-1"))
+	f.streams["session/follow"] = []EventStream{follow}
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.ensureFollow("session-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	b.mu.Lock()
+	state := b.follows["session-1"]
+	cwd := b.cwds["session-1"]
+	point, changed := b.changes["session-1"]
+	b.mu.Unlock()
+
+	if state == nil || state.Cursor != 12 || state.Stream != EventStream(follow) {
+		t.Fatalf("follow = %+v", state)
+	}
+	if cwd != "/work" {
+		t.Fatalf("cwd = %q", cwd)
+	}
+	if !changed || point != (changePoint{Seq: 9, Turn: 2}) {
+		t.Fatalf("change = %+v changed = %v", point, changed)
+	}
+}
+
+func TestEvictFollowsDropsLeastRecentlyUsed(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	now := time.Now()
+	for i := 0; i < followLimit+1; i++ {
+		b.follows[strconv.Itoa(i)] = &followState{lastUsed: now.Add(time.Duration(i))}
+	}
+
+	b.mu.Lock()
+	evicted := b.evictFollows()
+	b.mu.Unlock()
+
+	if len(evicted) != 0 {
+		t.Fatalf("evicted streams = %+v", evicted)
+	}
+	if len(b.follows) != followLimit {
+		t.Fatalf("follows = %d", len(b.follows))
+	}
+	if _, ok := b.follows["0"]; ok {
+		t.Fatal("oldest follow was not evicted")
+	}
+}
+
+// 确保 Backend 同时实现会话后端与事件源；Task 12 补齐事件源。
 var _ engine.SessionBackend = (*Backend)(nil)
+var _ engine.EventSource = (*Backend)(nil)

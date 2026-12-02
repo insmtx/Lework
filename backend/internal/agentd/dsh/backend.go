@@ -5,15 +5,84 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
+
+// eventBuffer 是单个订阅者的缓冲；慢消费者在这之后丢事件而不是阻塞读取循环。
+const eventBuffer = 256
+
+// followLimit 是常驻 follow 的上限，超出按最近使用时间淘汰。
+const followLimit = 32
+
+// eventSub 是一个控制面订阅者。锁同时保护 closed 与通道，避免广播与关闭竞争。
+type eventSub struct {
+	mu     sync.Mutex
+	closed bool
+	ch     chan opencode.Event
+}
+
+func (s *eventSub) send(ev opencode.Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	select {
+	case s.ch <- ev:
+	default:
+		// 慢消费者：丢弃而不是拖住读取循环。
+	}
+}
+
+func (s *eventSub) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
+	close(s.ch)
+}
+
+// pendingPermission 是尚未回复的审批，ID 即 $events 的 eventId。
+type pendingPermission struct {
+	SessionID string
+	Request   opencode.PermissionRequest
+}
+
+// pendingForm 是尚未回复的问答；Questions 保留原始选项与多选标记。
+type pendingForm struct {
+	SessionID string
+	Questions []question
+	Form      opencode.FormInfo
+}
+
+// repliedData 是审批/表单已回复事件的载荷，控制面据此清掉待办卡片。
+type repliedData struct {
+	ID        string `json:"id"`
+	SessionID string `json:"sessionID"`
+}
+
+// formAnswer 是问答结果的一项；selected 保持数组，custom 只带自由文本。
+type formAnswer struct {
+	ID       string   `json:"id"`
+	Selected []string `json:"selected"`
+	Custom   string   `json:"custom,omitempty"`
+}
+
+// formOutcome 是问答事件的 result.value。
+type formOutcome struct {
+	Answers []formAnswer `json:"answers"`
+}
 
 // rpcClient 收起 Backend 需要的一元 RPC 与流入口，*Client 是生产实现；
 // 抽成接口让测试不必起 WebSocket。
@@ -36,9 +105,11 @@ type rpcClient interface {
 	CallKey(ctx context.Context, method, argKey string, args any) (json.RawMessage, error)
 }
 
-// followState 是常驻 follow 的读游标；Task 12 的流循环会持续更新它。
+// followState 是常驻 follow 的读游标与流；lastUsed 供 LRU 淘汰。
 type followState struct {
-	Cursor int
+	Cursor   int
+	Stream   EventStream
+	lastUsed time.Time
 }
 
 // changePoint 指向会话最后一次 workspace/changes 事件。
@@ -47,28 +118,47 @@ type changePoint struct {
 	Turn int
 }
 
-// Backend 实现 engine.SessionBackend；事件源部分在 Task 12 补齐。
+// Backend 实现 engine.SessionBackend 与 engine.EventSource。
 type Backend struct {
 	client rpcClient
 
-	mu       sync.Mutex
-	titles   map[string]string
-	archived map[string]struct{}
-	follows  map[string]*followState
-	changes  map[string]changePoint
+	// startMu 串行 Start/Close；started/ctx/streams 只由它保护。
+	startMu sync.Mutex
+	started bool
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	streams []EventStream
+
+	mu                 sync.Mutex
+	titles             map[string]string
+	archived           map[string]struct{}
+	follows            map[string]*followState
+	changes            map[string]changePoint
+	cwds               map[string]string
+	subs               map[uint64]*eventSub
+	nextSub            uint64
+	clientID           string
+	pendingPermissions map[string]pendingPermission
+	pendingForms       map[string]pendingForm
 }
 
-// 编译期确认会话操作集合完整；事件源由 Task 12 追加。
+// 编译期确认会话操作与事件源都完整。
 var _ engine.SessionBackend = (*Backend)(nil)
+var _ engine.EventSource = (*Backend)(nil)
 
 // NewBackend 包装一个已连接的 RPC 客户端；Backend 不拥有连接生命周期。
 func NewBackend(client rpcClient) *Backend {
 	return &Backend{
-		client:   client,
-		titles:   make(map[string]string),
-		archived: make(map[string]struct{}),
-		follows:  make(map[string]*followState),
-		changes:  make(map[string]changePoint),
+		client:             client,
+		titles:             make(map[string]string),
+		archived:           make(map[string]struct{}),
+		follows:            make(map[string]*followState),
+		changes:            make(map[string]changePoint),
+		cwds:               make(map[string]string),
+		subs:               make(map[uint64]*eventSub),
+		pendingPermissions: make(map[string]pendingPermission),
+		pendingForms:       make(map[string]pendingForm),
 	}
 }
 
@@ -101,6 +191,9 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 		if title, ok := b.titles[item.ID]; ok {
 			session.Title = title
 		}
+		if item.Cwd != "" {
+			b.cwds[item.ID] = item.Cwd
+		}
 		session.Engine = engine.DSH
 		sessions = append(sessions, session)
 	}
@@ -120,11 +213,15 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 	}
 	session := SessionItemToSession(item)
 	session.Engine = engine.DSH
+	b.mu.Lock()
 	if item.Title != "" {
-		b.mu.Lock()
 		b.titles[item.ID] = item.Title
-		b.mu.Unlock()
 	}
+	if item.Cwd != "" {
+		b.cwds[item.ID] = item.Cwd
+	}
+	b.mu.Unlock()
+	_ = b.ensureFollow(item.ID)
 	return session, nil
 }
 
@@ -160,6 +257,7 @@ func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, e
 	if err := b.client.Prompt(ctx, sessionID, text); err != nil {
 		return "", err
 	}
+	_ = b.ensureFollow(sessionID)
 	return "", nil
 }
 
@@ -238,6 +336,7 @@ func (b *Backend) Messages(ctx context.Context, sessionID string, limit int, cur
 			break
 		}
 	}
+	_ = b.ensureFollow(sessionID)
 	return messages, nil
 }
 
@@ -354,6 +453,9 @@ func changePointFromRecord(raw json.RawMessage) (changePoint, bool) {
 
 // followSnapshot 是 session/follow 的首帧，用于一次性读取游标与记录。
 type followSnapshot struct {
+	Header struct {
+		Cwd string `json:"cwd"`
+	} `json:"header"`
 	Cursor  int               `json:"cursor"`
 	Records []json.RawMessage `json:"records"`
 	HasMore bool              `json:"hasMore"`
@@ -406,12 +508,850 @@ func decodeSnapshot(raw json.RawMessage) (followSnapshot, error) {
 	return snapshot, nil
 }
 
-// ReplyPermission 暂无审批状态；审批回复在 Task 12 与常驻流一起接入。
-func (b *Backend) ReplyPermission(context.Context, string, string, string, string) error {
+// Start 建立 $events、workspace/follow、session/control 三条全局流并起读取循环。
+// 幂等：已启动时直接返回；任一步失败会关闭已开的流并允许稍后重试。
+func (b *Backend) Start(ctx context.Context) error {
+	b.startMu.Lock()
+	defer b.startMu.Unlock()
+	if b.started {
+		return nil
+	}
+
+	base, cancel := context.WithCancel(ctx)
+	b.ctx, b.cancel = base, cancel
+
+	cleanup := func() {
+		cancel()
+		for _, stream := range b.streams {
+			_ = stream.Close()
+		}
+		b.streams = nil
+		b.ctx, b.cancel = nil, nil
+	}
+	open := func(endpoint string, args any) (EventStream, error) {
+		stream, err := b.client.OpenStream(base, endpoint, args)
+		if err != nil {
+			return nil, fmt.Errorf("open dsh %s stream: %w", endpoint, err)
+		}
+		if stream == nil {
+			return nil, fmt.Errorf("open dsh %s stream: nil stream", endpoint)
+		}
+		b.streams = append(b.streams, stream)
+		return stream, nil
+	}
+
+	events, err := open("$events", map[string]any{})
+	if err != nil {
+		cleanup()
+		return err
+	}
+	if err := b.readEventsBaseline(events); err != nil {
+		cleanup()
+		return err
+	}
+
+	workspace, err := open("workspace/follow", map[string]any{})
+	if err != nil {
+		cleanup()
+		return err
+	}
+	if err := b.readWorkspaceBaseline(workspace); err != nil {
+		cleanup()
+		return err
+	}
+
+	control, err := open("session/control", map[string]any{})
+	if err != nil {
+		cleanup()
+		return err
+	}
+	if err := b.readControlBaseline(control); err != nil {
+		cleanup()
+		return err
+	}
+
+	b.started = true
+	b.wg.Add(3)
+	go b.readEvents(base, events)
+	go b.readWorkspace(base, workspace)
+	go b.readControl(base, control)
 	return nil
 }
 
-// ListPermissions 暂无审批状态。
+// Close 停止三条全局流、所有 follow 与订阅者；可以重复调用。
+func (b *Backend) Close() error {
+	b.startMu.Lock()
+	if !b.started {
+		b.startMu.Unlock()
+		return nil
+	}
+	b.started = false
+	cancel := b.cancel
+	streams := b.streams
+	b.streams = nil
+	b.startMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	var errs []error
+	for _, stream := range streams {
+		if err := stream.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	b.mu.Lock()
+	followStreams := make([]EventStream, 0, len(b.follows))
+	for id, state := range b.follows {
+		if state.Stream != nil {
+			followStreams = append(followStreams, state.Stream)
+		}
+		delete(b.follows, id)
+	}
+	subs := make([]*eventSub, 0, len(b.subs))
+	for _, sub := range b.subs {
+		subs = append(subs, sub)
+	}
+	b.subs = make(map[uint64]*eventSub)
+	b.mu.Unlock()
+
+	for _, stream := range followStreams {
+		_ = stream.Close()
+	}
+	b.wg.Wait()
+	for _, sub := range subs {
+		sub.close()
+	}
+	return errors.Join(errs...)
+}
+
+// SubscribeEvents 惰性启动全局流并注册一个订阅者；ctx 结束或 Close 时注销。
+func (b *Backend) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, error) {
+	if err := b.Start(ctx); err != nil {
+		return nil, err
+	}
+	b.startMu.Lock()
+	backendCtx := b.ctx
+	b.startMu.Unlock()
+	if backendCtx == nil {
+		return nil, fmt.Errorf("dsh events stream is not started")
+	}
+
+	sub := &eventSub{ch: make(chan opencode.Event, eventBuffer)}
+	b.mu.Lock()
+	b.nextSub++
+	gen := b.nextSub
+	b.subs[gen] = sub
+	b.mu.Unlock()
+
+	go b.awaitCancel(ctx, backendCtx, gen, sub)
+	return sub.ch, nil
+}
+
+// awaitCancel 在调用方 ctx 或后端关闭时移除一个订阅者。
+func (b *Backend) awaitCancel(ctx, backendCtx context.Context, gen uint64, sub *eventSub) {
+	select {
+	case <-ctx.Done():
+	case <-backendCtx.Done():
+	}
+	b.removeSub(gen, sub)
+}
+
+// removeSub 只在表里仍是同一个订阅者时删除并关闭通道。
+func (b *Backend) removeSub(gen uint64, sub *eventSub) {
+	b.mu.Lock()
+	current, ok := b.subs[gen]
+	if ok && current == sub {
+		delete(b.subs, gen)
+	} else {
+		sub = nil
+	}
+	b.mu.Unlock()
+
+	if sub != nil {
+		sub.close()
+	}
+}
+
+// publish 在不持有 b.mu 的情况下广播；每个订阅者自己防并发关闭。
+func (b *Backend) publish(ev opencode.Event) {
+	b.mu.Lock()
+	subs := make([]*eventSub, 0, len(b.subs))
+	for _, sub := range b.subs {
+		subs = append(subs, sub)
+	}
+	b.mu.Unlock()
+
+	for _, sub := range subs {
+		sub.send(ev)
+	}
+}
+
+// readEventsBaseline 同步读掉 $events 的 ready 帧并保存 clientId。
+func (b *Backend) readEventsBaseline(stream EventStream) error {
+	raw, err := stream.Next(b.ctx)
+	if err != nil {
+		return fmt.Errorf("read dsh $events ready frame: %w", err)
+	}
+	var ready struct {
+		Type     string `json:"type"`
+		ClientID string `json:"clientId"`
+	}
+	if err := json.Unmarshal(raw, &ready); err != nil {
+		return fmt.Errorf("decode dsh $events ready frame: %w", err)
+	}
+	if ready.Type != "ready" {
+		return fmt.Errorf("dsh $events first frame is not ready")
+	}
+	b.mu.Lock()
+	b.clientID = ready.ClientID
+	b.mu.Unlock()
+	return nil
+}
+
+// readEventsBaseline 的 workspace 版本：应用归档会话 baseline。
+func (b *Backend) readWorkspaceBaseline(stream EventStream) error {
+	raw, err := stream.Next(b.ctx)
+	if err != nil {
+		return fmt.Errorf("read dsh workspace/follow baseline: %w", err)
+	}
+	var frame struct {
+		Type  string          `json:"type"`
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return fmt.Errorf("decode dsh workspace/follow baseline: %w", err)
+	}
+	if frame.Type != "baseline" {
+		return fmt.Errorf("dsh workspace/follow first frame is not baseline")
+	}
+	var baseline struct {
+		ArchivedSessionIDs []string `json:"archivedSessionIds"`
+	}
+	if err := json.Unmarshal(frame.Value, &baseline); err != nil {
+		return fmt.Errorf("decode dsh workspace/follow baseline value: %w", err)
+	}
+	b.replaceArchived(baseline.ArchivedSessionIDs)
+	return nil
+}
+
+// readControlBaseline 的 session/control 版本：用 baseline 里的标题填充缓存。
+func (b *Backend) readControlBaseline(stream EventStream) error {
+	raw, err := stream.Next(b.ctx)
+	if err != nil {
+		return fmt.Errorf("read dsh session/control baseline: %w", err)
+	}
+	var frame struct {
+		Type  string          `json:"type"`
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return fmt.Errorf("decode dsh session/control baseline: %w", err)
+	}
+	if frame.Type != "baseline" {
+		return fmt.Errorf("dsh session/control first frame is not baseline")
+	}
+	var baseline struct {
+		Projections map[string]struct {
+			Values struct {
+				Title string `json:"title"`
+			} `json:"values"`
+		} `json:"projections"`
+	}
+	if err := json.Unmarshal(frame.Value, &baseline); err != nil {
+		return fmt.Errorf("decode dsh session/control baseline value: %w", err)
+	}
+
+	b.mu.Lock()
+	for id, projection := range baseline.Projections {
+		if projection.Values.Title != "" {
+			b.titles[id] = projection.Values.Title
+		}
+	}
+	b.mu.Unlock()
+	return nil
+}
+
+// readEvents 持续消费 $events：ready、cancel 之外的帧翻译成控制面事件。
+func (b *Backend) readEvents(ctx context.Context, stream EventStream) {
+	defer b.wg.Done()
+	for {
+		frame, err := stream.Next(ctx)
+		if err != nil {
+			return
+		}
+		var envelope frameEnvelope
+		if err := json.Unmarshal(frame, &envelope); err != nil {
+			continue
+		}
+		switch envelope.Type {
+		case "ready":
+			var ready struct {
+				ClientID string `json:"clientId"`
+			}
+			if json.Unmarshal(frame, &ready) == nil {
+				b.mu.Lock()
+				b.clientID = ready.ClientID
+				b.mu.Unlock()
+			}
+			continue
+		case "cancel":
+			// 按 eventId 清缓存即可，无需阻塞后续帧。
+			var cancel struct {
+				EventID string `json:"eventId"`
+			}
+			if json.Unmarshal(frame, &cancel) == nil && cancel.EventID != "" {
+				b.mu.Lock()
+				delete(b.pendingPermissions, cancel.EventID)
+				delete(b.pendingForms, cancel.EventID)
+				b.mu.Unlock()
+			}
+			continue
+		}
+
+		ev := EventFromFrame(frame)
+		if ev == nil {
+			continue
+		}
+		b.cacheEvent(*ev, frame)
+		b.publish(*ev)
+	}
+}
+
+// readWorkspace 消费 workspace/follow；归档集合变化时广播对应会话的刷新事件。
+func (b *Backend) readWorkspace(ctx context.Context, stream EventStream) {
+	defer b.wg.Done()
+	for {
+		frame, err := stream.Next(ctx)
+		if err != nil {
+			return
+		}
+		var envelope struct {
+			Type               string          `json:"type"`
+			Value              json.RawMessage `json:"value"`
+			ArchivedSessionIDs []string        `json:"archivedSessionIds"`
+		}
+		if err := json.Unmarshal(frame, &envelope); err != nil {
+			continue
+		}
+		switch envelope.Type {
+		case "baseline":
+			var baseline struct {
+				ArchivedSessionIDs []string `json:"archivedSessionIds"`
+			}
+			if json.Unmarshal(envelope.Value, &baseline) == nil {
+				b.replaceArchived(baseline.ArchivedSessionIDs)
+			}
+		case "archived":
+			b.replaceArchived(envelope.ArchivedSessionIDs)
+		case "upsert", "remove", "order", "pinned":
+			// 这些帧暂不下发，控制面按 session/list 刷新即可。
+		}
+	}
+}
+
+// readControl 消费 session/control；标题投影变化时缓存并广播刷新事件。
+func (b *Backend) readControl(ctx context.Context, stream EventStream) {
+	defer b.wg.Done()
+	for {
+		frame, err := stream.Next(ctx)
+		if err != nil {
+			return
+		}
+		var envelope struct {
+			Type      string          `json:"type"`
+			Value     json.RawMessage `json:"value"`
+			SessionID string          `json:"sessionId"`
+			Key       string          `json:"key"`
+		}
+		if err := json.Unmarshal(frame, &envelope); err != nil {
+			continue
+		}
+		switch envelope.Type {
+		case "baseline":
+			var baseline struct {
+				Projections map[string]struct {
+					Values struct {
+						Title string `json:"title"`
+					} `json:"values"`
+				} `json:"projections"`
+			}
+			if json.Unmarshal(envelope.Value, &baseline) != nil {
+				continue
+			}
+			b.mu.Lock()
+			for id, projection := range baseline.Projections {
+				if projection.Values.Title != "" {
+					b.titles[id] = projection.Values.Title
+				}
+			}
+			b.mu.Unlock()
+		case "projection":
+			if envelope.Key != "title" || envelope.SessionID == "" {
+				continue
+			}
+			var title string
+			if json.Unmarshal(envelope.Value, &title) != nil {
+				continue
+			}
+			b.mu.Lock()
+			b.titles[envelope.SessionID] = title
+			b.mu.Unlock()
+			b.publish(*newEvent("session.updated", envelope.SessionID, sessionTitleData{SessionID: envelope.SessionID, Title: title}))
+		}
+	}
+}
+
+// replaceArchived 整体替换归档集合并广播对称差里的会话。
+func (b *Backend) replaceArchived(ids []string) {
+	next := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		next[id] = struct{}{}
+	}
+
+	b.mu.Lock()
+	prev := b.archived
+	b.archived = next
+	changed := make([]string, 0)
+	for id := range next {
+		if _, ok := prev[id]; !ok {
+			changed = append(changed, id)
+		}
+	}
+	for id := range prev {
+		if _, ok := next[id]; !ok {
+			changed = append(changed, id)
+		}
+	}
+	b.mu.Unlock()
+
+	for _, id := range changed {
+		b.publish(*newEvent("session.updated", id, sessionEventData{SessionID: id}))
+	}
+}
+
+// cacheEvent 在广播前缓存审批/问答/标题/删除状态，供快照接口使用。
+func (b *Backend) cacheEvent(ev opencode.Event, frame json.RawMessage) {
+	switch ev.Type {
+	case "permission.asked":
+		var request opencode.PermissionRequest
+		if err := json.Unmarshal(ev.Data, &request); err != nil || request.ID == "" {
+			return
+		}
+		if request.SessionID == "" {
+			request.SessionID = ev.SessionID
+		}
+		b.mu.Lock()
+		b.pendingPermissions[request.ID] = pendingPermission{SessionID: ev.SessionID, Request: request}
+		b.mu.Unlock()
+
+	case "form.created":
+		var data formEventData
+		if err := json.Unmarshal(ev.Data, &data); err != nil || data.Form.ID == "" {
+			return
+		}
+		var questions []question
+		var waterfall waterfallFrame
+		if json.Unmarshal(frame, &waterfall) == nil {
+			var request questionRequest
+			if json.Unmarshal(waterfall.Request, &request) == nil {
+				questions = request.Questions
+			}
+		}
+		b.mu.Lock()
+		b.pendingForms[data.Form.ID] = pendingForm{SessionID: data.Form.SessionID, Questions: questions, Form: data.Form}
+		b.mu.Unlock()
+
+	case "session.created":
+		var data sessionCreatedData
+		if err := json.Unmarshal(ev.Data, &data); err != nil || data.SessionID == "" {
+			return
+		}
+		b.mu.Lock()
+		if data.Title != "" {
+			b.titles[data.SessionID] = data.Title
+		}
+		b.mu.Unlock()
+
+	case "session.deleted":
+		b.forgetSession(ev.SessionID)
+	}
+}
+
+// forgetSession 清掉会话的标题/改动/follow；归档集合由 workspace/follow 决定。
+func (b *Backend) forgetSession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	b.mu.Lock()
+	delete(b.titles, sessionID)
+	delete(b.changes, sessionID)
+	delete(b.cwds, sessionID)
+	state := b.follows[sessionID]
+	delete(b.follows, sessionID)
+	b.mu.Unlock()
+
+	if state != nil && state.Stream != nil {
+		_ = state.Stream.Close()
+	}
+}
+
+// ensureFollow 为会话建立常驻 follow；未启动或已有 follow 时只是 touch。
+func (b *Backend) ensureFollow(sessionID string) error {
+	b.startMu.Lock()
+	started, baseCtx := b.started, b.ctx
+	b.startMu.Unlock()
+	if !started || baseCtx == nil {
+		return nil
+	}
+
+	b.mu.Lock()
+	if state, ok := b.follows[sessionID]; ok {
+		state.lastUsed = time.Now()
+		b.mu.Unlock()
+		return nil
+	}
+	b.mu.Unlock()
+
+	stream, err := b.client.OpenStream(baseCtx, "session/follow", followOpenArgs{
+		Request: followOpenRequest{Address: sessionAddress{Kind: "session", SessionID: sessionID}},
+	})
+	if err != nil {
+		return fmt.Errorf("open dsh session follow: %w", err)
+	}
+	raw, err := stream.Next(baseCtx)
+	if err != nil {
+		_ = stream.Close()
+		return fmt.Errorf("read dsh session follow snapshot: %w", err)
+	}
+	snapshot, err := decodeSnapshot(raw)
+	if err != nil {
+		_ = stream.Close()
+		return err
+	}
+	point, changed := lastChangePoint(snapshot.Records)
+
+	b.mu.Lock()
+	if existing, ok := b.follows[sessionID]; ok {
+		// 并发调用已经建好了 follow，丢弃这条重复的流。
+		existing.lastUsed = time.Now()
+		b.mu.Unlock()
+		_ = stream.Close()
+		return nil
+	}
+	if snapshot.Header.Cwd != "" {
+		b.cwds[sessionID] = snapshot.Header.Cwd
+	}
+	b.follows[sessionID] = &followState{Cursor: snapshot.Cursor, Stream: stream, lastUsed: time.Now()}
+	if changed {
+		b.changes[sessionID] = point
+	}
+	evicted := b.evictFollows()
+	b.mu.Unlock()
+
+	for _, old := range evicted {
+		_ = old.Close()
+	}
+
+	// 在 startMu 下登记 goroutine，保证 Close 的 wg.Wait 不会与 Add 竞争。
+	b.startMu.Lock()
+	if !b.started {
+		b.startMu.Unlock()
+		b.mu.Lock()
+		if state, ok := b.follows[sessionID]; ok && state.Stream == stream {
+			delete(b.follows, sessionID)
+		}
+		b.mu.Unlock()
+		_ = stream.Close()
+		return nil
+	}
+	b.wg.Add(1)
+	b.startMu.Unlock()
+
+	go b.readFollow(baseCtx, sessionID, stream)
+	return nil
+}
+
+// evictFollows 在超过上限时按最近使用时间淘汰；调用方需持有 b.mu。
+func (b *Backend) evictFollows() []EventStream {
+	var evicted []EventStream
+	for len(b.follows) > followLimit {
+		var oldestID string
+		var oldest time.Time
+		for id, state := range b.follows {
+			if oldestID == "" || state.lastUsed.Before(oldest) {
+				oldestID, oldest = id, state.lastUsed
+			}
+		}
+		state := b.follows[oldestID]
+		delete(b.follows, oldestID)
+		if state.Stream != nil {
+			evicted = append(evicted, state.Stream)
+		}
+	}
+	return evicted
+}
+
+// readFollow 消费一条常驻 follow；游标和缓存随事件推进，断线时重新打开。
+func (b *Backend) readFollow(ctx context.Context, sessionID string, stream EventStream) {
+	defer b.wg.Done()
+	for {
+		frame, err := stream.Next(ctx)
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, io.EOF) {
+				return
+			}
+
+			b.mu.Lock()
+			state, ok := b.follows[sessionID]
+			current := ok && state.Stream == stream
+			if current {
+				delete(b.follows, sessionID)
+			}
+			b.mu.Unlock()
+			if !current {
+				return
+			}
+
+			_ = stream.Close()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			if err := b.ensureFollow(sessionID); err != nil {
+				return
+			}
+			return
+		}
+		b.applyFollowFrame(sessionID, frame)
+	}
+}
+
+// applyFollowFrame 更新游标与缓存，并广播翻译后的事件。
+func (b *Backend) applyFollowFrame(sessionID string, frame json.RawMessage) {
+	var record pageRecord
+	_ = json.Unmarshal(frame, &record)
+
+	ev := EventFromFrame(frame)
+	if ev == nil {
+		return
+	}
+	if ev.SessionID == "" {
+		ev.SessionID = sessionID
+	}
+
+	if record.Type == "event" {
+		b.mu.Lock()
+		if state, ok := b.follows[sessionID]; ok && record.Event.Seq > state.Cursor {
+			state.Cursor = record.Event.Seq
+		}
+		b.mu.Unlock()
+
+		switch record.Event.Type {
+		case "workspace/changes":
+			if point, ok := changePointFromRecord(frame); ok {
+				b.mu.Lock()
+				b.changes[sessionID] = point
+				b.mu.Unlock()
+			}
+		case "session/title":
+			var data struct {
+				Title string `json:"title"`
+			}
+			if json.Unmarshal(record.Event.Data, &data) == nil && data.Title != "" {
+				b.mu.Lock()
+				b.titles[sessionID] = data.Title
+				b.mu.Unlock()
+			}
+		}
+	}
+	b.publish(*ev)
+}
+
+// ReplyPermission 把审批决定作为裸字符串回传；once/always 都映射到 allowed-once。
+func (b *Backend) ReplyPermission(ctx context.Context, sessionID, permissionID, decision, _ string) error {
+	var outcome string
+	switch decision {
+	case "once", "always":
+		outcome = "allowed-once"
+	case "reject", "decline":
+		outcome = "rejected"
+	default:
+		return fmt.Errorf("dsh: unsupported permission decision %q", decision)
+	}
+
+	b.mu.Lock()
+	pending, ok := b.pendingPermissions[permissionID]
+	clientID := b.clientID
+	b.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("dsh: permission %q is not pending", permissionID)
+	}
+	if clientID == "" {
+		return fmt.Errorf("dsh: dsh events client is not ready")
+	}
+
+	if err := b.client.PostEventsResult(ctx, clientID, permissionID, outcome); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	delete(b.pendingPermissions, permissionID)
+	b.mu.Unlock()
+	if sessionID == "" {
+		sessionID = pending.SessionID
+	}
+	b.publish(*newEvent("permission.replied", sessionID, repliedData{ID: permissionID, SessionID: sessionID}))
+	return nil
+}
+
+// ListPermissions 返回全部待审批，按 id 排序保证快照稳定。
 func (b *Backend) ListPermissions(context.Context) ([]opencode.PermissionRequest, error) {
-	return []opencode.PermissionRequest{}, nil
+	b.mu.Lock()
+	permissions := make([]opencode.PermissionRequest, 0, len(b.pendingPermissions))
+	for _, pending := range b.pendingPermissions {
+		permissions = append(permissions, pending.Request)
+	}
+	b.mu.Unlock()
+
+	sort.Slice(permissions, func(i, j int) bool {
+		return permissions[i].ID < permissions[j].ID
+	})
+	return permissions, nil
+}
+
+// ReplyForm 按原始问题顺序组装 answers，selected 保持数组、custom 只在有值时出现。
+func (b *Backend) ReplyForm(ctx context.Context, sessionID, formID, _ string, answer map[string]any) error {
+	b.mu.Lock()
+	pending, ok := b.pendingForms[formID]
+	clientID := b.clientID
+	b.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("dsh: form %q is not pending", formID)
+	}
+	if clientID == "" {
+		return fmt.Errorf("dsh: dsh events client is not ready")
+	}
+
+	answers := make([]formAnswer, 0, len(pending.Questions))
+	for _, item := range pending.Questions {
+		entry := formAnswer{ID: item.ID, Selected: selectedValues(answer[item.ID])}
+		if custom, ok := answer[item.ID+"__custom"].(string); ok {
+			entry.Custom = custom
+		}
+		answers = append(answers, entry)
+	}
+
+	if err := b.client.PostEventsResult(ctx, clientID, formID, formOutcome{Answers: answers}); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	delete(b.pendingForms, formID)
+	b.mu.Unlock()
+	if sessionID == "" {
+		sessionID = pending.SessionID
+	}
+	b.publish(*newEvent("form.replied", sessionID, repliedData{ID: formID, SessionID: sessionID}))
+	return nil
+}
+
+// selectedValues 把表单答案归一化成字符串数组：字符串、[]any 与标量都接受。
+func selectedValues(value any) []string {
+	switch typed := value.(type) {
+	case nil:
+		return []string{}
+	case string:
+		if typed == "" {
+			return []string{}
+		}
+		return []string{typed}
+	case []string:
+		return typed
+	case []any:
+		selected := make([]string, 0, len(typed))
+		for _, item := range typed {
+			selected = append(selected, fmt.Sprint(item))
+		}
+		return selected
+	default:
+		return []string{fmt.Sprint(typed)}
+	}
+}
+
+// ListForms 返回会话的待办表单，按 id 排序。
+func (b *Backend) ListForms(_ context.Context, sessionID string) ([]opencode.FormInfo, error) {
+	b.mu.Lock()
+	forms := make([]opencode.FormInfo, 0, len(b.pendingForms))
+	for _, pending := range b.pendingForms {
+		if pending.SessionID == sessionID {
+			forms = append(forms, pending.Form)
+		}
+	}
+	b.mu.Unlock()
+
+	sort.Slice(forms, func(i, j int) bool {
+		return forms[i].ID < forms[j].ID
+	})
+	return forms, nil
+}
+
+// ListGlobalForms 返回按目录过滤的表单，Directory 由会话 cwd 补齐。
+// directory 非空时跳过 cwd 未知或不在该目录下的表单。
+func (b *Backend) ListGlobalForms(_ context.Context, directory string) ([]opencode.FormInfo, error) {
+	prefix := ""
+	if directory != "" {
+		prefix = filepath.Clean(directory)
+	}
+
+	b.mu.Lock()
+	forms := make([]opencode.FormInfo, 0, len(b.pendingForms))
+	for _, pending := range b.pendingForms {
+		cwd, known := b.cwds[pending.SessionID]
+		if prefix != "" && (!known || !underDirectory(cwd, prefix)) {
+			continue
+		}
+		form := pending.Form
+		form.Directory = cwd
+		forms = append(forms, form)
+	}
+	b.mu.Unlock()
+
+	sort.Slice(forms, func(i, j int) bool {
+		if forms[i].SessionID == forms[j].SessionID {
+			return forms[i].ID < forms[j].ID
+		}
+		return forms[i].SessionID < forms[j].SessionID
+	})
+	return forms, nil
+}
+
+// underDirectory 判断 cwd 是否等于或在 prefix 下；避免 /work 误匹配 /workshop。
+func underDirectory(cwd, prefix string) bool {
+	cwd = filepath.Clean(cwd)
+	return cwd == prefix || strings.HasPrefix(cwd, prefix+string(filepath.Separator))
+}
+
+// ListChildSessions 返回某个父会话创建的子会话；标题用缓存覆盖。
+func (b *Backend) ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error) {
+	items, err := b.client.ListSessionItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	b.mu.Lock()
+	sessions := make([]opencode.Session, 0)
+	for _, item := range items {
+		if item.ParentID != parentID {
+			continue
+		}
+		session := SessionItemToSession(item)
+		if title, ok := b.titles[item.ID]; ok {
+			session.Title = title
+		}
+		session.Engine = engine.DSH
+		sessions = append(sessions, session)
+	}
+	b.mu.Unlock()
+	return sessions, nil
 }
