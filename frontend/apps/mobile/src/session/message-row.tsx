@@ -1,4 +1,5 @@
 import type { Message } from "@lework/api";
+import * as Clipboard from "expo-clipboard";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -72,6 +73,13 @@ export const MessageRow = memo(function MessageRow({
 	const { preferences } = useThemePreference();
 	const text = messageText(message);
 	const speech = useSpeech({ key: message.id, text, done: Boolean(message.finish) });
+	const [copied, setCopied] = useState(false);
+
+	const copyMarkdown = async () => {
+		await Clipboard.setStringAsync(text);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1500);
+	};
 
 	// 失败的 idle 是唯一会进入列表的 idle 消息：只留一行错误，不显示状态词。
 	if (message.role === "idle") {
@@ -109,14 +117,24 @@ export const MessageRow = memo(function MessageRow({
 					<View style={styles.assistantRow}>
 						<View style={[styles.bubble, styles.assistantBubble]}>{body}</View>
 						{showSpeech ? (
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
-								style={styles.speechButton}
-								onPress={speech.toggle}
-							>
-								<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
-							</Pressable>
+							<View style={styles.actions}>
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+									style={styles.actionButton}
+									onPress={copyMarkdown}
+								>
+									<Text style={styles.actionIcon}>{copied ? "✓" : "📋"}</Text>
+								</Pressable>
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+									style={styles.actionButton}
+									onPress={speech.toggle}
+								>
+									<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
+								</Pressable>
+							</View>
 						) : null}
 					</View>
 				)
@@ -159,8 +177,9 @@ function createStyles(theme: Theme) {
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
 		assistantRow: { flexDirection: "row", alignItems: "flex-end", gap: 6, maxWidth: "92%" },
-		speechButton: { paddingHorizontal: 4, paddingBottom: 8 },
-		speechIcon: { fontSize: 14, color: colors.textMuted },
+		actions: { alignItems: "center", gap: 2, paddingBottom: 6 },
+		actionButton: { paddingHorizontal: 4, paddingVertical: 2 },
+		actionIcon: { fontSize: 14, color: colors.textMuted },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },

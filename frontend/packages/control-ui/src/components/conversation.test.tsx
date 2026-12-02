@@ -59,6 +59,22 @@ describe("Conversation links", () => {
 	});
 });
 
+describe("Conversation copy", () => {
+	it("复制完整内容时写入原始 Markdown", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+
+		renderConversation([{ id: "m1", role: "assistant", text: "**粗体**" }]);
+		fireEvent.click(screen.getByRole("button", { name: "复制完整内容 Markdown" }));
+		await Promise.resolve();
+
+		expect(writeText).toHaveBeenCalledWith("**粗体**");
+	});
+});
+
 describe("Conversation attachments", () => {
 	it("只有附件也能发送，并随 onSend 传出文件", async () => {
 		const onSend = vi.fn(async () => undefined);

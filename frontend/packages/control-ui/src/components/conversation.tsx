@@ -3,8 +3,8 @@
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { ChevronUp, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
 import { useSpeech } from "../use-speech";
 import { Composer } from "./composer";
@@ -49,7 +49,14 @@ function MessageTurn({ message }: { message: Message }) {
 		text: message.text ?? "",
 		done: Boolean(message.finish),
 	});
+	const [copied, setCopied] = useState(false);
 	const canSpeak = message.role === "assistant" && Boolean(message.text);
+
+	const copyMarkdown = async () => {
+		await navigator.clipboard.writeText(message.text ?? "");
+		setCopied(true);
+		window.setTimeout(() => setCopied(false), 1500);
+	};
 
 	if (message.role === "user") {
 		return (
@@ -102,6 +109,16 @@ function MessageTurn({ message }: { message: Message }) {
 						onClick={speech.toggle}
 					>
 						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
+					</Button>
+				) : null}
+				{canSpeak ? (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+						onClick={copyMarkdown}
+					>
+						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
 					</Button>
 				) : null}
 			</div>
