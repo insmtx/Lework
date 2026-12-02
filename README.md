@@ -96,15 +96,15 @@ lework agent (`lework agent`) ──► opencode serve / codex app-server (127.0
 
 ## 下载
 
-预构建产物发布在 COS，当前稳定版为 **v0.18.3**（最新版本号以
+预构建产物发布在 COS，当前稳定版为 **v0.18.4**（最新版本号以
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt) 为准）。
-换版本时把链接路径里的 `0.18.3` 替换成目标版本即可。
+换版本时把链接路径里的 `0.18.4` 替换成目标版本即可。
 
 ### 移动端
 
 COS 不提供 `.apk` 直接下载，Android 安装包以 zip 分发，解压后安装：
 
-- [lework-android-0.18.3.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/android/lework-android-0.18.3.zip)
+- [lework-android-0.18.4.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/android/lework-android-0.18.4.zip)
 
 ### 服务端 / 节点二进制
 
@@ -112,13 +112,13 @@ COS 不提供 `.apk` 直接下载，Android 安装包以 zip 分发，解压后�
 
 | 平台 | 包 |
 |---|---|
-| Linux amd64 | [lework-linux_amd64-0.18.3.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/server/lework-linux_amd64-0.18.3.tar.gz) |
-| Linux arm64 | [lework-linux_arm64-0.18.3.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/server/lework-linux_arm64-0.18.3.tar.gz) |
-| macOS arm64 | [lework-darwin_arm64-0.18.3.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/server/lework-darwin_arm64-0.18.3.tar.gz) |
-| macOS amd64 | [lework-darwin_amd64-0.18.3.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/server/lework-darwin_amd64-0.18.3.tar.gz) |
-| Windows amd64 | [lework-windows_amd64-0.18.3.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/server/lework-windows_amd64-0.18.3.zip) |
+| Linux amd64 | [lework-linux_amd64-0.18.4.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/server/lework-linux_amd64-0.18.4.tar.gz) |
+| Linux arm64 | [lework-linux_arm64-0.18.4.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/server/lework-linux_arm64-0.18.4.tar.gz) |
+| macOS arm64 | [lework-darwin_arm64-0.18.4.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/server/lework-darwin_arm64-0.18.4.tar.gz) |
+| macOS amd64 | [lework-darwin_amd64-0.18.4.tar.gz](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/server/lework-darwin_amd64-0.18.4.tar.gz) |
+| Windows amd64 | [lework-windows_amd64-0.18.4.zip](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/server/lework-windows_amd64-0.18.4.zip) |
 
-校验和：[0.18.3/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.3/SHA256SUMS.txt)
+校验和：[0.18.4/SHA256SUMS.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/0.18.4/SHA256SUMS.txt)
 
 ## 快速开始
 
