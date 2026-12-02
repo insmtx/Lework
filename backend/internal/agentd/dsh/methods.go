@@ -106,6 +106,10 @@ func (c *Client) CreateSession(ctx context.Context, cwd string) (SessionListItem
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return SessionListItem{}, fmt.Errorf("decode dsh session/create result: %w", err)
 	}
+	// 空 id 会让后续所有调用带上空 sessionId，宁可在这里失败。
+	if out.SessionID == "" {
+		return SessionListItem{}, fmt.Errorf("dsh session/create returned empty sessionId")
+	}
 	return SessionListItem{ID: out.SessionID, Cwd: cwd}, nil
 }
 
@@ -266,6 +270,10 @@ func (c *Client) CreateTerminal(ctx context.Context, sessionID string, cols, row
 	var info TerminalInfo
 	if err := json.Unmarshal(raw, &info); err != nil {
 		return TerminalInfo{}, fmt.Errorf("decode dsh terminal/create result: %w", err)
+	}
+	// 空 id 会让后续 write/close/follow 定位不到终端。
+	if info.ID == "" {
+		return TerminalInfo{}, fmt.Errorf("dsh terminal/create returned empty terminal id")
 	}
 	return info, nil
 }

@@ -105,6 +105,22 @@ func TestCreateSessionCreatesWorkspaceThenSession(t *testing.T) {
 	}
 }
 
+func TestCreateSessionRejectsEmptySessionID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		value := `{"sessionId":""}`
+		if r.URL.Path == "/api/workspace/create" {
+			value = `{"workspace":{"id":"w1"},"created":true}`
+		}
+		_, _ = w.Write([]byte(`{"type":"server-response","rpcId":1,"result":{"ok":true,"value":` + value + `}}`))
+	}))
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	if _, err := c.CreateSession(context.Background(), "/work"); err == nil {
+		t.Fatal("want error on empty sessionId")
+	}
+}
+
 func TestCreateWorkspace(t *testing.T) {
 	srv := rpcServer(t, "workspace/create", `{"workspace":{"id":"w1"},"created":false}`, func(t *testing.T, body []byte) {
 		if req := decodeArgs(t, body)["request"]; !strings.Contains(string(req), `"path":"/w"`) {
@@ -306,6 +322,16 @@ func TestCreateTerminalParsesTopLevelInfo(t *testing.T) {
 	}
 	if info.ID != "term-1" || info.ControllerID != "ctl-1" {
 		t.Fatalf("info = %+v", info)
+	}
+}
+
+func TestCreateTerminalRejectsEmptyID(t *testing.T) {
+	srv := rpcServer(t, "terminal/create", `{"id":"","controllerId":"ctl-1"}`, nil)
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	if _, err := c.CreateTerminal(context.Background(), "session-1", 80, 24); err == nil {
+		t.Fatal("want error on empty terminal id")
 	}
 }
 
