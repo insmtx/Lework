@@ -2,7 +2,8 @@
 
 import { toolView } from "@lework/tool-view";
 import { cn } from "@lework/ui/lib/utils";
-import { useMemo, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentPart } from "../../types";
 import { RawJson } from "./raw-json";
 import { SubagentDialog } from "./subagent-dialog";
@@ -14,10 +15,24 @@ import { ToolBlocks } from "./tool-blocks";
  * 通常展开后原地显示块内容；子代理改用弹层，因为它的 prompt 和结果都是长文，
  * 挤在会话流里会盖住上下文。
  */
-export function ToolCard({ part }: { part: ContentPart }) {
+export function ToolCard({
+	part,
+	defaultExpanded = false,
+}: {
+	part: ContentPart;
+	/** 展示偏好为「展开」时，已完成的卡片也直接展开。 */
+	defaultExpanded?: boolean;
+}) {
 	const view = useMemo(() => toolView(part), [part]);
-	const [expanded, setExpanded] = useState(false);
+	const running = view?.tone === "running";
+	// 运行中默认展开，跑完收起；用户自己点过就不再替他改变。
+	const [expanded, setExpanded] = useState(running || defaultExpanded);
 	const [dialogOpen, setDialogOpen] = useState(false);
+	const userToggled = useRef(false);
+
+	useEffect(() => {
+		if (!running && !userToggled.current) setExpanded(defaultExpanded);
+	}, [running, defaultExpanded]);
 
 	if (!view) return null;
 
@@ -32,6 +47,7 @@ export function ToolCard({ part }: { part: ContentPart }) {
 
 	const toggle = () => {
 		if (!expandable) return;
+		userToggled.current = true;
 		if (detail) {
 			setDialogOpen(true);
 			return;
@@ -47,6 +63,7 @@ export function ToolCard({ part }: { part: ContentPart }) {
 					onClick={toggle}
 					disabled={!expandable}
 					aria-label={detail ? "打开子任务详情" : "展开或收起工具调用详情"}
+					aria-expanded={expandable ? expanded : undefined}
 					className="flex w-full items-center gap-2 px-3 py-2 text-left disabled:cursor-default"
 				>
 					<span className="w-3 shrink-0 font-mono text-muted-foreground">
@@ -56,7 +73,10 @@ export function ToolCard({ part }: { part: ContentPart }) {
 						tool
 					</span>
 					<span className="truncate font-mono font-medium">{view.tool}</span>
-					<span className={cn("ml-auto shrink-0 text-[11px]", toneClass)}>{view.status}</span>
+					<span className={cn("ml-auto flex shrink-0 items-center gap-1 text-[11px]", toneClass)}>
+						{running ? <Loader2 aria-label="运行中" className="size-3 animate-spin" /> : null}
+						{view.status}
+					</span>
 				</button>
 
 				{(detail || !expanded) && view.summary !== "" ? (
@@ -84,14 +104,24 @@ export function ToolCard({ part }: { part: ContentPart }) {
 	);
 }
 
-export function ToolCardList({ parts }: { parts: ContentPart[] }) {
+export function ToolCardList({
+	parts,
+	defaultExpanded = false,
+}: {
+	parts: ContentPart[];
+	defaultExpanded?: boolean;
+}) {
 	const tools = parts.filter((part) => part.type === "tool");
 	if (tools.length === 0) return null;
 
 	return (
 		<div className="mt-2 space-y-1.5">
 			{tools.map((part, index) => (
-				<ToolCard key={part.callID || `${part.tool || "tool"}-${index}`} part={part} />
+				<ToolCard
+					key={part.callID || `${part.tool || "tool"}-${index}`}
+					part={part}
+					defaultExpanded={defaultExpanded}
+				/>
 			))}
 		</div>
 	);

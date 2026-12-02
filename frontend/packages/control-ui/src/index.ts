@@ -28,6 +28,7 @@ export { ControlSettingsView } from "./console-app/control-plane/control-setting
 export { NewTaskView } from "./console-app/control-plane/new-task-view";
 export { NodesView } from "./console-app/control-plane/nodes-view";
 export { PendingView } from "./console-app/control-plane/pending-view";
+export { SchedulesView } from "./console-app/control-plane/schedules-view";
 export { ProjectFilesView } from "./console-app/control-plane/project-files-view";
 export { ProjectView } from "./console-app/control-plane/project-view";
 export { WorkspacesView } from "./console-app/control-plane/workspaces-view";

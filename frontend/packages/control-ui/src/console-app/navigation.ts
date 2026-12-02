@@ -27,6 +27,7 @@ export function createConsoleNavigation(input: {
 const viewPaths = {
 	chat: consoleRoutes.chat,
 	workspaces: consoleRoutes.workspaces,
+	schedules: consoleRoutes.schedules,
 	nodes: consoleRoutes.nodes,
 	pending: consoleRoutes.pending,
 	settings: consoleRoutes.settings,

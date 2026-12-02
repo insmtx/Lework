@@ -16,6 +16,7 @@
 		"@base-ui/react": "^1.3.0",
 		"@dicebear/core": "^10.3.0",
 		"@dicebear/styles": "^10.2.0",
+		"@lework/api": "workspace:*",
 		"@lework/store": "workspace:*",
 		"@lework/ui": "workspace:*",
 		"@silurus/ooxml": "^0.72.2",

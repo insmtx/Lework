@@ -1209,3 +1209,11 @@ html[data-lework-console="pc"] .border-y,
 html[data-lework-console="pc"] .border-r {
 	border-color: transparent;
 }
+
+/* 消息正文里由 rehype 插件生成的文件链接：与普通外链区分，提示可点开。 */
+.lework-file-link {
+	color: var(--lework-primary);
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}

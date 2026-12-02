@@ -84,7 +84,7 @@ export function pruneWatermarks(
 	if (Object.keys(kept).length < limit) {
 		const rest = Object.keys(watermarks)
 			.filter((key) => kept[key] === undefined)
-			.sort((left, right) => watermarks[right] - watermarks[left]);
+			.sort((left, right) => (watermarks[right] ?? 0) - (watermarks[left] ?? 0));
 		for (const key of rest) keep(key);
 	}
 

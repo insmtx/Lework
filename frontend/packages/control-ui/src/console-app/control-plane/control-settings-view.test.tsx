@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +14,7 @@ const meMock = vi.hoisted(() =>
 		user: { id: "u1", email: "admin@example.com" },
 	}),
 );
+const changePasswordMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 const speechStorageMock = vi.hoisted(() => ({
 	voice: null as string | null,
 	rate: null as number | null,
@@ -25,6 +27,7 @@ vi.mock("../../context", () => ({
 		client: {
 			me: meMock,
 			logout: vi.fn().mockResolvedValue(null),
+			changePassword: changePasswordMock,
 		},
 		cache: {
 			getStatus: () => cacheMock.status,
@@ -87,10 +90,14 @@ beforeEach(() => {
 	speechStorageMock.rate = null;
 	speechStorageMock.writeVoice.mockClear();
 	speechStorageMock.writeRate.mockClear();
+	changePasswordMock.mockClear();
 });
 
 afterEach(() => {
 	cleanup();
+	vi.unstubAllGlobals();
+	window.localStorage.clear();
+	document.documentElement.style.fontSize = "";
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 	storeMock.isPrivateDeployment = false;
 });
@@ -105,6 +112,74 @@ describe("ControlSettingsView", () => {
 
 		fireEvent.change(screen.getByLabelText("音色"), { target: { value: "" } });
 		expect(speechStorageMock.writeVoice).toHaveBeenCalledWith(null);
+	});
+
+	it("persists the completion notification preference", async () => {
+		vi.stubGlobal("Notification", { permission: "granted" });
+		render(<ControlSettingsView />);
+
+		const toggle = await screen.findByRole("switch");
+		expect(toggle).toHaveAttribute("aria-checked", "false");
+		fireEvent.click(toggle);
+
+		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("true");
+	});
+
+	it("requests permission when notifications are first enabled", async () => {
+		const requestPermission = vi.fn().mockResolvedValue("granted");
+		vi.stubGlobal("Notification", { permission: "default", requestPermission });
+		render(<ControlSettingsView />);
+
+		fireEvent.click(await screen.findByRole("switch"));
+
+		await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
+		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("true");
+	});
+
+	it("hides the notification section without browser support", () => {
+		render(<ControlSettingsView />);
+		expect(screen.queryByRole("switch")).toBeNull();
+	});
+
+	it("changes the password and clears the form", async () => {
+		render(<ControlSettingsView />);
+
+		fireEvent.change(await screen.findByLabelText("当前密码"), { target: { value: "old-pass" } });
+		fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "new-pass-1" } });
+		fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "new-pass-1" } });
+		fireEvent.click(screen.getByRole("button", { name: "更新密码" }));
+
+		await waitFor(() => expect(changePasswordMock).toHaveBeenCalledWith("old-pass", "new-pass-1"));
+		expect(await screen.findByText("密码已更新，其他设备需要重新登录。")).toBeTruthy();
+		expect(screen.getByLabelText("当前密码")).toHaveValue("");
+	});
+
+	it("rejects mismatched or short new passwords locally", async () => {
+		render(<ControlSettingsView />);
+
+		fireEvent.change(await screen.findByLabelText("当前密码"), { target: { value: "old-pass" } });
+		fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "short" } });
+		fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "short" } });
+		fireEvent.click(screen.getByRole("button", { name: "更新密码" }));
+		expect(await screen.findByText("新密码至少 8 位。")).toBeTruthy();
+
+		fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "new-pass-1" } });
+		fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "new-pass-2" } });
+		fireEvent.click(screen.getByRole("button", { name: "更新密码" }));
+		expect(await screen.findByText("两次输入的新密码不一致。")).toBeTruthy();
+		expect(changePasswordMock).not.toHaveBeenCalled();
+	});
+
+	it("persists display preferences and applies the font size", async () => {
+		render(<ControlSettingsView />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "完整" }));
+		expect(
+			JSON.parse(window.localStorage.getItem("lework-display-prefs") ?? "null"),
+		).toMatchObject({ processDisplay: "full" });
+
+		fireEvent.click(screen.getByRole("button", { name: "大" }));
+		await waitFor(() => expect(document.documentElement.style.fontSize).toBe("18px"));
 	});
 
 	it("shows the account, address and desktop edit action", async () => {

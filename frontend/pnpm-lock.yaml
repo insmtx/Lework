@@ -423,6 +423,9 @@ importers:
       '@dicebear/styles':
         specifier: ^10.2.0
         version: 10.2.0
+      '@lework/api':
+        specifier: workspace:*
+        version: link:../api
       '@lework/store':
         specifier: workspace:*
         version: link:../store

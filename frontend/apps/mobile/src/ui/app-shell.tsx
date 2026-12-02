@@ -8,7 +8,7 @@ import { useOverview } from "../overview/use-overview";
 import { useProjects } from "../projects/use-projects";
 import { completionAlertFrom } from "../push/completion-alert";
 import { ensureNotificationPermission, notifyCompletion } from "../push/register";
-import { isUnread as computeUnread, watermarkKey } from "../read/read-state";
+import { isUnread as computeUnread, watermarkKey } from "@lework/api";
 import { useReadState } from "../read/use-read-state";
 import { sortSessionsByActivity } from "../sessions/select";
 import { createSecureSettingsStore } from "../settings/secure-store";

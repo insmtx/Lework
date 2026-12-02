@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { consoleRoutes, consoleSessionPath, workspaceFilesPath, workspacePath } from "./routes";
 
 describe("consoleRoutes", () => {
-	it("keeps only the five-entry information architecture routes", () => {
+	it("keeps every navigation entry mapped to one route", () => {
 		expect(Object.keys(consoleRoutes).sort()).toEqual([
 			"chat",
 			"nodes",
 			"pending",
+			"schedules",
 			"settings",
 			"workspaces",
 			"workspacesConsole",

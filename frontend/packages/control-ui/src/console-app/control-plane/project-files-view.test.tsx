@@ -4,7 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectFilesView } from "./project-files-view";
 
 const { mockClient } = vi.hoisted(() => ({
-	mockClient: { listProjects: vi.fn(), listNodes: vi.fn(), listFiles: vi.fn(), readFile: vi.fn() },
+	mockClient: {
+		listProjects: vi.fn(),
+		listNodes: vi.fn(),
+		listFiles: vi.fn(),
+		readFile: vi.fn(),
+		fileDownloadUrl: vi.fn(
+			(node: string, directory: string, path: string) =>
+				`/api/nodes/${node}/files/download?directory=${encodeURIComponent(directory)}&path=${encodeURIComponent(path)}`,
+		),
+	},
 }));
 
 vi.mock("../../context", () => ({ useControlApi: () => ({ client: mockClient }) }));
@@ -95,6 +104,9 @@ describe("ProjectFilesView", () => {
 
 		expect(await screen.findByText("console.log(1)")).toBeTruthy();
 		expect(mockClient.readFile).toHaveBeenCalledWith("node-1", "/work/demo", "src/app.tsx");
+		expect(screen.getByRole("link", { name: /下载/ }).getAttribute("href")).toBe(
+			"/api/nodes/node-1/files/download?directory=%2Fwork%2Fdemo&path=src%2Fapp.tsx",
+		);
 	});
 
 	it("reloads with the selected node canonical", async () => {

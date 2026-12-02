@@ -15,11 +15,19 @@ import {
 	writeStoredSpeechVoice,
 } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
+import { Input } from "@lework/ui/components/ui/input";
+import { Switch } from "@lework/ui/components/ui/switch";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
+import { useDisplayPreferences } from "../../display-preferences";
+import {
+	isNotificationEnabled,
+	setNotificationEnabled,
+	supportsNotifications,
+} from "../../notifications";
 import { listSpeechVoices, type SpeechVoice, subscribeSpeechVoices } from "../../speech-voices";
 import { useThemeMode } from "../../theme/theme-context";
 import { setCurrentSpeechSettings } from "../../use-speech";
@@ -83,6 +91,7 @@ export function ControlSettingsView({
 	onReload?: () => void;
 }) {
 	const { client, cache } = useControlApi();
+	const { prefs: displayPrefs, setPrefs: setDisplayPrefs } = useDisplayPreferences();
 	const theme = useThemeMode();
 	const [account, setAccount] = useState("未登录");
 	const [serverAddress, setServerAddress] = useState<string | null>(null);
@@ -90,6 +99,11 @@ export function ControlSettingsView({
 	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 	const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
 	const [voices, setVoices] = useState<SpeechVoice[]>([]);
+	const [notifySupported, setNotifySupported] = useState(false);
+	const [notifyEnabled, setNotifyEnabled] = useState(false);
+	const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+	const [passwordBusy, setPasswordBusy] = useState(false);
+	const [passwordStatus, setPasswordStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
 	// 朗读偏好也只在客户端读，理由同下面的地址：SSR 时不存在 localStorage。
 	useEffect(() => {
@@ -103,8 +117,19 @@ export function ControlSettingsView({
 
 	useEffect(() => {
 		setVoices(listSpeechVoices());
+		setNotifySupported(supportsNotifications());
+		setNotifyEnabled(isNotificationEnabled());
 		return subscribeSpeechVoices(() => setVoices(listSpeechVoices()));
 	}, []);
+
+	const updateNotifications = async (next: boolean) => {
+		// 首次开启时顺手请求权限，用户拒绝也不影响开关本身。
+		if (next && Notification.permission === "default") {
+			await Notification.requestPermission();
+		}
+		setNotificationEnabled(next);
+		setNotifyEnabled(next);
+	};
 
 	const updateSpeech = (next: SpeechSettings) => {
 		setSpeech(next);
@@ -138,6 +163,32 @@ export function ControlSettingsView({
 			cancelled = true;
 		};
 	}, [client, cache]);
+
+	const submitPassword = async (event: FormEvent) => {
+		event.preventDefault();
+		if (passwords.next.length < 8) {
+			setPasswordStatus({ ok: false, text: "新密码至少 8 位。" });
+			return;
+		}
+		if (passwords.next !== passwords.confirm) {
+			setPasswordStatus({ ok: false, text: "两次输入的新密码不一致。" });
+			return;
+		}
+		setPasswordBusy(true);
+		setPasswordStatus(null);
+		try {
+			await client.changePassword(passwords.current, passwords.next);
+			setPasswords({ current: "", next: "", confirm: "" });
+			setPasswordStatus({ ok: true, text: "密码已更新，其他设备需要重新登录。" });
+		} catch (caught) {
+			setPasswordStatus({
+				ok: false,
+				text: caught instanceof Error ? caught.message : "修改密码失败",
+			});
+		} finally {
+			setPasswordBusy(false);
+		}
+	};
 
 	const logout = async () => {
 		try {
@@ -201,6 +252,147 @@ export function ControlSettingsView({
 							</Button>
 						) : null}
 					</div>
+				</section>
+
+				{status === "connected" ? (
+					<section className="lework-card max-w-2xl space-y-3 p-5">
+						<div>
+							<h2 className="lework-card-title">修改密码</h2>
+							<p className="mt-1 lework-text-caption">
+								修改后其他设备会退出登录，当前会话保持有效。
+							</p>
+						</div>
+						<form className="space-y-3" onSubmit={submitPassword}>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">当前密码</span>
+								<Input
+									aria-label="当前密码"
+									type="password"
+									autoComplete="current-password"
+									value={passwords.current}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, current: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">新密码</span>
+								<Input
+									aria-label="新密码"
+									type="password"
+									autoComplete="new-password"
+									value={passwords.next}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, next: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							<label className="block space-y-1 text-sm">
+								<span className="text-[var(--lework-text-muted)]">确认新密码</span>
+								<Input
+									aria-label="确认新密码"
+									type="password"
+									autoComplete="new-password"
+									value={passwords.confirm}
+									onChange={(event) =>
+										setPasswords((prev) => ({ ...prev, confirm: event.target.value }))
+									}
+									disabled={passwordBusy}
+								/>
+							</label>
+							{passwordStatus ? (
+								<p
+									className={
+										passwordStatus.ok
+											? "text-xs text-[var(--lework-success)]"
+											: "text-xs text-[var(--lework-danger)]"
+									}
+								>
+									{passwordStatus.text}
+								</p>
+							) : null}
+							<Button type="submit" size="sm" disabled={passwordBusy}>
+								{passwordBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+								更新密码
+							</Button>
+						</form>
+					</section>
+				) : null}
+
+				<section className="lework-card max-w-2xl space-y-4 p-5">
+					<div>
+						<h2 className="lework-card-title">显示</h2>
+						<p className="mt-1 lework-text-caption">只影响这台设备的展示，不改变会话内容。</p>
+					</div>
+					{(
+						[
+							{
+								label: "思考过程",
+								value: displayPrefs.processDisplay,
+								options: [
+									["hidden", "隐藏"],
+									["brief", "摘要"],
+									["full", "完整"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										processDisplay: value as typeof displayPrefs.processDisplay,
+									}),
+							},
+							{
+								label: "工具详情",
+								value: displayPrefs.toolDisplay,
+								options: [
+									["hidden", "隐藏"],
+									["collapsed", "折叠"],
+									["expanded", "展开"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										toolDisplay: value as typeof displayPrefs.toolDisplay,
+									}),
+							},
+							{
+								label: "字号",
+								value: displayPrefs.fontSize,
+								options: [
+									["small", "小"],
+									["standard", "标准"],
+									["large", "大"],
+								],
+								set: (value: string) =>
+									setDisplayPrefs({
+										...displayPrefs,
+										fontSize: value as typeof displayPrefs.fontSize,
+									}),
+							},
+						] as const
+					).map((group) => (
+						<fieldset
+							key={group.label}
+							className="m-0 flex flex-wrap items-center gap-2 border-0 p-0"
+						>
+							<legend className="mr-2 text-xs text-[var(--lework-text-muted)]">
+								{group.label}
+							</legend>
+							{group.options.map(([value, label]) => (
+								<Button
+									key={value}
+									type="button"
+									size="sm"
+									variant={group.value === value ? "default" : "outline"}
+									aria-pressed={group.value === value}
+									onClick={() => group.set(value)}
+								>
+									{label}
+								</Button>
+							))}
+						</fieldset>
+					))}
 				</section>
 
 				{theme ? (
@@ -275,6 +467,25 @@ export function ControlSettingsView({
 						</p>
 					) : null}
 				</section>
+
+				{notifySupported ? (
+					<section className="lework-card max-w-2xl space-y-3 p-5">
+						<div>
+							<h2 className="lework-card-title">通知</h2>
+							<p className="mt-1 lework-text-caption">
+								页面在后台时，用系统通知提醒任务完成，并在标题上显示未读数量。
+							</p>
+						</div>
+						<label className="flex items-center justify-between gap-3 text-sm">
+							<span>执行完成时通知</span>
+							<Switch
+								aria-label="执行完成时通知"
+								checked={notifyEnabled}
+								onCheckedChange={(checked) => void updateNotifications(checked)}
+							/>
+						</label>
+					</section>
+				) : null}
 
 				<DesktopUpdateSection />
 			</div>

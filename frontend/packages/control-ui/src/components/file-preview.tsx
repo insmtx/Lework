@@ -1,12 +1,39 @@
 "use client";
 
+import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { ChevronLeft, Download, FileText, Square, Volume2 } from "lucide-react";
 import type { FileReadResult } from "../types";
 import { useSpeech } from "../use-speech";
 import { formatBytes } from "./file-paths";
 
-export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: () => void }) {
+const IMAGE_MIME: Record<string, string> = {
+	png: "image/png",
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	gif: "image/gif",
+	webp: "image/webp",
+	svg: "image/svg+xml",
+	bmp: "image/bmp",
+	ico: "image/x-icon",
+	avif: "image/avif",
+};
+
+function imageMime(path: string): string | null {
+	const match = /\.([A-Za-z0-9]+)$/.exec(path);
+	return match?.[1] ? (IMAGE_MIME[match[1].toLowerCase()] ?? null) : null;
+}
+
+export function FilePreview({
+	file,
+	onBack,
+	downloadUrl,
+}: {
+	file: FileReadResult;
+	onBack?: () => void;
+	/** 整份下载地址；没有时退回 data URI（仅完整二进制）。 */
+	downloadUrl?: string;
+}) {
 	const speech = useSpeech({
 		key: file.path,
 		text: file.encoding === "utf-8" ? file.content : "",
@@ -14,6 +41,14 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 		markdown: /\.(md|markdown|mdx)$/i.test(file.path),
 	});
 	const canSpeak = file.encoding === "utf-8" && file.content !== "";
+	const markdown = /\.(md|markdown|mdx)$/i.test(file.path);
+	const mime = imageMime(file.path);
+	const showImage = mime !== null && file.encoding === "base64" && !file.truncated;
+	const downloadHref =
+		downloadUrl ??
+		(file.encoding === "base64" && !file.truncated
+			? `data:application/octet-stream;base64,${file.content}`
+			: undefined);
 
 	return (
 		<div className="flex h-full flex-col">
@@ -35,10 +70,10 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
 					</Button>
 				) : null}
-				{file.encoding === "base64" && !file.truncated ? (
+				{downloadHref ? (
 					<a
 						className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted"
-						href={`data:application/octet-stream;base64,${file.content}`}
+						href={downloadHref}
 						download={file.path.split("/").pop() || "download"}
 					>
 						<Download className="size-3" /> 下载
@@ -50,7 +85,24 @@ export function FilePreview({ file, onBack }: { file: FileReadResult; onBack?: (
 					仅显示文件前 512 KiB。
 				</div>
 			) : null}
-			{file.encoding === "utf-8" ? (
+			{markdown && file.encoding === "utf-8" ? (
+				<div className="min-h-0 flex-1 overflow-auto p-4">
+					<MarkdownRenderer content={file.content} className="text-sm leading-relaxed" />
+				</div>
+			) : showImage ? (
+				<div className="m-auto max-h-full max-w-full overflow-auto p-4">
+					<img
+						src={`data:${mime};base64,${file.content}`}
+						alt={file.path.split("/").pop() ?? file.path}
+						className="mx-auto max-h-full max-w-full object-contain"
+					/>
+				</div>
+			) : mime !== null && file.truncated ? (
+				<div className="m-auto p-6 text-center text-sm text-muted-foreground">
+					<FileText className="mx-auto mb-2 size-8 opacity-50" />
+					图片过大，已截断，请下载后查看。
+				</div>
+			) : file.encoding === "utf-8" ? (
 				<pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs leading-relaxed">
 					{file.content}
 				</pre>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../types";
 import { Conversation } from "./conversation";
@@ -10,6 +10,7 @@ function conversationNode(
 	sessionID: string,
 	messages: Message[] = [],
 	onSend: (text: string, files: File[]) => Promise<void> = noop,
+	fileLinks?: { directory: string; onOpenFile: (path: string) => void },
 ) {
 	return (
 		<Conversation
@@ -29,6 +30,8 @@ function conversationNode(
 			hasOlder={false}
 			loadingOlder={false}
 			onLoadOlder={noop}
+			directory={fileLinks?.directory}
+			onOpenFile={fileLinks?.onOpenFile}
 		/>
 	);
 }
@@ -39,6 +42,7 @@ function renderConversation(messages: Message[]) {
 
 afterEach(() => {
 	cleanup();
+	window.localStorage.clear();
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 });
 
@@ -93,5 +97,116 @@ describe("Conversation attachments", () => {
 		expect(screen.getByText("a.txt")).toBeTruthy();
 		view.rerender(conversationNode("s2"));
 		expect(screen.queryByText("a.txt")).toBeNull();
+	});
+});
+
+describe("Conversation file links", () => {
+	it("点击助手回复里的文件路径时交给 onOpenFile", () => {
+		const onOpenFile = vi.fn();
+		render(
+			conversationNode(
+				"s1",
+				[{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }],
+				noop,
+				{ directory: "/repo", onOpenFile },
+			),
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
+
+		expect(onOpenFile).toHaveBeenCalledWith("src/a.ts");
+	});
+});
+
+describe("Conversation reasoning", () => {
+	const withReasoning: Message = {
+		id: "m1",
+		role: "assistant",
+		text: "答案",
+		parts: [{ type: "reasoning", text: "先想一步" }],
+	};
+
+	it("默认展示思考过程", () => {
+		renderConversation([withReasoning]);
+		expect(screen.getByText("思考过程")).toBeTruthy();
+		expect(screen.getByText("先想一步")).toBeTruthy();
+	});
+
+	it("hidden 偏好下不渲染思考过程", async () => {
+		window.localStorage.setItem("lework-display-prefs", JSON.stringify({ processDisplay: "hidden" }));
+		renderConversation([withReasoning]);
+
+		await waitFor(() => expect(screen.queryByText("思考过程")).toBeNull());
+		window.localStorage.clear();
+	});
+});
+
+describe("Conversation scroll to latest", () => {
+	it("上翻后出现回到最新按钮，点击后回到底部并隐藏", async () => {
+		renderConversation([
+			{ id: "m1", role: "assistant", text: "第一条" },
+			{ id: "m2", role: "assistant", text: "第二条" },
+		]);
+
+		const log = screen.getByRole("log");
+		Object.defineProperty(log, "scrollHeight", { value: 1000, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 100;
+		fireEvent.scroll(log);
+
+		const button = await screen.findByRole("button", { name: "回到最新" });
+		fireEvent.click(button);
+
+		expect(log.scrollTop).toBe(1000);
+		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+
+	it("停留在底部时不显示按钮", () => {
+		renderConversation([{ id: "m1", role: "assistant", text: "第一条" }]);
+		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+});
+
+describe("Conversation tool display", () => {
+	const withTool: Message = {
+		id: "m1",
+		role: "assistant",
+		text: "跑一下",
+		parts: [
+			{
+				type: "tool",
+				tool: "bash",
+				callID: "c1",
+				state: { status: "completed", input: { command: "pnpm test" } },
+			},
+		],
+	};
+
+	it("展开偏好下已完成卡片默认展开", async () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "expanded" }),
+		);
+		renderConversation([withTool]);
+
+		await waitFor(() =>
+			expect(
+				screen
+					.getByRole("button", { name: "展开或收起工具调用详情" })
+					.getAttribute("aria-expanded"),
+			).toBe("true"),
+		);
+	});
+
+	it("隐藏偏好下不渲染普通工具", async () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "hidden" }),
+		);
+		renderConversation([withTool]);
+
+		await waitFor(() =>
+			expect(screen.queryByRole("button", { name: "展开或收起工具调用详情" })).toBeNull(),
+		);
 	});
 });

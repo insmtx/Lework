@@ -6,14 +6,21 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { isExternalHttpLink, openExternalLink } from "../../utils/open-external-link";
+import { resolveWorkspaceTarget } from "@lework/api";
 import { CodeBlock } from "./CodeBlock";
 import { PlanBlock } from "./PlanBlock";
+import { rehypeFileLinks } from "./rehype-file-links";
 
 type MarkdownRendererProps = {
 	content: string;
 	className?: string;
 	onPlanOpen?: (fileId: string) => void;
 	onPlanCopy?: (fileId: string) => Promise<void>;
+	/** 传入后，正文里的文件路径可点开；不传时渲染结果与之前一致。 */
+	fileLinks?: {
+		directory: string;
+		onOpen: (path: string) => void;
+	};
 };
 
 // Parses a single :::plan{...} directive block.
@@ -92,41 +99,75 @@ function processContent(content: string): { text: string; planBlocks: PlanDirect
 	return segments;
 }
 
-const markdownComponents: Components = {
-	a: ({ href, children, ...props }) => {
-		if (isExternalHttpLink(href)) {
+function buildMarkdownComponents(fileLinks?: MarkdownRendererProps["fileLinks"]): Components {
+	return {
+		a: ({ href, children, ...props }) => {
+			const target = fileLinks ? resolveWorkspaceTarget(href ?? "", fileLinks.directory) : null;
+			if (fileLinks && target) {
+				return (
+					<a
+						href={href}
+						className="lework-file-link"
+						onClick={(event) => {
+							event.preventDefault();
+							fileLinks.onOpen(target);
+						}}
+						{...props}
+					>
+						{children}
+					</a>
+				);
+			}
+
+			if (isExternalHttpLink(href)) {
+				return (
+					<a
+						href={href}
+						target="_blank"
+						rel="noopener noreferrer"
+						onClick={(event) => {
+							event.preventDefault();
+							openExternalLink(href);
+						}}
+						{...props}
+					>
+						{children}
+					</a>
+				);
+			}
+
 			return (
-				<a
-					href={href}
-					target="_blank"
-					rel="noopener noreferrer"
-					onClick={(event) => {
-						event.preventDefault();
-						openExternalLink(href);
-					}}
-					{...props}
-				>
+				<a href={href} {...props}>
 					{children}
 				</a>
 			);
-		}
-
-		return (
-			<a href={href} {...props}>
-				{children}
-			</a>
-		);
-	},
-	pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-};
+		},
+		pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+	};
+}
 
 export function MarkdownRenderer({
 	content,
 	className,
 	onPlanOpen,
 	onPlanCopy,
+	fileLinks,
 }: MarkdownRendererProps) {
 	const segments = useMemo(() => processContent(content), [content]);
+	const components = useMemo(() => buildMarkdownComponents(fileLinks), [fileLinks]);
+	const rehypePlugins = useMemo(
+		() =>
+			fileLinks
+				? [
+						rehypeKatex,
+						[rehypeFileLinks, { directory: fileLinks.directory }] as [
+							typeof rehypeFileLinks,
+							{ directory: string },
+						],
+					]
+				: [rehypeKatex],
+		[fileLinks],
+	);
 
 	if (segments.length === 0) {
 		return null;
@@ -139,8 +180,8 @@ export function MarkdownRenderer({
 			<div className={className}>
 				<Markdown
 					remarkPlugins={[remarkGfm, remarkMath]}
-					rehypePlugins={[rehypeKatex]}
-					components={markdownComponents}
+					rehypePlugins={rehypePlugins}
+					components={components}
 				>
 					{content}
 				</Markdown>
@@ -162,8 +203,8 @@ export function MarkdownRenderer({
 					>
 						<Markdown
 							remarkPlugins={[remarkGfm, remarkMath]}
-							rehypePlugins={[rehypeKatex]}
-							components={markdownComponents}
+							rehypePlugins={rehypePlugins}
+							components={components}
 						>
 							{seg.text}
 						</Markdown>
@@ -175,8 +216,8 @@ export function MarkdownRenderer({
 				<div key={`text-${i}`}>
 					<Markdown
 						remarkPlugins={[remarkGfm, remarkMath]}
-						rehypePlugins={[rehypeKatex]}
-						components={markdownComponents}
+						rehypePlugins={rehypePlugins}
+						components={components}
 					>
 						{seg.text}
 					</Markdown>

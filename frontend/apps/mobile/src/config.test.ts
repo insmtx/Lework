@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_SCHEME, filesRoute, sessionRoute } from "./config";
+import { APP_SCHEME, fileRoute, filesRoute, sessionRoute } from "./config";
 
 describe("sessionRoute", () => {
 	it("构造会话路径", () => {
@@ -18,5 +18,13 @@ describe("sessionRoute", () => {
 describe("filesRoute", () => {
 	it("把整个项目 key 编码成一个路径段", () => {
 		expect(filesRoute("global:/home/me/repo")).toBe("/files/global%3A%2Fhome%2Fme%2Frepo");
+	});
+});
+
+describe("fileRoute", () => {
+	it("节点、目录和路径都编码进 query", () => {
+		expect(fileRoute("node 1", "/repo/docs", "a b/plan.md")).toBe(
+			"/file/node%201?directory=%2Frepo%2Fdocs&path=a%20b%2Fplan.md",
+		);
 	});
 });

@@ -89,3 +89,56 @@ export function fileBaseDirectory(directory: string, path: string): string {
 	const base = directory.endsWith("/") || directory.endsWith("\\") ? directory : directory + sep;
 	return base + path.slice(0, split + 1);
 }
+
+// 去掉 `a.ts:12` 的行号后缀；Windows 盘符冒号后面不跟数字串，不会被误伤。
+const LINE_SUFFIX = /^(.*):(\d+)$/;
+
+function stripLineSuffix(value: string): string {
+	const match = LINE_SUFFIX.exec(value);
+	return match ? (match[1] ?? value) : value;
+}
+
+/**
+ * resolveWorkspaceTarget 把消息里的路径解析成会话目录内的相对路径。
+ *
+ * 返回 null 表示不跳转：外链、空会话目录、越界路径一律保持原样，
+ * 避免把 `/etc/passwd` 之类点成文件预览。行号只用来判定「是同一文件」，
+ * 不定位到具体行。
+ */
+export function resolveWorkspaceTarget(href: string, sessionDirectory: string): string | null {
+	if (!sessionDirectory) {
+		return null;
+	}
+	const target = resolveFileLink(stripLineSuffix(href.trim()), sessionDirectory);
+	if (!target) {
+		return null;
+	}
+	const root = sessionDirectory.replace(/\\/g, "/").replace(/\/+$/, "");
+	const directory = target.directory.replace(/\\/g, "/");
+	const prefix = `${root}/`;
+	const segments =
+		directory === root
+			? []
+			: directory.startsWith(prefix)
+				? directory.slice(prefix.length).split("/")
+				: null;
+	if (segments === null) {
+		return null;
+	}
+	return normalizeSegments([...segments, ...target.path.replace(/\\/g, "/").split("/")]);
+}
+
+// 逐段消化 `.` 与 `..`；越界返回 null，防止链接把请求带出会话目录。
+function normalizeSegments(parts: string[]): string | null {
+	const stack: string[] = [];
+	for (const part of parts) {
+		if (part === "" || part === ".") continue;
+		if (part === "..") {
+			if (stack.length === 0) return null;
+			stack.pop();
+			continue;
+		}
+		stack.push(part);
+	}
+	return stack.length === 0 ? null : stack.join("/");
+}

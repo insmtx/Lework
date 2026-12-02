@@ -1,7 +1,7 @@
-import type { Message } from "@lework/api";
+import type { Message } from "./types";
 import { describe, expect, it } from "vitest";
 
-import { reasoningParts, reasoningText, visibleReasoning } from "./process";
+import { reasoningParts, reasoningText, visibleReasoning } from "./reasoning";
 
 function message(parts: Message["parts"]): Message {
 	return { id: "msg_1", role: "assistant", parts };
