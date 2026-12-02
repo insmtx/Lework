@@ -102,9 +102,10 @@ type toolState struct {
 
 // PageRecords 把 session/page 的记录转成按时间正序的消息。
 //
-// 记录本身已按升序排列（服务端对升序 session 日志执行 slice），所以
-// limit 大于零时保留最前面的 limit 条，输出顺序与输入一致。turn/step
-// 对不上的工具调用挂到最近一条 assistant 消息，没有则丢弃。
+// DSH 的 paginate 从 throughSeq/beforeSeq 向前计数后执行 events[cut:end]，
+// 所以一页是最新窗口且按升序返回。limit 大于零时保留最新的 limit 条，
+// 从头部丢弃，输出顺序仍与输入一致。turn/step 对不上的工具调用挂到
+// 最近一条 assistant 消息，没有则丢弃。
 func PageRecords(sessionID string, records []json.RawMessage, limit int) (opencode.MessagePage, error) {
 	messages := make([]opencode.Message, 0, len(records))
 	assistantIndex := make(map[turnStep]int)
@@ -191,9 +192,10 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 		messages[index].Parts = append(messages[index].Parts, part)
 	}
 
-	// 记录升序到达，截掉尾部而不是重排；输出保持与输入相同的顺序。
+	// paginate 从游标向前取页（events[cut:end]），因此截掉头部保留最新一段，
+	// 输出保持输入已有的升序。
 	if limit > 0 && len(messages) > limit {
-		messages = messages[:limit]
+		messages = messages[len(messages)-limit:]
 	}
 	return opencode.MessagePage{Messages: messages}, nil
 }

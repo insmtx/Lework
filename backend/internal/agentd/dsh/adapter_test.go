@@ -167,7 +167,7 @@ func TestPageRecordsAttachesToolWithoutTurnStep(t *testing.T) {
 	}
 }
 
-func TestPageRecordsLimitKeepsOldestInOrder(t *testing.T) {
+func TestPageRecordsLimitKeepsNewestInOrder(t *testing.T) {
 	records := []json.RawMessage{
 		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":1,"data":{"id":"m1","content":[{"type":"text","text":"one"}]}}}`),
 		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":2,"data":{"id":"m2","content":[{"type":"text","text":"two"}]}}}`),
@@ -177,10 +177,10 @@ func TestPageRecordsLimitKeepsOldestInOrder(t *testing.T) {
 	if err != nil || len(page.Messages) != 2 {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}
-	if page.Messages[0].ID != "m1" || page.Messages[1].ID != "m2" {
+	if page.Messages[0].ID != "m2" || page.Messages[1].ID != "m3" {
 		t.Fatalf("messages = %+v", page.Messages)
 	}
-	if page.Messages[0].Text != "one" || page.Messages[1].Text != "two" {
+	if page.Messages[0].Text != "two" || page.Messages[1].Text != "three" {
 		t.Fatalf("text order = %+v", page.Messages)
 	}
 }
