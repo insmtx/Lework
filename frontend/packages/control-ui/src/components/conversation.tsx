@@ -5,9 +5,9 @@ import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useDisplayPreferences } from "../display-preferences";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
 import { useSpeech } from "../use-speech";
-import { useDisplayPreferences } from "../display-preferences";
 import { Composer } from "./composer";
 import { FormCard } from "./form-card";
 import { PermissionCard } from "./permission-card";
@@ -43,6 +43,9 @@ interface ConversationProps {
 	directory?: string;
 	onOpenFile?: (path: string) => void;
 }
+
+// 内容列随窗口变宽：全屏/大屏上不再缩成居中的一小块，同时保留行宽上限。
+const CONTENT_COLUMN = "mx-auto w-full max-w-3xl lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl";
 
 function roleLabel(role: string): string {
 	if (role === "user") return "你";
@@ -121,26 +124,6 @@ function MessageTurn({
 						{message.finish}
 					</span>
 				) : null}
-				{canSpeak ? (
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
-						onClick={speech.toggle}
-					>
-						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
-					</Button>
-				) : null}
-				{canSpeak ? (
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-						onClick={copyMarkdown}
-					>
-						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-					</Button>
-				) : null}
 			</div>
 			{message.text ? (
 				<div className="rounded-2xl rounded-tl-sm border bg-card px-4 py-3 text-[15px] leading-relaxed shadow-sm md:text-sm">
@@ -168,6 +151,26 @@ function MessageTurn({
 			{message.error ? (
 				<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
 					{message.error.message}
+				</div>
+			) : null}
+			{canSpeak ? (
+				<div className="flex items-center gap-1">
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+						onClick={copyMarkdown}
+					>
+						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
+						onClick={speech.toggle}
+					>
+						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
+					</Button>
 				</div>
 			) : null}
 		</div>
@@ -244,7 +247,7 @@ export function Conversation({
 						</p>
 					</div>
 				) : (
-					<div className="mx-auto flex max-w-3xl flex-col gap-4">
+					<div className={cn(CONTENT_COLUMN, "flex flex-col gap-4")}>
 						{hasOlder ? (
 							<div className="flex justify-center">
 								<Button
@@ -278,7 +281,7 @@ export function Conversation({
 
 			{/* 键盘弹出时 composer 需要贴着可视区域底部，并让开 iPhone 的 Home 指示条。 */}
 			<div className="border-t bg-background/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:px-6 md:pb-3">
-				<div className="mx-auto max-w-3xl space-y-2">
+				<div className={cn(CONTENT_COLUMN, "space-y-2")}>
 					{!atBottom && messages.length > 0 ? (
 						<div className="flex justify-end">
 							<Button variant="outline" size="sm" onClick={scrollToBottom}>
