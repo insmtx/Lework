@@ -162,7 +162,7 @@ func TestRegisterDshWorkspaceUsesAPIPath(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/workspace/create":
 			postPath = r.URL.Path
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"type":"result","rpcId":1,"result":{"ok":true,"value":{"created":true}}}`))
+			_, _ = w.Write([]byte(`{"type":"server-response","rpcId":"1","result":{"ok":true,"value":{"created":true}}}`))
 		default:
 			postPath = r.URL.Path
 			http.NotFound(w, r)
