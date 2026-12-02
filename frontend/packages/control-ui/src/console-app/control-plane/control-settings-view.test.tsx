@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,6 +92,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
+	vi.unstubAllGlobals();
+	window.localStorage.clear();
 	delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 	storeMock.isPrivateDeployment = false;
 });
@@ -105,6 +108,22 @@ describe("ControlSettingsView", () => {
 
 		fireEvent.change(screen.getByLabelText("音色"), { target: { value: "" } });
 		expect(speechStorageMock.writeVoice).toHaveBeenCalledWith(null);
+	});
+
+	it("persists the completion notification preference", async () => {
+		vi.stubGlobal("Notification", { permission: "granted" });
+		render(<ControlSettingsView />);
+
+		const toggle = await screen.findByRole("switch");
+		expect(toggle).toHaveAttribute("aria-checked", "true");
+		fireEvent.click(toggle);
+
+		expect(window.localStorage.getItem("lework-notify-enabled")).toBe("false");
+	});
+
+	it("hides the notification section without browser support", () => {
+		render(<ControlSettingsView />);
+		expect(screen.queryByRole("switch")).toBeNull();
 	});
 
 	it("shows the account, address and desktop edit action", async () => {

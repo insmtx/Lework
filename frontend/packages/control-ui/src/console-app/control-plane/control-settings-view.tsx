@@ -15,11 +15,17 @@ import {
 	writeStoredSpeechVoice,
 } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
+import { Switch } from "@lework/ui/components/ui/switch";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
+import {
+	isNotificationEnabled,
+	setNotificationEnabled,
+	supportsNotifications,
+} from "../../notifications";
 import { listSpeechVoices, type SpeechVoice, subscribeSpeechVoices } from "../../speech-voices";
 import { useThemeMode } from "../../theme/theme-context";
 import { setCurrentSpeechSettings } from "../../use-speech";
@@ -90,6 +96,8 @@ export function ControlSettingsView({
 	const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 	const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
 	const [voices, setVoices] = useState<SpeechVoice[]>([]);
+	const [notifySupported, setNotifySupported] = useState(false);
+	const [notifyEnabled, setNotifyEnabled] = useState(true);
 
 	// 朗读偏好也只在客户端读，理由同下面的地址：SSR 时不存在 localStorage。
 	useEffect(() => {
@@ -103,8 +111,19 @@ export function ControlSettingsView({
 
 	useEffect(() => {
 		setVoices(listSpeechVoices());
+		setNotifySupported(supportsNotifications());
+		setNotifyEnabled(isNotificationEnabled());
 		return subscribeSpeechVoices(() => setVoices(listSpeechVoices()));
 	}, []);
+
+	const updateNotifications = async (next: boolean) => {
+		// 首次开启时顺手请求权限，用户拒绝也不影响开关本身。
+		if (next && Notification.permission === "default") {
+			await Notification.requestPermission();
+		}
+		setNotificationEnabled(next);
+		setNotifyEnabled(next);
+	};
 
 	const updateSpeech = (next: SpeechSettings) => {
 		setSpeech(next);
@@ -275,6 +294,25 @@ export function ControlSettingsView({
 						</p>
 					) : null}
 				</section>
+
+				{notifySupported ? (
+					<section className="lework-card max-w-2xl space-y-3 p-5">
+						<div>
+							<h2 className="lework-card-title">通知</h2>
+							<p className="mt-1 lework-text-caption">
+								页面在后台时，用系统通知提醒任务完成，并在标题上显示未读数量。
+							</p>
+						</div>
+						<label className="flex items-center justify-between gap-3 text-sm">
+							<span>执行完成时通知</span>
+							<Switch
+								aria-label="执行完成时通知"
+								checked={notifyEnabled}
+								onCheckedChange={(checked) => void updateNotifications(checked)}
+							/>
+						</label>
+					</section>
+				) : null}
 
 				<DesktopUpdateSection />
 			</div>

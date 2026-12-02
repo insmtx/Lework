@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
+import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
@@ -351,7 +352,13 @@ export function ControlConsole({
 				.find((node) => node.node_id === event.node_id)
 				?.sessions.some((session) => session.session_id === event.session_id && session.parent_id);
 			if (!childSession) {
-				playCompletionSound(`${event.node_id}:${event.session_id ?? ""}:${event.type}`);
+				const key = `${event.node_id}:${event.session_id ?? ""}:${event.type}`;
+				playCompletionSound(key);
+				notifyCompletion(
+					event.type === "session.execution.failed" ? "任务执行失败" : "任务执行完成",
+					"点击回到 Lework 查看结果",
+					key,
+				);
 			}
 		}
 		// 概览由服务端投影：客户端只防抖重拉，避免复制一份状态机。
@@ -433,6 +440,19 @@ export function ControlConsole({
 	}, [refreshNodes, refreshOverview, refreshProjects, workspaceRefresh, reload]);
 
 	const { connected } = useControlEvents(handleEvent, resync);
+
+	// 回到页面就清掉标题角标：用户已经能看到结果了。
+	useEffect(() => {
+		const reset = () => {
+			if (!document.hidden) resetNotificationBadge();
+		};
+		window.addEventListener("focus", reset);
+		document.addEventListener("visibilitychange", reset);
+		return () => {
+			window.removeEventListener("focus", reset);
+			document.removeEventListener("visibilitychange", reset);
+		};
+	}, []);
 
 	// 流刚恢复时事件可能已经断档，先对账一次再继续增量。
 	const wasConnected = useRef(false);
