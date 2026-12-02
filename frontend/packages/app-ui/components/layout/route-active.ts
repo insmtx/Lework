@@ -1,4 +1,4 @@
-export type AppRoute = "chat" | "workspaces" | "nodes" | "pending" | "settings";
+export type AppRoute = "chat" | "workspaces" | "schedules" | "nodes" | "pending" | "settings";
 
 /**
  * 一级入口的激活判断：入口自身的路径及其子路由都算激活。

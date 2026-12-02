@@ -8,6 +8,7 @@ export const consoleRoutes = {
 	chat: "/chat",
 	workspaces: "/workspaces",
 	workspacesConsole: "/workspaces/console",
+	schedules: "/schedules",
 	nodes: "/nodes",
 	pending: "/pending",
 	settings: "/settings",

@@ -8,6 +8,7 @@ import {
 	PendingView,
 	ProjectFilesView,
 	ProjectView,
+	SchedulesView,
 	WorkspacesView,
 	workspaceFilesPath,
 	workspacePath,
@@ -25,6 +26,7 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.workspaces + "/:key/files"} element={<ProjectFilesRoute />} />
 			<Route path={consoleRoutes.workspaces + "/:key"} element={<ProjectViewRoute />} />
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
+			<Route path={consoleRoutes.schedules} element={<SchedulesView />} />
 			<Route path={consoleRoutes.nodes} element={<NodesView />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
 			<Route
