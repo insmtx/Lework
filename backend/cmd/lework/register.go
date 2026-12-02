@@ -11,10 +11,11 @@ func registerCommands(root *cobra.Command) {
 	// root flag pass so nothing reinterprets its configuration.
 	root.AddCommand(newAgentCommand())
 
-	// lework opencode and lework codex are local clients of the agent-owned
-	// services; they never load a CLI config.
+	// lework opencode, lework codex and lework dsh are local clients of the
+	// agent-owned services; they never load a CLI config.
 	root.AddCommand(newOpenCodeCommand())
 	root.AddCommand(newCodexCommand())
+	root.AddCommand(newDshCommand())
 
 	// The control plane is a standalone process with its own flags.
 	root.AddCommand(newServeCommand())
