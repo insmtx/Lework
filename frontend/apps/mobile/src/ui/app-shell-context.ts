@@ -2,7 +2,7 @@ import type { OverviewNode, SessionState } from "@lework/api";
 import { createContext, useContext, useEffect } from "react";
 
 import type { ProjectsState } from "../projects/use-projects";
-import type { Watermarks } from "../read/read-state";
+import type { Watermarks } from "@lework/api";
 import type { ProjectSessionRef } from "../sessions/select";
 import type { Settings } from "../settings/settings";
 import type { SidebarGroup } from "../sidebar/model";

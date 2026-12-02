@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "./composer";
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	window.localStorage.clear();
+});
 
 describe("Composer", () => {
 	it("只有附件也能发送", async () => {
@@ -17,15 +20,30 @@ describe("Composer", () => {
 		expect(onSend).toHaveBeenCalledWith("", [file]);
 	});
 
-	it("切换 resetKey 清空附件", () => {
+	it("切换 resetKey 清空附件并切换草稿", () => {
 		const view = render(<Composer onSend={async () => undefined} resetKey="s1" />);
 		const file = new File(["abc"], "a.txt");
 		fireEvent.change(screen.getByTestId("attachment-input"), { target: { files: [file] } });
-		fireEvent.change(screen.getByRole("textbox"), { target: { value: "keep" } });
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "会话一的草稿" } });
 		expect(screen.getByText("a.txt")).toBeTruthy();
 		view.rerender(<Composer onSend={async () => undefined} resetKey="s2" />);
 		expect(screen.queryByText("a.txt")).toBeNull();
-		expect(screen.getByRole("textbox")).toHaveValue("keep");
+		expect(screen.getByRole("textbox")).toHaveValue("");
+
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "会话二的草稿" } });
+		view.rerender(<Composer onSend={async () => undefined} resetKey="s1" />);
+		expect(screen.getByRole("textbox")).toHaveValue("会话一的草稿");
+	});
+
+	it("发送成功后清空该会话草稿", async () => {
+		const onSend = vi.fn(async () => undefined);
+		render(<Composer onSend={onSend} resetKey="s1" />);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "要发的内容" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+
+		expect(onSend).toHaveBeenCalledWith("要发的内容", []);
+		await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue(""));
+		expect(window.localStorage.getItem("lework-draft:s1")).toBeNull();
 	});
 
 	it("提供 Interrupt 时渲染按钮并回调", async () => {

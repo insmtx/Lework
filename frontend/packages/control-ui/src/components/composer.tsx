@@ -6,6 +6,27 @@ import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
 
+const DRAFT_PREFIX = "lework-draft:";
+
+function readDraft(key?: string): string {
+	if (!key || typeof window === "undefined") return "";
+	try {
+		return window.localStorage.getItem(DRAFT_PREFIX + key) ?? "";
+	} catch {
+		return "";
+	}
+}
+
+function writeDraft(key: string | undefined, value: string): void {
+	if (!key) return;
+	try {
+		if (value) window.localStorage.setItem(DRAFT_PREFIX + key, value);
+		else window.localStorage.removeItem(DRAFT_PREFIX + key);
+	} catch {
+		// 隐私模式下写不进去，本次输入照常可用。
+	}
+}
+
 export interface ComposerProps {
 	onSend: (text: string, files: File[]) => Promise<void>;
 	disabled?: boolean;
@@ -42,8 +63,12 @@ export function Composer({
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const blocked = disabled || nodeConnected === false;
 
-	// 切换会话时丢弃已选附件，避免把上一个会话的文件传进新会话目录。
-	useEffect(() => setFiles([]), [resetKey]);
+	// 切换会话时丢弃已选附件，避免把上一个会话的文件传进新会话目录；
+	// 文字按会话恢复草稿（附件是 File 对象，不落盘）。
+	useEffect(() => {
+		setFiles([]);
+		setText(readDraft(resetKey));
+	}, [resetKey]);
 
 	const submit = async () => {
 		const value = text.trim();
@@ -54,6 +79,7 @@ export function Composer({
 			await onSend(value, files);
 			setText("");
 			setFiles([]);
+			writeDraft(resetKey, "");
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "无法发送消息");
 		} finally {
@@ -81,27 +107,33 @@ export function Composer({
 					}}
 				/>
 				{files.length > 0 ? (
-					<div className="flex flex-wrap gap-1.5 px-1 pb-1">
-						{files.map((file, index) => (
-							<span
-								key={`${file.name}-${index}`}
-								className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] text-muted-foreground"
-							>
-								<span className="max-w-40 truncate">{file.name}</span>
-								<button
-									type="button"
-									aria-label={`移除 ${file.name}`}
-									onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+					<div className="space-y-1 px-1 pb-1">
+						<div className="flex flex-wrap gap-1.5">
+							{files.map((file, index) => (
+								<span
+									key={`${file.name}-${index}`}
+									className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] text-muted-foreground"
 								>
-									<X className="size-3" />
-								</button>
-							</span>
-						))}
+									<span className="max-w-40 truncate">{file.name}</span>
+									<button
+										type="button"
+										aria-label={`移除 ${file.name}`}
+										onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+									>
+										<X className="size-3" />
+									</button>
+								</span>
+							))}
+						</div>
+						<p className="text-[11px] text-muted-foreground">附件不会保存为草稿。</p>
 					</div>
 				) : null}
 				<Textarea
 					value={text}
-					onChange={(event) => setText(event.target.value)}
+					onChange={(event) => {
+						setText(event.target.value);
+						writeDraft(resetKey, event.target.value);
+					}}
 					onKeyDown={(event) => {
 						if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
 							event.preventDefault();

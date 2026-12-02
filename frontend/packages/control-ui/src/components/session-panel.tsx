@@ -48,6 +48,7 @@ interface SessionPanelProps {
 	onResolvePermission: (
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
+		message?: string,
 	) => Promise<void>;
 	onRefresh: () => void;
 	hasOlder: boolean;
@@ -88,10 +89,12 @@ export function SessionPanel({
 	onBack,
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
+	const [fileRequest, setFileRequest] = useState<{ path: string; key: number } | null>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset the tab when switching sessions
 	useEffect(() => {
 		setTab("conversation");
+		setFileRequest(null);
 	}, [session?.id]);
 
 	if (!session) {
@@ -116,6 +119,10 @@ export function SessionPanel({
 	}
 
 	const directory = session.directory || "";
+	const openFile = (path: string) => {
+		setFileRequest((prev) => ({ path, key: (prev?.key ?? 0) + 1 }));
+		setTab("files");
+	};
 	const directoryMissing = directory === "";
 	const nodeStyle = nodeColorStyle(node?.color);
 	const engine = sessionEngine(session);
@@ -258,11 +265,18 @@ export function SessionPanel({
 					hasOlder={hasOlder}
 					loadingOlder={loadingOlder}
 					onLoadOlder={onLoadOlder}
+					directory={directory}
+					onOpenFile={openFile}
 				/>
 			) : activeTab === "diff" ? (
 				<DiffView nodeID={node?.id ?? ""} sessionID={session.id} directory={directory} />
 			) : activeTab === "files" ? (
-				<FileBrowser nodeID={node?.id ?? ""} directory={directory} />
+				<FileBrowser
+					nodeID={node?.id ?? ""}
+					directory={directory}
+					initialPath={fileRequest?.path}
+					requestKey={fileRequest?.key}
+				/>
 			) : (
 				<TerminalPanel nodeID={node?.id ?? ""} sessionID={session.id} directory={directory} />
 			)}

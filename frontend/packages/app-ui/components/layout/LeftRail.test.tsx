@@ -32,10 +32,10 @@ function renderRail(currentPath = "/chat") {
 }
 
 describe("LeftRail", () => {
-	it("renders the five entry points", () => {
+	it("renders the primary entry points", () => {
 		renderRail();
 
-		for (const label of ["新任务", "项目", "我的电脑", "待处理", "设置"]) {
+		for (const label of ["新任务", "项目", "定时任务", "我的电脑", "待处理", "设置"]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
 	});

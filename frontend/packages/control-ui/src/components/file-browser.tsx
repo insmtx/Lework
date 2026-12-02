@@ -4,7 +4,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { cn } from "@lework/ui/lib/utils";
 import { ChevronRight, FileCode2, FileText, Folder, Loader2, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useControlApi } from "../context";
 import type { FileInfo, FileReadResult } from "../types";
 import { cleanName, isSafeRelative, joinPath, parentPath } from "./file-paths";
@@ -13,9 +13,13 @@ import { FilePreview } from "./file-preview";
 interface FileBrowserProps {
 	nodeID: string;
 	directory: string;
+	/** 从消息里点进来的文件，相对会话目录。 */
+	initialPath?: string;
+	/** 变化时重新打开 initialPath，支持连续点击同一路径。 */
+	requestKey?: number;
 }
 
-export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
+export function FileBrowser({ nodeID, directory, initialPath, requestKey }: FileBrowserProps) {
 	const isMobile = useIsMobile();
 	const { client } = useControlApi();
 	const [path, setPath] = useState("");
@@ -25,6 +29,8 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 	const [selected, setSelected] = useState<FileReadResult | null>(null);
 	const [fileLoading, setFileLoading] = useState(false);
 	const [fileError, setFileError] = useState<string | null>(null);
+	// initialPath 打开期间列表刷新不能清掉正在读取的文件。
+	const opening = useRef(false);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -45,10 +51,42 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 	}, [client, nodeID, directory, path]);
 
 	useEffect(() => {
-		setSelected(null);
+		if (!opening.current) setSelected(null);
 		setFileError(null);
 		void load();
 	}, [load]);
+
+	// 从消息里点文件进来：按父目录展开列表，同时读取目标文件。
+	useEffect(() => {
+		if (!initialPath) return;
+		const parent = initialPath.includes("/")
+			? initialPath.slice(0, initialPath.lastIndexOf("/"))
+			: "";
+		opening.current = true;
+		setPath(parent);
+		setFileError(null);
+		setFileLoading(true);
+		let cancelled = false;
+		void client
+			.readFile(nodeID, directory, initialPath)
+			.then(
+				(result) => {
+					if (!cancelled) setSelected(result);
+				},
+				(caught) => {
+					if (!cancelled) setFileError(caught instanceof Error ? caught.message : "无法读取文件");
+				},
+			)
+			.finally(() => {
+				if (!cancelled) {
+					opening.current = false;
+					setFileLoading(false);
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [client, nodeID, directory, initialPath, requestKey]);
 
 	const openFile = async (entryPath: string) => {
 		setFileLoading(true);
@@ -184,7 +222,11 @@ export function FileBrowser({ nodeID, directory }: FileBrowserProps) {
 							</p>
 						</div>
 					) : (
-						<FilePreview file={selected} onBack={isMobile ? () => setSelected(null) : undefined} />
+						<FilePreview
+							file={selected}
+							onBack={isMobile ? () => setSelected(null) : undefined}
+							downloadUrl={client.fileDownloadUrl(nodeID, directory, selected.path)}
+						/>
 					)}
 				</div>
 			)}

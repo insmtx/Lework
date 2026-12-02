@@ -1,10 +1,13 @@
 "use client";
 
+import { isUnread, type Watermarks, watermarkKey } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
+import { markRead, readWatermarks } from "./read-state";
+import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
@@ -90,6 +93,7 @@ export function ControlConsole({
 
 	const [sessions, setSessions] = useState<Session[]>([]);
 	const [sessionsError, setSessionsError] = useState<string | null>(null);
+	const [watermarks, setWatermarks] = useState<Watermarks>({});
 	const [sessionsRefresh, setSessionsRefresh] = useState(0);
 	const [selectedSessionID, setSelectedSessionID] = useState<string | null>(
 		initialSessionID ?? null,
@@ -111,6 +115,9 @@ export function ControlConsole({
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
+
+	// 已读水位只在挂载时读一次，避免 SSR 与客户端首帧不一致。
+	useEffect(() => setWatermarks(readWatermarks()), []);
 
 	const selectedNode = useMemo(
 		() => nodes.find((node) => node.id === selectedNodeID) ?? null,
@@ -351,7 +358,13 @@ export function ControlConsole({
 				.find((node) => node.node_id === event.node_id)
 				?.sessions.some((session) => session.session_id === event.session_id && session.parent_id);
 			if (!childSession) {
-				playCompletionSound(`${event.node_id}:${event.session_id ?? ""}:${event.type}`);
+				const key = `${event.node_id}:${event.session_id ?? ""}:${event.type}`;
+				playCompletionSound(key);
+				notifyCompletion(
+					event.type === "session.execution.failed" ? "任务执行失败" : "任务执行完成",
+					"点击回到 Lework 查看结果",
+					key,
+				);
 			}
 		}
 		// 概览由服务端投影：客户端只防抖重拉，避免复制一份状态机。
@@ -433,6 +446,19 @@ export function ControlConsole({
 	}, [refreshNodes, refreshOverview, refreshProjects, workspaceRefresh, reload]);
 
 	const { connected } = useControlEvents(handleEvent, resync);
+
+	// 回到页面就清掉标题角标：用户已经能看到结果了。
+	useEffect(() => {
+		const reset = () => {
+			if (!document.hidden) resetNotificationBadge();
+		};
+		window.addEventListener("focus", reset);
+		document.addEventListener("visibilitychange", reset);
+		return () => {
+			window.removeEventListener("focus", reset);
+			document.removeEventListener("visibilitychange", reset);
+		};
+	}, []);
 
 	// 流刚恢复时事件可能已经断档，先对账一次再继续增量。
 	const wasConnected = useRef(false);
@@ -527,9 +553,10 @@ export function ControlConsole({
 	const resolvePermission = async (
 		permission: PermissionRequest,
 		decision: "once" | "always" | "reject",
+		message?: string,
 	) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
-		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision);
+		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision, message);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
 		setMessagesRefresh((value) => value + 1);
 	};
@@ -579,7 +606,12 @@ export function ControlConsole({
 			nodes={nodes}
 			selectedNodeID={selectedNodeID}
 			selectedSessionID={selectedSessionID}
+			unreadOf={(nodeID, sessionID, updatedAt) =>
+				isUnread(updatedAt, watermarks[watermarkKey(nodeID, sessionID)], Date.now())
+			}
 			onSelectSession={(nodeID, sessionID) => {
+				const next = markRead(watermarks, nodeID, sessionID);
+				if (next !== watermarks) setWatermarks(next);
 				// 换节点时先丢掉旧列表，避免新节点配上旧会话的目录。
 				if (nodeID !== selectedNodeID) setSessions([]);
 				setSelectedNodeID(nodeID);

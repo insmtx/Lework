@@ -1,6 +1,5 @@
-import type { ContentPart, Message } from "@lework/api";
-
-import type { ProcessDisplay } from "../settings/preferences";
+import type { ProcessDisplay } from "./preferences";
+import type { ContentPart, Message } from "./types";
 
 /** BRIEF_REASONING_LIMIT 是摘要模式保留的字符数，够看清思路又不占满屏幕。 */
 export const BRIEF_REASONING_LIMIT = 160;

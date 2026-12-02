@@ -1,16 +1,8 @@
-import { normalizeSpeechRate } from "@lework/api";
+import { normalizeSpeechRate, type ProcessDisplay, type ToolDisplay } from "@lework/api";
 import type { ThemeMode } from "../theme/theme";
 import type { KeyValueStore } from "./settings";
 
-/**
- * ProcessDisplay 控制执行过程中「思考过程」的展示程度。
- *
- * hidden 完全不展示，brief 只给一段摘要，full 直接展开完整思考。
- */
-export type ProcessDisplay = "hidden" | "brief" | "full";
-
-/** ToolDisplay 控制工具调用卡片的默认形态。 */
-export type ToolDisplay = "hidden" | "collapsed" | "expanded";
+export type { ProcessDisplay, ToolDisplay };
 
 /** FontSize 控制整个界面的文字倍率，标题、状态与正文共用同一档。 */
 export type FontSize = "small" | "standard" | "large";

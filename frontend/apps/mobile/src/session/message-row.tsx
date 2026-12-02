@@ -10,7 +10,7 @@ import { useTheme, useThemedStyles } from "../theme/use-theme";
 import { ToolCallCard } from "../ui/tool-call/tool-call-card";
 import { MarkdownBody } from "./markdown";
 import { messageText, rendersMarkdown, visibleToolParts } from "./messages";
-import { reasoningText, visibleReasoning } from "./process";
+import { reasoningText, visibleReasoning } from "@lework/api";
 
 /**
  * ReasoningCard 展示思考过程：brief 先给摘要，点开看完整；full 默认展开。

@@ -6,6 +6,7 @@ import { readServerAddress } from "@lework/store";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createCachedApiClient } from "../cache/client";
 import { resolveNamespace } from "../cache/keys";
+import { useDisplayPreferences } from "../display-preferences";
 import { createCacheStore } from "../cache/kv";
 import { useCacheStatus } from "../cache/use-cache-status";
 import { ControlAccountMenu } from "../components/control-account-menu";
@@ -52,6 +53,8 @@ export function ConsoleShell({
 		[base, cacheStore],
 	);
 	const status = useCacheStatus(client.cache);
+	// 外壳持有一次显示偏好，保证首次直接打开任意页面也应用字号。
+	useDisplayPreferences();
 
 	useEffect(() => {
 		void client.cache.pruneStale();

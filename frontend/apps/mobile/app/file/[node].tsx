@@ -11,7 +11,7 @@ import {
 	previewKind,
 	truncationNotice,
 } from "../../src/files/viewer";
-import { fileBaseDirectory } from "../../src/session/file-links";
+import { fileBaseDirectory } from "@lework/api";
 import { MarkdownBody } from "../../src/session/markdown";
 import type { Settings } from "../../src/settings/settings";
 import { useSpeech } from "../../src/speech/use-speech";

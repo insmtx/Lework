@@ -621,3 +621,20 @@ describe("uploadFile", () => {
 		expect(init.headers).not.toHaveProperty("Content-Type");
 	});
 });
+
+describe("fileDownloadUrl", () => {
+	it("拼出绝对下载地址并编码参数", () => {
+		const api = createApiClient({ baseUrl: "https://cp.example:8787" });
+		const params = new URLSearchParams({ directory: "/repo", path: "a b/c.md" });
+		expect(api.fileDownloadUrl("n 1", "/repo", "a b/c.md")).toBe(
+			`https://cp.example:8787/api/nodes/n%201/files/download?${params.toString()}`,
+		);
+	});
+
+	it("同源部署不带前缀", () => {
+		const api = createApiClient();
+		expect(api.fileDownloadUrl("n1", "/repo", "a.md")).toBe(
+			"/api/nodes/n1/files/download?directory=%2Frepo&path=a.md",
+		);
+	});
+});

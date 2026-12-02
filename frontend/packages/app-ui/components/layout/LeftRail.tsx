@@ -4,6 +4,7 @@ import { LEFT_RAIL_MAX_WIDTH, LEFT_RAIL_MIN_WIDTH, useLayoutStore } from "@lewor
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import {
+	CalendarClock,
 	ChevronsLeft,
 	ChevronsRight,
 	FolderGit2,
@@ -36,6 +37,7 @@ const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; i
 	[
 		{ route: "chat", label: "新任务", icon: <MessageSquare className="size-5" /> },
 		{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
+		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 		{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
 		{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
 	];

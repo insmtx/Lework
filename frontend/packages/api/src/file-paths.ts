@@ -62,7 +62,7 @@ function splitToken(value: string): { offset: number; piece: string }[] {
 	let start = 0;
 	for (let i = 0; i < value.length; i++) {
 		if (value[i] !== ":") continue;
-		const drive = i === 1 && /[A-Za-z]/.test(value[0]) && PATH_SEPARATOR.test(value[2] ?? "");
+		const drive = i === 1 && /[A-Za-z]/.test(value[0] ?? "") && PATH_SEPARATOR.test(value[2] ?? "");
 		if (drive) continue;
 		pieces.push({ offset: start, piece: value.slice(start, i) });
 		// 冒号前是字母/数字时，后面属于 scheme 或紧贴路径的前缀（见C:\...），
@@ -88,7 +88,7 @@ export function findFilePathSpans(content: string): FilePathSpan[] {
 		const base = match.index ?? 0;
 		// 「设计/docs/a.md」会从 / 处切成 /docs/a.md；紧贴非 ASCII 字母、又
 		// 不是字母数字或 . ~ 开头的残段，直接丢掉，避免误当根路径。
-		if (base > 0 && isNonAsciiLetter(content[base - 1]) && !PATH_START.test(match[0][0])) {
+		if (base > 0 && isNonAsciiLetter(content[base - 1] ?? "") && !PATH_START.test(match[0][0] ?? "")) {
 			continue;
 		}
 		for (const { offset, piece } of splitToken(match[0])) {

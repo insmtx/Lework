@@ -79,7 +79,9 @@ describe("findFilePathSpans", () => {
 		const content = "看 docs/a.md 吧";
 		const spans = findFilePathSpans(content);
 		expect(spans).toHaveLength(1);
-		expect(content.slice(spans[0].start, spans[0].end)).toBe(spans[0].path);
-		expect(spans[0].start).toBe(2);
+		const span = spans[0];
+		if (!span) throw new Error("expected one span");
+		expect(content.slice(span.start, span.end)).toBe(span.path);
+		expect(span.start).toBe(2);
 	});
 });

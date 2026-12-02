@@ -359,6 +359,11 @@ export function ProjectFilesView({
 								<FilePreview
 									file={selected}
 									onBack={isMobile ? () => setSelected(null) : undefined}
+									downloadUrl={
+										selectedNodeID && canonical
+											? client.fileDownloadUrl(selectedNodeID, canonical, selected.path)
+											: undefined
+									}
 								/>
 							)}
 						</div>
