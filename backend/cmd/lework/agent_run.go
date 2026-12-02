@@ -364,6 +364,7 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 
 // mergeEngines 按 OpenCode → DSH → Codex 的顺序汇总已就绪的引擎与事件源。
 // 只有主事件源（OpenCode）始终存在；其余只在实际起来后加入。
+// 它假定 a.client 是 OpenCode 源，Run 的初始化检查已保证这一点。
 func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
 	engines := []string{engine.OpenCode}
 	sources := []engine.EventSource{a.client}

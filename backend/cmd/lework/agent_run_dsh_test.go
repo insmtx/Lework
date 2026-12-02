@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/handler"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/internal/agentd/servicefile"
 )
 
 // dshVersionScript 写一个可执行的假 dsh，只回应 `--version`。测试不依赖开发机
@@ -226,13 +228,54 @@ func TestStartDshFailureLeavesOpenCode(t *testing.T) {
 
 func TestStopDshIsIdempotent(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// The published PID is the dsh child's, never the test process: cleanup must
+	// not depend on it matching os.Getpid().
+	if err := servicefile.WriteDsh(servicefile.DshInfo{
+		URL:   "http://127.0.0.1:4098",
+		Token: "t",
+		Port:  4098,
+		PID:   999999,
+	}); err != nil {
+		t.Fatalf("WriteDsh() error = %v", err)
+	}
+
 	a := &agentRuntime{
 		cfg: &agentdconfig.Config{},
 		dsh: &dshRuntime{supervisor: dsh.NewSupervisor(dsh.SupervisorConfig{
-			Binary: "unused",
+			Binary: filepath.Join(t.TempDir(), "missing-dsh"),
+			Port:   4098,
+			Home:   t.TempDir(),
 		})},
 	}
 
 	a.stopDsh()
+	if a.dshBackend != nil || a.dshClient != nil {
+		t.Fatalf("backend/client not cleared: %v/%v", a.dshBackend, a.dshClient)
+	}
+	if _, err := servicefile.ReadDsh(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadDsh() after stopDsh error = %v, want fs.ErrNotExist", err)
+	}
 	a.stopDsh()
+}
+
+// TestUnpublishDshRemovesFile exercises the fallback path without a supervisor:
+// supervisor.Stop normally deletes the file first, so only this call proves the
+// cleanup no longer depends on the published PID matching the agent.
+func TestUnpublishDshRemovesFile(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := servicefile.WriteDsh(servicefile.DshInfo{
+		URL:   "http://127.0.0.1:4098",
+		Token: "t",
+		Port:  4098,
+		PID:   999999,
+	}); err != nil {
+		t.Fatalf("WriteDsh() error = %v", err)
+	}
+
+	a := &agentRuntime{cfg: &agentdconfig.Config{}}
+	a.unpublishDsh()
+
+	if _, err := servicefile.ReadDsh(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadDsh() after unpublishDsh error = %v, want fs.ErrNotExist", err)
+	}
 }
