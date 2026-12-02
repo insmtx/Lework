@@ -74,14 +74,16 @@ type fakeTerminalBackend struct {
 	createSession string
 	createReq     opencode.CreateTerminalRequest
 
-	attachment  opencode.TerminalAttachment
-	attachErr   error
-	attachCalls int
-	attachID    string
+	attachment    opencode.TerminalAttachment
+	attachErr     error
+	attachCalls   int
+	attachID      string
+	attachSession string
 
-	closedIDs  []string
-	closeErr   error
-	closeCalls int
+	closedIDs    []string
+	closeErr     error
+	closeCalls   int
+	closeSession string
 }
 
 var _ opencode.TerminalBackend = (*fakeTerminalBackend)(nil)
@@ -99,16 +101,17 @@ func (f *fakeTerminalBackend) CreateTerminal(
 
 func (f *fakeTerminalBackend) AttachTerminal(
 	_ context.Context,
-	_ string,
-	terminalID string,
+	sessionID, terminalID string,
 ) (opencode.TerminalAttachment, error) {
 	f.attachCalls++
+	f.attachSession = sessionID
 	f.attachID = terminalID
 	return f.attachment, f.attachErr
 }
 
-func (f *fakeTerminalBackend) CloseTerminal(_ context.Context, _, terminalID string) error {
+func (f *fakeTerminalBackend) CloseTerminal(_ context.Context, sessionID, terminalID string) error {
 	f.closeCalls++
+	f.closeSession = sessionID
 	f.closedIDs = append(f.closedIDs, terminalID)
 	return f.closeErr
 }
@@ -213,6 +216,9 @@ func TestPtyWriteRoutesToOwningBackend(t *testing.T) {
 	if !ok || terminal.ID != "pty_dsh" {
 		t.Fatalf("result = %#v", result)
 	}
+	if dshTB.createCalls != 1 || dshTB.createSession != "session-abc" {
+		t.Fatalf("dsh create = %d/%q, want 1/session-abc", dshTB.createCalls, dshTB.createSession)
+	}
 
 	attachParams, _ := json.Marshal(PTYIDParams{PTYID: "pty_dsh"})
 	if _, err := h.Handle(context.Background(), "pty.attach", attachParams); err != nil {
@@ -254,6 +260,9 @@ func TestPtyCloseUsesOwningBackend(t *testing.T) {
 	if _, err := h.Handle(context.Background(), "pty.attach", attachParams); err != nil {
 		t.Fatal(err)
 	}
+	if dshTB.attachSession != "session-abc" {
+		t.Fatalf("dsh attach session = %q, want session-abc", dshTB.attachSession)
+	}
 
 	closeParams, _ := json.Marshal(PTYIDParams{PTYID: "pty_dsh"})
 	if _, err := h.Handle(context.Background(), "pty.close", closeParams); err != nil {
@@ -261,6 +270,9 @@ func TestPtyCloseUsesOwningBackend(t *testing.T) {
 	}
 	if len(dshTB.closedIDs) != 1 || dshTB.closedIDs[0] != "pty_dsh" {
 		t.Fatalf("dsh closed = %#v, want pty_dsh", dshTB.closedIDs)
+	}
+	if dshTB.closeSession != "session-abc" {
+		t.Fatalf("dsh close session = %q, want session-abc", dshTB.closeSession)
 	}
 	if ocTB.closeCalls != 0 {
 		t.Fatalf("opencode closeCalls = %d, want 0", ocTB.closeCalls)
