@@ -1,7 +1,7 @@
+import { fileBaseDirectory } from "@lework/api";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-
 import { createClient } from "../../src/api/client";
 import { downloadFile, fileDownloadUrl, previewCachePath } from "../../src/files/download";
 import {
@@ -11,7 +11,6 @@ import {
 	previewKind,
 	truncationNotice,
 } from "../../src/files/viewer";
-import { fileBaseDirectory } from "@lework/api";
 import { MarkdownBody } from "../../src/session/markdown";
 import type { Settings } from "../../src/settings/settings";
 import { useSpeech } from "../../src/speech/use-speech";
@@ -203,7 +202,8 @@ export default function FilePreviewScreen() {
 							style={styles.speechButton}
 							onPress={speech.toggle}
 						>
-							<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
+							{/* 与会话页一致：朗读用播放/停止字形，保持单色。 */}
+							<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
 						</Pressable>
 					) : null}
 				</View>

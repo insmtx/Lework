@@ -1,8 +1,8 @@
 import type { Message } from "@lework/api";
+import { reasoningText, visibleReasoning } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-
 import { useSpeech } from "../speech/use-speech";
 import type { Theme } from "../theme/theme";
 import { useThemePreference } from "../theme/theme-context";
@@ -10,7 +10,6 @@ import { useTheme, useThemedStyles } from "../theme/use-theme";
 import { ToolCallCard } from "../ui/tool-call/tool-call-card";
 import { MarkdownBody } from "./markdown";
 import { messageText, rendersMarkdown, visibleToolParts } from "./messages";
-import { reasoningText, visibleReasoning } from "@lework/api";
 
 /**
  * ReasoningCard 展示思考过程：brief 先给摘要，点开看完整；full 默认展开。
@@ -124,7 +123,8 @@ export const MessageRow = memo(function MessageRow({
 									style={styles.actionButton}
 									onPress={copyMarkdown}
 								>
-									<Text style={styles.actionIcon}>{copied ? "✓" : "📋"}</Text>
+									{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
+									<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
 								</Pressable>
 								<Pressable
 									accessibilityRole="button"
@@ -132,7 +132,8 @@ export const MessageRow = memo(function MessageRow({
 									style={styles.actionButton}
 									onPress={speech.toggle}
 								>
-									<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "🔊"}</Text>
+									{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
+									<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
 								</Pressable>
 							</View>
 						) : null}
