@@ -63,7 +63,7 @@ func exitCode(err error) int {
 		return ee.code
 	}
 	switch {
-	case ctlclient.IsCode(err, ctlapi.CodeUnauthenticated):
+	case ctlclient.IsCode(err, ctlapi.CodeUnauthenticated), ctlclient.IsCode(err, ctlapi.CodeNodeUnclaimed):
 		return 3
 	case ctlclient.IsCode(err, ctlapi.CodeForbidden):
 		return 4
@@ -257,10 +257,27 @@ func (o *ctlOptions) serverURL() (string, error) {
 }
 
 func (o *ctlOptions) credentialValue() (string, error) {
-	path := strings.TrimSpace(o.credentialPath)
-	if path == "" {
-		path = credential.DefaultPath("")
+	if path := strings.TrimSpace(o.credentialPath); path != "" {
+		return loadCredential(path)
 	}
+	candidates := credentialCandidates()
+	for _, path := range candidates {
+		raw, ok, err := credential.Load(path)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return raw, nil
+		}
+	}
+	return "", &exitError{
+		code: 3,
+		err: fmt.Errorf("no node credential at %s; run `lework ctl` as the same OS user as `lework agent`, or pass --credential",
+			strings.Join(candidates, ", ")),
+	}
+}
+
+func loadCredential(path string) (string, error) {
 	raw, ok, err := credential.Load(path)
 	if err != nil {
 		return "", err
@@ -269,6 +286,18 @@ func (o *ctlOptions) credentialValue() (string, error) {
 		return "", &exitError{code: 3, err: fmt.Errorf("no node credential at %s; run `lework agent` to pair this node", path)}
 	}
 	return raw, nil
+}
+
+// credentialCandidates lists where a same-user `lework ctl` may find the node
+// credential: the combined-mode platform path first, then the standalone
+// agent's default next to agent.yaml (e.g. /etc/lework/node.credential).
+func credentialCandidates() []string {
+	paths := []string{credential.DefaultPath("")}
+	agentPath := credential.DefaultPath(defaultConfigPath())
+	if agentPath != paths[0] {
+		paths = append(paths, agentPath)
+	}
+	return paths
 }
 
 // printDryRun 只格式化请求，不创建客户端也不发请求。
@@ -286,8 +315,24 @@ func (o *ctlOptions) printDryRun(cmd *cobra.Command, method, path string, body a
 }
 
 func ensureMeta(ctx context.Context, client *ctlclient.Client) error {
-	_, err := client.Meta(ctx)
-	return err
+	meta, err := client.Meta(ctx)
+	if err != nil {
+		return err
+	}
+	required := []string{ctlapi.FeatureSchedules, ctlapi.FeatureProjects, ctlapi.FeatureRun}
+	var missing []string
+	for _, feature := range required {
+		if !slices.Contains(meta.Features, feature) {
+			missing = append(missing, feature)
+		}
+	}
+	if len(missing) > 0 {
+		return &ctlclient.APIError{
+			Code:    ctlapi.CodeUnsupported,
+			Message: "server lacks required features: " + strings.Join(missing, ", "),
+		}
+	}
+	return nil
 }
 
 func newCtlMetaCommand(o *ctlOptions) *cobra.Command {

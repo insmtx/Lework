@@ -428,7 +428,8 @@ lework opencode /home/me/projects
 
 作用域固定为「本节点 + owner 名下」：可以读节点、项目与计划，可以增删改本节点
 上的计划并立即执行；不能认领/删除节点、不能管理设备或偏好、不能看其他节点的
-计划。节点未归属账号时返回 `unauthenticated`（退出码 3）。
+计划。凭证无效返回 `unauthenticated`，节点未归属账号返回 `node_unclaimed`，
+两者退出码都是 3。
 
 服务端地址解析顺序 `--server` > `LEWORK_SERVER` > agent 发布的
 `$XDG_STATE_HOME/lework/control-plane.json`（裸 `lework` 组合启动也会发布）。

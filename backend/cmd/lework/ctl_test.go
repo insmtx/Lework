@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/insmtx/lework/backend/internal/agentd/credential"
+	"github.com/insmtx/lework/backend/internal/ctlclient"
+	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
 
 func writeTempCredential(t *testing.T, raw string) string {
@@ -127,5 +131,54 @@ func TestCtlRejectsConflictingCadence(t *testing.T) {
 		"--every", "2h", "--daily", "09:00"})
 	if err := cmd.Execute(); exitCode(err) != 2 {
 		t.Fatalf("exit = %d, err = %v", exitCode(err), err)
+	}
+}
+
+func TestCtlCredentialCandidatesIncludeAgentDefault(t *testing.T) {
+	want := credential.DefaultPath(defaultConfigPath())
+	candidates := credentialCandidates()
+	found := false
+	seen := make(map[string]bool, len(candidates))
+	for _, path := range candidates {
+		if seen[path] {
+			t.Fatalf("duplicate credential candidate %q in %v", path, candidates)
+		}
+		seen[path] = true
+		if path == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("candidates %v missing agent default %q", candidates, want)
+	}
+}
+
+func TestCtlRejectsMissingServerFeature(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ctl/v1/meta" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["schedules","projects"]}}`))
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"schedule", "list", "--server", srv.URL, "--credential", writeTempCredential(t, "secret")})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "required features") || !strings.Contains(err.Error(), "run") {
+		t.Fatalf("err = %v", err)
+	}
+	if exitCode(err) != 1 {
+		t.Fatalf("exit = %d, err = %v", exitCode(err), err)
+	}
+}
+
+func TestCtlExitCodeNodeUnclaimed(t *testing.T) {
+	err := &ctlclient.APIError{Code: ctlapi.CodeNodeUnclaimed, Message: "node is not claimed"}
+	if got := exitCode(err); got != 3 {
+		t.Fatalf("exitCode(node_unclaimed) = %d, want 3", got)
 	}
 }
