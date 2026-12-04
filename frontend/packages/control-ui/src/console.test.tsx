@@ -214,7 +214,7 @@ describe("ControlConsole", () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockResolvedValue("ok");
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
-		const input = await screen.findByPlaceholderText(/让 OpenCode/);
+		const input = await screen.findByPlaceholderText(/让 Agent/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
 		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() =>
@@ -226,7 +226,7 @@ describe("ControlConsole", () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockRejectedValue(new Error("boom"));
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
-		const input = await screen.findByPlaceholderText(/让 OpenCode/);
+		const input = await screen.findByPlaceholderText(/让 Agent/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
 		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() => expect(mockClient.sendPrompt).toHaveBeenCalled());

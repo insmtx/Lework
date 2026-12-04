@@ -24,10 +24,10 @@ function nodeName(nodes: NodeView[], nodeID: string): string {
 }
 
 /**
- * WorkspacesView 是 PC 的 OpenCode 工作区入口。
+ * WorkspacesView 是 PC 的项目入口。
  *
- * 「项目」在这里就是 OpenCode workspace：展示 canonical 路径、出现过的节点
- * 和主节点。进入详情用 ProjectView 展示项目概览，会话本身仍在 ControlConsole，
+ * 项目由节点上的 Agent 上报：展示 canonical 路径、出现过的节点和主节点。
+ * 进入详情用 ProjectView 展示项目概览，会话本身仍在 ControlConsole，
  * 因此审批/Diff/文件/终端不需要在 PC 侧再实现一套。
  */
 export function WorkspacesView({
@@ -55,7 +55,7 @@ export function WorkspacesView({
 			setNodes(nodeList);
 			setError(null);
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "无法加载工作区");
+			setError(caught instanceof Error ? caught.message : "无法加载项目");
 		} finally {
 			setLoading(false);
 		}
@@ -76,11 +76,11 @@ export function WorkspacesView({
 		<div className="lework-page">
 			<PageHeader
 				icon={<FolderGit2 className="size-4" />}
-				title="工作区"
-				description="OpenCode workspace 一览；进入后用会话、Diff、文件与终端处理实际工作。"
+				title="项目"
+				description="项目一览；每个项目显示所在电脑与 Agent，进入后用会话、Diff、文件与终端处理实际工作。"
 				meta={
 					<span>
-						{projects.length} 个工作区 · {onlineCount}/{nodes.length} 个节点在线
+						{projects.length} 个项目 · {onlineCount}/{nodes.length} 个节点在线
 					</span>
 				}
 				actions={
@@ -102,18 +102,18 @@ export function WorkspacesView({
 
 				{loading && projects.length === 0 ? (
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
-						<Loader2 className="size-4 animate-spin" /> 正在加载工作区…
+						<Loader2 className="size-4 animate-spin" /> 正在加载项目…
 					</div>
 				) : projects.length === 0 ? (
 					<div className="lework-empty">
 						<span className="lework-empty-icon">
 							<CloudOff className="size-7" />
 						</span>
-						<h2 className="lework-empty-title">还没有工作区</h2>
+						<h2 className="lework-empty-title">还没有项目</h2>
 						<p className="lework-empty-description">
 							先启动{" "}
 							<code className="rounded bg-[var(--lework-surface-soft)] px-1">lework agent</code>
-							，并在节点上打开 过至少一个 Git 仓库；OpenCode 上报后工作区会出现在这里。
+							，并在节点上打开 过至少一个 Git 仓库；Agent 上报后项目会出现在这里。
 						</p>
 						<Button className="mt-2" variant="outline" onClick={onOpenNodes}>
 							<Server className="size-4" /> 管理节点

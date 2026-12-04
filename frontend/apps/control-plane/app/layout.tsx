@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
 	title: "Lework Control Plane",
-	description: "Browser control plane for Lework OpenCode nodes",
+	description: "Browser control plane for Lework agents and projects",
 };
 
 // 手机浏览器：让页面延伸到刘海/圆角下方，同时用 resizes-content 让软键盘

@@ -98,7 +98,7 @@ describe("ProjectFilesView", () => {
 	it("previews a file when clicked", async () => {
 		render(<ProjectFilesView projectKey="proj-1" onBack={vi.fn()} />);
 
-		expect(await screen.findByLabelText("返回工作区")).toBeTruthy();
+		expect(await screen.findByLabelText("返回项目")).toBeTruthy();
 		fireEvent.click(await screen.findByText("src"));
 		fireEvent.click(await screen.findByText("app.tsx"));
 
@@ -125,8 +125,8 @@ describe("ProjectFilesView", () => {
 
 		render(<ProjectFilesView projectKey="missing" onBack={vi.fn()} />);
 
-		expect(await screen.findByText("没有找到这个工作区，它可能已从节点上移除。")).toBeTruthy();
-		expect(screen.getByText("返回工作区")).toBeTruthy();
+		expect(await screen.findByText("没有找到这个项目，它可能已从节点上移除。")).toBeTruthy();
+		expect(screen.getByText("返回项目")).toBeTruthy();
 	});
 
 	it("shows an error when every node is offline", async () => {

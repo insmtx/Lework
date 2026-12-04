@@ -20,7 +20,7 @@ function baseName(path: string): string {
 }
 
 /**
- * ProjectFilesView 是工作区级别的只读文件树。
+ * ProjectFilesView 是项目级别的只读文件树。
  *
  * 目录按需展开，每个层级只请求一次；文件内容与下载仍由节点 agent 提供，
  * 页面仅缓存本次浏览的结果，不复制任何文件状态。
@@ -59,14 +59,14 @@ export function ProjectFilesView({
 				const found = projects.find((item) => item.key === projectKey) ?? null;
 				setProject(found);
 				if (!found) {
-					setError("没有找到这个工作区，它可能已从节点上移除。");
+					setError("没有找到这个项目，它可能已从节点上移除。");
 					return;
 				}
 				setSelectedNodeID(resolveProjectNode(found)?.node.node_id ?? null);
 			})
 			.catch((caught) => {
 				if (cancelled) return;
-				setError(caught instanceof Error ? caught.message : "无法加载工作区");
+				setError(caught instanceof Error ? caught.message : "无法加载项目");
 			})
 			.finally(() => {
 				if (!cancelled) setLoading(false);
@@ -124,7 +124,7 @@ export function ProjectFilesView({
 			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
 				<p className="text-sm text-[var(--lework-text-muted)]">{error}</p>
 				<Button variant="outline" onClick={onBack}>
-					返回工作区
+					返回项目
 				</Button>
 			</div>
 		);
@@ -143,7 +143,7 @@ export function ProjectFilesView({
 			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
 				<p className="text-sm text-[var(--lework-text-muted)]">没有在线节点，无法浏览文件。</p>
 				<Button variant="outline" onClick={onBack}>
-					返回工作区
+					返回项目
 				</Button>
 			</div>
 		);
@@ -161,7 +161,7 @@ export function ProjectFilesView({
 		<div className="lework-page">
 			<PageHeader
 				onBack={onBack}
-				backLabel="返回工作区"
+				backLabel="返回项目"
 				title={displayName}
 				description={canonical ?? ""}
 				meta={

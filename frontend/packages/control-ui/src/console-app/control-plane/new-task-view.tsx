@@ -327,7 +327,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			<PageHeader
 				icon={<MessageSquare className="size-4" />}
 				title="新任务"
-				description="选一台电脑和目录，把任务交给 OpenCode。"
+				description="选一台电脑和目录，把任务交给 Agent。"
 				meta={
 					<span>
 						{loading
@@ -352,7 +352,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 						<span className="lework-stat-value">
 							{statValue(stats.projects, statsFailed.projects)}
 						</span>
-						<span className="lework-stat-hint">OpenCode workspace</span>
+						<span className="lework-stat-hint">Agent 上报的项目</span>
 					</div>
 					<div className="lework-stat">
 						<span className="lework-stat-label">待处理</span>

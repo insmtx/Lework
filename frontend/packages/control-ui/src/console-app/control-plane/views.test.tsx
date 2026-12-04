@@ -44,7 +44,7 @@ describe("WorkspacesView", () => {
 
 		render(<WorkspacesView onOpenWorkspace={onOpenWorkspace} onOpenNodes={onOpenNodes} />);
 
-		expect(await screen.findByText("还没有工作区")).toBeTruthy();
+		expect(await screen.findByText("还没有项目")).toBeTruthy();
 		fireEvent.click(screen.getByText("管理节点"));
 		expect(onOpenNodes).toHaveBeenCalledOnce();
 	});

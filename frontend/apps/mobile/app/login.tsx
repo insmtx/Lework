@@ -119,7 +119,7 @@ export default function LoginScreen() {
 				<Text style={{ fontSize: 22, fontWeight: "700", color: theme.colors.textStrong }}>
 					lework
 				</Text>
-				<Text style={{ fontSize: 13, color: theme.colors.textMuted }}>你的 OpenCode 控制面</Text>
+				<Text style={{ fontSize: 13, color: theme.colors.textMuted }}>你的 Lework 控制面</Text>
 			</View>
 			<SettingsSection title="账号" hint="用控制面账号登录；节点与项目都归属于这个账号。">
 				<Text style={styles.fieldLabel}>服务器地址</Text>
