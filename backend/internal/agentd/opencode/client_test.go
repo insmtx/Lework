@@ -936,3 +936,64 @@ func TestListSessionsStopsAtPageLimit(t *testing.T) {
 		t.Fatalf("sessions = %#v", got)
 	}
 }
+
+func TestListSkillsUsesDirectoryQueryAndDropsContent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/skill" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("location[directory]"); got != "/work/foo" {
+			t.Errorf("location[directory] = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"brainstorming","name":"Brainstorming","description":"d","content":"long body"}]}`))
+	}))
+	defer srv.Close()
+
+	skills, err := New(srv.URL, srv.Client()).ListSkills(context.Background(), "/work/foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(skills) != 1 || skills[0].ID != "brainstorming" || skills[0].Description != "d" {
+		t.Fatalf("skills = %#v", skills)
+	}
+}
+
+func TestListCommandsUsesDirectoryQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/command" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("location[directory]"); got != "/work/foo" {
+			t.Errorf("location[directory] = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"name":"review","description":"review changes"}]}`))
+	}))
+	defer srv.Close()
+
+	commands, err := New(srv.URL, srv.Client()).ListCommands(context.Background(), "/work/foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 1 || commands[0].Name != "review" {
+		t.Fatalf("commands = %#v", commands)
+	}
+}
+
+func TestCommandPostsNameAndText(t *testing.T) {
+	var body map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/session/ses_1/command" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	if err := New(srv.URL, srv.Client()).Command(context.Background(), "ses_1", "review", "HEAD~1"); err != nil {
+		t.Fatal(err)
+	}
+	if body["name"] != "review" || body["text"] != "HEAD~1" {
+		t.Fatalf("body = %#v", body)
+	}
+}
