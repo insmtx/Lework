@@ -45,7 +45,7 @@ export function useSpeech(target: SpeechTarget): { speaking: boolean; toggle: ()
 
 	return {
 		speaking,
-		toggle: () => reader.toggle({ key, text, done, markdown }),
+		toggle: () => reader.toggle(target),
 	};
 }
 
