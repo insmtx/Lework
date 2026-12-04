@@ -1,0 +1,119 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/insmtx/lework/backend/internal/controlplane/authn"
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
+	"github.com/insmtx/lework/backend/pkg/ctlapi"
+)
+
+// claimNodeForUser 写入一条可认证的节点：凭证 + 可选的 owner 成员行。
+//
+// userID 为空时只写凭证，用来构造「凭证有效但节点未认领」的场景，这是
+// 401 与 node_unclaimed 的区别所在。
+func (e *testEnv) claimNodeForUser(name, userID string) (store.Node, string) {
+	e.t.Helper()
+
+	node, _, _ := e.addNode(name)
+	raw, hash, err := authn.NewToken()
+	if err != nil {
+		e.t.Fatalf("new token: %v", err)
+	}
+	if err := e.store.SetNodeCredential(context.Background(), node.ID, hash); err != nil {
+		e.t.Fatalf("set node credential: %v", err)
+	}
+	if userID != "" {
+		if err := e.store.AddNodeMember(context.Background(), store.NodeMember{
+			NodeID: node.ID,
+			UserID: userID,
+			Role:   store.NodeRoleOwner,
+		}); err != nil {
+			e.t.Fatalf("add node owner: %v", err)
+		}
+	}
+	return node, raw
+}
+
+// decodeCtlEnvelope 解析统一信封，调用方再按用例解析可选的 data/error。
+func decodeCtlEnvelope(t *testing.T, raw []byte) ctlapi.Envelope {
+	t.Helper()
+
+	var env ctlapi.Envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("decode envelope: %v body = %s", err, raw)
+	}
+	return env
+}
+
+func TestCtlMetaRequiresNodeCredential(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	resp := env.serveWith("127.0.0.1:1", "", "GET", "/api/ctl/v1/meta", "")
+	if resp.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", resp.Code)
+	}
+	if env := decodeCtlEnvelope(t, resp.Body.Bytes()); env.Schema != ctlapi.APIVersion || env.OK {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestCtlMetaReturnsNodeAndFeatures(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	env.api.authCfg.ServerVersion = "9.9.9-test"
+	node, raw := env.claimNodeForUser("n1", "u1")
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/meta", "")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	if envelope.Schema != ctlapi.APIVersion || !envelope.OK {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	var meta ctlapi.Meta
+	if err := json.Unmarshal(envelope.Data, &meta); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	if meta.APIVersion != ctlapi.APIVersion || meta.NodeID != node.ID || meta.Owner != "u1" {
+		t.Fatalf("meta = %+v", meta)
+	}
+	if meta.ServerVersion != "9.9.9-test" {
+		t.Fatalf("server_version = %q", meta.ServerVersion)
+	}
+	if !slices.Contains(meta.Features, ctlapi.FeatureSchedules) {
+		t.Fatalf("features = %v", meta.Features)
+	}
+}
+
+func TestCtlMetaRejectsUnclaimedNode(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	_, raw := env.claimNodeForUser("n1", "")
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/meta", "")
+	if resp.Code != http.StatusUnauthorized || !strings.Contains(resp.Body.String(), ctlapi.CodeNodeUnclaimed) {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	if envelope.Schema != ctlapi.APIVersion || envelope.OK ||
+		envelope.Error == nil || envelope.Error.Code != ctlapi.CodeNodeUnclaimed {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+}
+
+func TestCtlMetaRejectsInvalidCredential(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	resp := env.serveWith("127.0.0.1:1", "definitely-not-a-node-token", "GET", "/api/ctl/v1/meta", "")
+	if resp.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	if envelope.Schema != ctlapi.APIVersion || envelope.OK ||
+		envelope.Error == nil || envelope.Error.Code != ctlapi.CodeUnauthenticated {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+}

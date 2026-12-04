@@ -72,6 +72,8 @@ type Config struct {
 	ClaimCodeLength int
 	// LocalAdmin 表示本机回环请求无需登录即视为管理员，默认开启。
 	LocalAdmin bool
+	// ServerVersion 是构建版本，暴露给 ctl 的 meta；进程入口用 ldflags 注入。
+	ServerVersion string
 	// NATS 是控制面集群模式的 NATS 连接配置；单机模式保持 nil。
 	NATS *appconfig.NATSConfig
 	// Database 是控制面集群模式共享的 PostgreSQL 连接配置；单机模式保持 nil。
@@ -90,6 +92,7 @@ func Default() Config {
 		ClaimTTL:         DefaultClaimTTL,
 		ClaimCodeLength:  DefaultClaimCodeLength,
 		LocalAdmin:       true,
+		ServerVersion:    "dev",
 	}
 }
 

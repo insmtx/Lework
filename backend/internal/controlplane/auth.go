@@ -109,6 +109,9 @@ func authExemptPath(path string) bool {
 	if !strings.HasPrefix(path, "/api/") {
 		return true
 	}
+	if strings.HasPrefix(path, "/api/ctl/") {
+		return true // ctl 路由自行校验节点凭证
+	}
 	switch path {
 	case "/api/agent/connect", "/api/auth/methods", "/api/auth/login", "/api/auth/register":
 		return true

@@ -526,3 +526,12 @@ func TestAuthMiddlewareRefreshesSessionCookie(t *testing.T) {
 		}
 	})
 }
+
+func TestAuthExemptPathCtlPrefix(t *testing.T) {
+	if !authExemptPath("/api/ctl/v1/schedules") {
+		t.Fatal("ctl routes must self-authenticate")
+	}
+	if authExemptPath("/api/schedules") {
+		t.Fatal("browser routes must stay protected")
+	}
+}

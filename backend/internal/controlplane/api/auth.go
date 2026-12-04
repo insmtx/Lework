@@ -57,6 +57,8 @@ type AuthConfig struct {
 	SessionTTL time.Duration
 	// RegistrationMode 是注册策略：open / closed；空值按 open 处理。
 	RegistrationMode string
+	// ServerVersion 是构建版本，ctl meta 用它向 CLI 报告服务端版本。
+	ServerVersion string
 }
 
 // loginRequest 是 POST /api/auth/login 的请求体。

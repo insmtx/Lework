@@ -43,6 +43,7 @@ func defaultTokenFile() string {
 // only knows how to run until its context ends.
 func newServeCommand() *cobra.Command {
 	cfg := controlplaneconfig.Default()
+	cfg.ServerVersion = version
 	enrollmentToken := os.Getenv(envEnrollmentToken)
 	tokenFile := defaultTokenFile()
 	configPath := resolveConfigPath()

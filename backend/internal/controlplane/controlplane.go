@@ -200,7 +200,11 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		deps.CoreSub,
 		deps.Core,
 		resolver,
-		api.AuthConfig{SessionTTL: cfg.SessionTTL, RegistrationMode: cfg.RegistrationMode},
+		api.AuthConfig{
+			SessionTTL:       cfg.SessionTTL,
+			RegistrationMode: cfg.RegistrationMode,
+			ServerVersion:    cfg.ServerVersion,
+		},
 		api.ClaimConfig{TTL: cfg.ClaimTTL, CodeLength: cfg.ClaimCodeLength},
 		cfg.RequestTimeout,
 		cfg.HeartbeatTimeout,

@@ -228,6 +228,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/schedules/{id}", a.handleUpdateSchedule)
 	mux.HandleFunc("DELETE /api/schedules/{id}", a.handleDeleteSchedule)
 	mux.HandleFunc("POST /api/schedules/{id}/run", a.handleRunSchedule)
+
+	// ctl 路由也在这里挂载，保证生产与测试装配拿到同一组端点。
+	a.RegisterCtl(mux)
 }
 
 // callAgent 把一次浏览器请求交给路由器：本地连接优先，否则转发到持有连接

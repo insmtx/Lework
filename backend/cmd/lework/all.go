@@ -34,6 +34,7 @@ func runAll(parent context.Context, opts allOptions) error {
 		return fmt.Errorf("resolve enrollment token: %w", err)
 	}
 	opts.serve.EnrollmentToken = token
+	opts.serve.ServerVersion = version
 
 	agentCfg, err := resolveAgentConfig(opts.serve, opts.agent)
 	if err != nil {
