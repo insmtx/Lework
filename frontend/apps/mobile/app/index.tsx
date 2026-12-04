@@ -482,7 +482,7 @@ export default function HomeScreen() {
 			!settings?.sessionToken ||
 			!nodeID ||
 			target.directory === "" ||
-			(text === "" && attachments.length === 0)
+			(!command && text === "" && attachments.length === 0)
 		)
 			return;
 

@@ -149,7 +149,13 @@ export default function ProjectScreen() {
 		const raw = draft.trim();
 		const command = parseCommand(raw, catalog?.commands ?? []);
 		const text = command ? command.rest : raw;
-		if (!settings || !project || !nodeID || !hasScope || (text === "" && attachments.length === 0))
+		if (
+			!settings ||
+			!project ||
+			!nodeID ||
+			!hasScope ||
+			(!command && text === "" && attachments.length === 0)
+		)
 			return;
 
 		setSending(true);
