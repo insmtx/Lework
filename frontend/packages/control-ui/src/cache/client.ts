@@ -60,6 +60,7 @@ const BLOCKED_WRITES = [
 	"renameSession",
 	"deleteSession",
 	"sendPrompt",
+	"sendCommand",
 	"interruptSession",
 	"replyPermission",
 	"replyForm",

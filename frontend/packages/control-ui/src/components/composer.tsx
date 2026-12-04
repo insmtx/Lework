@@ -1,10 +1,13 @@
 "use client";
 
+import type { Catalog } from "@lework/api";
+import { applyCommandToken, parseCommand, skillToken } from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
 import { Textarea } from "@lework/ui/components/ui/textarea";
 import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
+import { SkillCommandPicker } from "./skill-command-picker";
 
 const DRAFT_PREFIX = "lework-draft:";
 
@@ -40,6 +43,9 @@ export interface ComposerProps {
 	nodeConnected?: boolean;
 	streamConnected?: boolean;
 	autoFocus?: boolean;
+	catalog?: Catalog;
+	catalogLoading?: boolean;
+	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
 }
 
 export function Composer({
@@ -55,12 +61,16 @@ export function Composer({
 	nodeConnected,
 	streamConnected,
 	autoFocus,
+	catalog,
+	catalogLoading,
+	onSendCommand,
 }: ComposerProps): React.ReactElement {
 	const [text, setText] = useState("");
 	const [files, setFiles] = useState<File[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement>(null);
+	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const blocked = disabled || nodeConnected === false;
 
 	// 切换会话时丢弃已选附件，避免把上一个会话的文件传进新会话目录；
@@ -76,7 +86,9 @@ export function Composer({
 		setError(null);
 		setSending(true);
 		try {
-			await onSend(value, files);
+			const parsed = onSendCommand ? parseCommand(value, catalog?.commands ?? []) : null;
+			if (parsed) await onSendCommand?.(parsed.name, parsed.rest, files);
+			else await onSend(value, files);
 			setText("");
 			setFiles([]);
 			writeDraft(resetKey, "");
@@ -85,6 +97,29 @@ export function Composer({
 		} finally {
 			setSending(false);
 		}
+	};
+
+	const insertSkill = (id: string) => {
+		const area = textareaRef.current;
+		const start = area?.selectionStart ?? text.length;
+		const end = area?.selectionEnd ?? text.length;
+		const before = text.slice(0, start);
+		const separator = before === "" || /\s$/.test(before) ? "" : " ";
+		const next = `${before}${separator}${skillToken(id)}${text.slice(end)}`;
+		const caret = before.length + separator.length + skillToken(id).length;
+		setText(next);
+		writeDraft(resetKey, next);
+		requestAnimationFrame(() => {
+			textareaRef.current?.focus();
+			textareaRef.current?.setSelectionRange(caret, caret);
+		});
+	};
+
+	const insertCommand = (name: string) => {
+		const next = applyCommandToken(text, name, catalog?.commands ?? []);
+		setText(next);
+		writeDraft(resetKey, next);
+		requestAnimationFrame(() => textareaRef.current?.focus());
 	};
 
 	return (
@@ -129,6 +164,7 @@ export function Composer({
 					</div>
 				) : null}
 				<Textarea
+					ref={textareaRef}
 					value={text}
 					onChange={(event) => {
 						setText(event.target.value);
@@ -157,6 +193,13 @@ export function Composer({
 						>
 							<Paperclip className="size-4" />
 						</Button>
+						<SkillCommandPicker
+							catalog={catalog}
+							loading={catalogLoading}
+							disabled={blocked}
+							onPickCommand={insertCommand}
+							onPickSkill={insertSkill}
+						/>
 						<span className="truncate text-[11px] text-muted-foreground">
 							{disabledReason ? (
 								disabledReason

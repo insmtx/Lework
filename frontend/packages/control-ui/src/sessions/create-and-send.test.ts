@@ -71,3 +71,19 @@ describe("createSessionAndSend", () => {
 		expect(client.createSession).toHaveBeenLastCalledWith("n1", "/work/demo", "dsh");
 	});
 });
+
+describe("createSessionAndSend 命令", () => {
+	it("有命令名时建会话后调用 sendCommand", async () => {
+		const client = {
+			uploadFile: vi.fn(async () => ({ path: "a.txt" })),
+			createSession: vi.fn(async () => ({ id: "s1" })),
+			sendCommand: vi.fn(async () => null),
+			sendPrompt: vi.fn(),
+		} as unknown as ApiClient;
+
+		await createSessionAndSend(client, input({ files: [], commandName: "review" }));
+
+		expect(client.sendCommand).toHaveBeenCalledWith("n1", "s1", "review", "修复登录");
+		expect(client.sendPrompt).not.toHaveBeenCalled();
+	});
+});

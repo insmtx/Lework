@@ -1,3 +1,4 @@
+import { parseCommand } from "@lework/api";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -10,7 +11,6 @@ import {
 	Text,
 	View,
 } from "react-native";
-
 import { createClient } from "../../src/api/client";
 import { type PickedAttachment, pickAttachments } from "../../src/composer/attachments";
 import { createSecureDraftStore } from "../../src/composer/secure-draft";
@@ -24,6 +24,7 @@ import {
 import { useProjectSchedules } from "../../src/schedules/use-project-schedules";
 import { availableEngines, type Engine, engineLabel } from "../../src/session/engine";
 import { useProjectSessions } from "../../src/sessions/use-project-sessions";
+import { useCatalog } from "../../src/skills/use-catalog";
 import type { Theme } from "../../src/theme/theme";
 import { useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
@@ -104,6 +105,14 @@ export default function ProjectScreen() {
 	const engineOptions = useMemo(() => availableEngines(targetNode), [targetNode]);
 	// 项目主节点可以切换；选中的引擎在当前节点不支持时回到 opencode。
 	const effectiveEngine: Engine = engineOptions.includes(engine) ? engine : "opencode";
+	const projectDirectory = project && nodeID ? projectDirectoryOnNode(project, nodeID) : "";
+	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
+	const { catalog } = useCatalog(
+		catalogClient,
+		nodeID ?? "",
+		projectDirectory || undefined,
+		effectiveEngine === "opencode",
+	);
 
 	useEffect(() => {
 		if (!hasScope) {
@@ -137,8 +146,16 @@ export default function ProjectScreen() {
 	);
 
 	const send = useCallback(async () => {
-		const text = draft.trim();
-		if (!settings || !project || !nodeID || !hasScope || (text === "" && attachments.length === 0))
+		const raw = draft.trim();
+		const command = parseCommand(raw, catalog?.commands ?? []);
+		const text = command ? command.rest : raw;
+		if (
+			!settings ||
+			!project ||
+			!nodeID ||
+			!hasScope ||
+			(!command && text === "" && attachments.length === 0)
+		)
 			return;
 
 		setSending(true);
@@ -152,6 +169,7 @@ export default function ProjectScreen() {
 				newIdempotencyKey(nodeID, "new"),
 				attachments,
 				effectiveEngine,
+				command?.name,
 			);
 			await store.save({ projectKey: scopeProjectKey, nodeID: scopeNodeID }, "");
 			setDraft("");
@@ -173,6 +191,7 @@ export default function ProjectScreen() {
 		draft,
 		attachments,
 		effectiveEngine,
+		catalog,
 		store,
 		sessions,
 	]);
@@ -326,6 +345,7 @@ export default function ProjectScreen() {
 				onRemoveAttachment={removeAttachment}
 				engineLabel={engineOptions.length > 1 ? engineLabel(effectiveEngine) : undefined}
 				onPickEngine={() => setEngineSheetOpen(true)}
+				catalog={catalog}
 			/>
 
 			<OptionSheet

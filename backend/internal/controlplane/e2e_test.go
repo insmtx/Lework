@@ -331,6 +331,18 @@ func (c *countingOpenCode) ListPermissions(context.Context) ([]opencode.Permissi
 	return nil, nil
 }
 
+func (c *countingOpenCode) ListSkills(context.Context, string) ([]opencode.Skill, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) ListCommands(context.Context, string) ([]opencode.Command, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) Command(context.Context, string, string, string) error {
+	return nil
+}
+
 // SessionDiff 返回空 diff。
 func (c *countingOpenCode) SessionDiff(context.Context, string, string, string, int) ([]opencode.FileDiff, error) {
 	return []opencode.FileDiff{}, nil

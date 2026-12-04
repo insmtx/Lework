@@ -328,3 +328,17 @@ type FormInfo struct {
 	// Directory 只由 form.global_list 填充，OpenCode 响应里没有。
 	Directory string `json:"directory,omitempty"`
 }
+
+// Skill 是控制面选择器需要的技能元数据。正文（content）刻意不解析：
+// 列表只需要 id/name/description，把整段技能正文转发到浏览器既慢又没必要。
+type Skill struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// Command 是可执行的斜杠命令元数据。
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}

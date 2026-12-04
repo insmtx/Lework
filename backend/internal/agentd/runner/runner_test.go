@@ -102,6 +102,16 @@ func (stubOpenCode) DeleteSession(context.Context, string) error { return nil }
 
 func (stubOpenCode) Prompt(context.Context, string, string) (string, error) { return "", nil }
 
+func (stubOpenCode) Command(context.Context, string, string, string) error { return nil }
+
+func (stubOpenCode) ListSkills(context.Context, string) ([]opencode.Skill, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) ListCommands(context.Context, string) ([]opencode.Command, error) {
+	return nil, nil
+}
+
 func (stubOpenCode) Messages(context.Context, string, int, string) (opencode.MessagePage, error) {
 	return opencode.MessagePage{}, nil
 }
@@ -790,6 +800,7 @@ func TestHelloCapabilitiesIncludeI1BMethods(t *testing.T) {
 		"project.create",
 		"session.diff", "session.interrupt",
 		"session.children",
+		"catalog.list", "session.command",
 		"form.list", "form.global_list", "form.reply", "form.cancel",
 		"file.list", "file.read",
 		"pty.create", "pty.attach", "pty.write", "pty.resize", "pty.close",

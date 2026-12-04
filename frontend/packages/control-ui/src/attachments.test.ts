@@ -48,3 +48,23 @@ describe("sendWithAttachments", () => {
 		expect(client.sendPrompt).toHaveBeenCalledWith("n1", "s1", "hi", "k1");
 	});
 });
+
+describe("sendWithAttachments 命令", () => {
+	it("有命令名时调用 sendCommand 并把附件提示拼进参数", async () => {
+		const client = {
+			uploadFile: vi.fn(async () => ({ path: "a.txt", size: 3 })),
+			sendCommand: vi.fn(async () => null),
+			sendPrompt: vi.fn(),
+		} as unknown as ApiClient;
+
+		await sendWithAttachments(client, "n1", "s1", "/w", "HEAD~1", "k1", [file], "review");
+
+		expect(client.sendCommand).toHaveBeenCalledWith(
+			"n1",
+			"s1",
+			"review",
+			"HEAD~1\n\n已上传到项目根目录：a.txt",
+		);
+		expect(client.sendPrompt).not.toHaveBeenCalled();
+	});
+});

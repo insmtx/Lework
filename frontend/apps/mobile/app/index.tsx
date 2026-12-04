@@ -1,3 +1,4 @@
+import { applyCommandToken, applySkillToken, parseCommand } from "@lework/api";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -13,11 +14,11 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { createClient } from "../src/api/client";
 import { type PickedAttachment, pickAttachments } from "../src/composer/attachments";
 import { createSecureDraftStore } from "../src/composer/secure-draft";
 import { newIdempotencyKey, sendToProject } from "../src/composer/send";
+import { SkillCommandSheet } from "../src/composer/skill-command-sheet";
 import { sessionRoute } from "../src/config";
 import { nodeColorSwatch } from "../src/nodes/colors";
 import {
@@ -37,6 +38,7 @@ import { storedTargetSelection } from "../src/projects/target";
 import { availableEngines, type Engine, engineLabel } from "../src/session/engine";
 import { isNearBottom } from "../src/session/scroll";
 import { nextRecentLimit, recentProjectOptions } from "../src/sessions/select";
+import { useCatalog } from "../src/skills/use-catalog";
 import type { Theme } from "../src/theme/theme";
 import { useTheme, useThemedStyles } from "../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../src/ui/app-shell-context";
@@ -131,6 +133,15 @@ export default function HomeScreen() {
 	const engineOptions = useMemo(() => availableEngines(activeNode), [activeNode]);
 	// 切换节点后旧选择可能不再受支持；发送与展示统一回落到 opencode。
 	const effectiveEngine: Engine = engineOptions.includes(engine) ? engine : "opencode";
+	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
+	const { catalog } = useCatalog(
+		catalogClient,
+		target.nodeID ?? "",
+		target.directory || undefined,
+		effectiveEngine === "opencode",
+	);
+	const [skillOpen, setSkillOpen] = useState(false);
+	const hasCatalog = Boolean(catalog && (catalog.skills.length > 0 || catalog.commands.length > 0));
 	const activeProject = useMemo(
 		() =>
 			target.projectKey
@@ -463,13 +474,15 @@ export default function HomeScreen() {
 	}, [target.nodeID, newProjectName, projects, rememberTarget]);
 
 	const send = useCallback(async () => {
-		const text = draft.trim();
+		const raw = draft.trim();
+		const command = parseCommand(raw, catalog?.commands ?? []);
+		const text = command ? command.rest : raw;
 		const nodeID = target.nodeID;
 		if (
 			!settings?.sessionToken ||
 			!nodeID ||
 			target.directory === "" ||
-			(text === "" && attachments.length === 0)
+			(!command && text === "" && attachments.length === 0)
 		)
 			return;
 
@@ -483,6 +496,7 @@ export default function HomeScreen() {
 				newIdempotencyKey(nodeID, "new"),
 				attachments,
 				effectiveEngine,
+				command?.name,
 			);
 			await store.save(HOME_DRAFT_SCOPE, "");
 			setDraft("");
@@ -495,7 +509,7 @@ export default function HomeScreen() {
 		} finally {
 			setSending(false);
 		}
-	}, [settings, target, draft, attachments, store, projects, effectiveEngine]);
+	}, [settings, target, draft, attachments, store, projects, effectiveEngine, catalog]);
 
 	const pickFiles = useCallback(async () => {
 		const picked = await pickAttachments();
@@ -619,6 +633,19 @@ export default function HomeScreen() {
 							>
 								<Text style={styles.attachText}>＋</Text>
 							</Pressable>
+							{hasCatalog ? (
+								<Pressable
+									disabled={settingsLoading || disabledReason !== undefined}
+									onPress={() => setSkillOpen(true)}
+									style={[
+										styles.attach,
+										(settingsLoading || disabledReason !== undefined) && styles.sendDisabled,
+									]}
+									accessibilityLabel="选择技能或命令"
+								>
+									<Text style={styles.attachText}>/</Text>
+								</Pressable>
+							) : null}
 							<Text style={styles.reason}>{disabledReason ?? "回车换行"}</Text>
 							<Pressable
 								disabled={!canSend}
@@ -633,6 +660,16 @@ export default function HomeScreen() {
 							</Pressable>
 						</View>
 					</View>
+
+					<SkillCommandSheet
+						visible={skillOpen}
+						catalog={catalog}
+						onPickCommand={(name) =>
+							changeText(applyCommandToken(draft, name, catalog?.commands ?? []))
+						}
+						onPickSkill={(id) => changeText(applySkillToken(draft, id))}
+						onClose={() => setSkillOpen(false)}
+					/>
 
 					{recentRows.length > 0 ? (
 						<View style={styles.recent}>

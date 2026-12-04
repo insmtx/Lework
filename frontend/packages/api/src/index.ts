@@ -1,12 +1,13 @@
 export * from "./archive";
-export * from "./file-links";
-export * from "./file-paths";
 export * from "./attachments";
 export type { ApiClient, RequestContext } from "./client";
 export { ApiError, createApiClient } from "./client";
+export * from "./file-links";
+export * from "./file-paths";
 export * from "./forms";
 export * from "./preferences";
-export * from "./reasoning";
 export * from "./read-state";
+export * from "./reasoning";
+export * from "./slash";
 export * from "./speech";
 export * from "./types";

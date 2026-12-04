@@ -723,6 +723,41 @@ type promptRequest struct {
 	Text string `json:"text"`
 }
 
+// commandRequest 是执行斜杠命令的请求体；text 对应命令参数，可空。
+type commandRequest struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// ListSkills 返回某目录可见的技能元数据；正文不解析。
+func (c *Client) ListSkills(ctx context.Context, directory string) ([]Skill, error) {
+	query := url.Values{}
+	query.Set("location[directory]", directory)
+	var skills []Skill
+	if err := c.doData(ctx, http.MethodGet, "/api/skill?"+query.Encode(), nil, &skills); err != nil {
+		return nil, err
+	}
+	return skills, nil
+}
+
+// ListCommands 返回某目录可用的斜杠命令。
+func (c *Client) ListCommands(ctx context.Context, directory string) ([]Command, error) {
+	query := url.Values{}
+	query.Set("location[directory]", directory)
+	var commands []Command
+	if err := c.doData(ctx, http.MethodGet, "/api/command?"+query.Encode(), nil, &commands); err != nil {
+		return nil, err
+	}
+	return commands, nil
+}
+
+// Command 执行一条斜杠命令；参数展开与 shell 块由 OpenCode 服务端完成。
+// shortcut: 命令接口没有幂等键，重试可能重复执行；OpenCode 支持幂等键后再补。
+func (c *Client) Command(ctx context.Context, sessionID, name, text string) error {
+	return c.doJSON(ctx, http.MethodPost, sessionPath(sessionID)+"/command",
+		commandRequest{Name: name, Text: text}, nil)
+}
+
 type renameSessionRequest struct {
 	Title string `json:"title"`
 }

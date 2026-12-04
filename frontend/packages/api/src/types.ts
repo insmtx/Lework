@@ -353,3 +353,22 @@ export interface NodeProject {
 	canonical: string;
 	vcs?: string;
 }
+
+/** SkillInfo 是选择器展示的技能元数据；技能正文不离开 agent。 */
+export interface SkillInfo {
+	id: string;
+	name: string;
+	description: string;
+}
+
+/** CommandInfo 是可执行的斜杠命令元数据。 */
+export interface CommandInfo {
+	name: string;
+	description: string;
+}
+
+/** Catalog 是当前节点、当前目录下可用的技能与命令。 */
+export interface Catalog {
+	skills: SkillInfo[];
+	commands: CommandInfo[];
+}

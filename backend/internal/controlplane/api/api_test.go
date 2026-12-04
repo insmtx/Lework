@@ -949,6 +949,66 @@ func TestAPISessionPrompt(t *testing.T) {
 	})
 }
 
+func TestAPINodeCatalogForwardsDirectory(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNodeWithCapabilities("dev-box", []string{"catalog.list"})
+
+	got := replyOK(t, agent, conn, `{"skills":[{"id":"brainstorming"}],"commands":[{"name":"review"}]}`)
+	httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/catalog?directory=%2Fwork", "")
+	requireStatus(t, httpRec, http.StatusOK)
+	if body := strings.TrimSpace(httpRec.Body.String()); body != `{"skills":[{"id":"brainstorming"}],"commands":[{"name":"review"}]}` {
+		t.Fatalf("body = %q, want raw agent result", body)
+	}
+
+	frame := waitFrame(t, got)
+	if frame.Method != "catalog.list" {
+		t.Fatalf("method = %q, want catalog.list", frame.Method)
+	}
+	if params := decodeParams(t, frame); params["directory"] != "/work" {
+		t.Fatalf("params = %v, want directory /work", params)
+	}
+
+	t.Run("missing directory", func(t *testing.T) {
+		httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/catalog", "")
+		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+	})
+}
+
+func TestAPISessionCommandForwardsNameAndText(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNodeWithCapabilities("dev-box", []string{"session.command"})
+
+	got := replyOK(t, agent, conn, `null`)
+	httpRec := env.do(http.MethodPost, "/api/sessions/"+rec.ID+"/ses_1/command",
+		`{"name":"review","text":"HEAD~1"}`)
+	requireStatus(t, httpRec, http.StatusOK)
+
+	frame := waitFrame(t, got)
+	if frame.Method != "session.command" {
+		t.Fatalf("method = %q, want session.command", frame.Method)
+	}
+	params := decodeParams(t, frame)
+	if params["session_id"] != "ses_1" || params["name"] != "review" || params["text"] != "HEAD~1" {
+		t.Fatalf("params = %v", params)
+	}
+
+	t.Run("missing name", func(t *testing.T) {
+		httpRec := env.do(http.MethodPost, "/api/sessions/"+rec.ID+"/ses_1/command", `{"text":"HEAD"}`)
+		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+	})
+}
+
+func TestAPICatalogCapabilityGate(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, _, _ := env.addNodeWithCapabilities("old-box", []string{"session.list"})
+
+	httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/catalog?directory=%2Fwork", "")
+	requireErrorCode(t, httpRec, http.StatusConflict, "capability_unavailable")
+
+	httpRec = env.do(http.MethodPost, "/api/sessions/"+rec.ID+"/ses_1/command", `{"name":"review","text":""}`)
+	requireErrorCode(t, httpRec, http.StatusConflict, "capability_unavailable")
+}
+
 func TestAPIPermissionReply(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, agent, conn := env.addNode("dev-box")

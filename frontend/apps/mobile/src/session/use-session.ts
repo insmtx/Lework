@@ -74,7 +74,7 @@ export function useSession(
 	reply: (permissionID: string, decision: Decision, message?: string) => Promise<void>;
 	replyForm: (formID: string, answer: Record<string, FormAnswerValue>) => Promise<void>;
 	cancelForm: (formID: string, message?: string) => Promise<void>;
-	send: (text: string) => Promise<void>;
+	send: (text: string, commandName?: string) => Promise<void>;
 	interrupt: () => Promise<void>;
 	connected: boolean;
 	/** sending 表示 prompt 正在提交，避免重复点击。 */
@@ -325,13 +325,17 @@ export function useSession(
 	);
 
 	const send = useCallback(
-		async (text: string) => {
+		async (text: string, commandName?: string) => {
 			if (!client) throw new Error("not connected");
 			const trimmed = text.trim();
-			if (!trimmed) return;
+			if (!trimmed && !commandName) return;
 			setSending(true);
 			try {
-				await client.sendPrompt(nodeID, sessionID, trimmed, idempotencyKey(nodeID, sessionID));
+				if (commandName) {
+					await client.sendCommand(nodeID, sessionID, commandName, trimmed);
+				} else {
+					await client.sendPrompt(nodeID, sessionID, trimmed, idempotencyKey(nodeID, sessionID));
+				}
 				await loadMessages();
 			} finally {
 				setSending(false);
