@@ -28,9 +28,12 @@ function baseName(path: string): string {
 export function ProjectFilesView({
 	projectKey,
 	onBack,
+	sourceHref,
 }: {
 	projectKey: string;
 	onBack: () => void;
+	/** 朗读提示条跳回地址；内嵌控制面的文件页是查询参数路由，由宿主注入。 */
+	sourceHref?: string;
 }) {
 	const { client } = useControlApi();
 	const isMobile = useIsMobile();
@@ -240,7 +243,7 @@ export function ProjectFilesView({
 							) : (
 								<FilePreview
 									file={selected}
-									sourceHref={workspaceFilesPath(projectKey)}
+									sourceHref={sourceHref ?? workspaceFilesPath(projectKey)}
 									onBack={isMobile ? () => setSelected(null) : undefined}
 									downloadUrl={
 										selectedNodeID && canonical

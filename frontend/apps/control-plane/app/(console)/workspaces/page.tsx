@@ -21,7 +21,13 @@ function WorkspacesWithQuery() {
 	const back = () => router.push(consoleRoutes.workspaces);
 
 	if (projectKey && search.get("files") === "1") {
-		return <ProjectFilesView projectKey={projectKey} onBack={back} />;
+		return (
+			<ProjectFilesView
+				projectKey={projectKey}
+				sourceHref={`${workspacePath(projectKey)}&files=1`}
+				onBack={back}
+			/>
+		);
 	}
 	if (projectKey) {
 		return (
