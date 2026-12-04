@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectFilesView } from "./project-files-view";
 
@@ -78,10 +78,8 @@ describe("ProjectFilesView 朗读返回地址", () => {
 		);
 
 		fireEvent.click(await screen.findByRole("button", { name: "a.md" }));
-		await waitFor(() => expect(screen.getByTestId("preview")).toBeTruthy());
-		expect(screen.getByTestId("preview")).toHaveAttribute(
-			"data-href",
-			"/workspaces?project=p1&files=1",
-		);
+		// 全量并行跑测试时机器较忙，放宽等待，避免 1s 默认超时偶发失败。
+		const preview = await screen.findByTestId("preview", {}, { timeout: 5000 });
+		expect(preview).toHaveAttribute("data-href", "/workspaces?project=p1&files=1");
 	});
 });
