@@ -8,8 +8,10 @@ import {
 } from "../shared/auto-update";
 import {
 	desktopGetServerAddressChannel,
+	desktopLocalBackendAvailableChannel,
 	desktopSetApiBaseURLChannel,
 	desktopTestServerConnectionChannel,
+	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
 import {
 	isAppQuitPrepared,
@@ -20,14 +22,23 @@ import {
 } from "./app-lifecycle";
 import { getDesktopUpdateState, registerDesktopAutoUpdate } from "./auto-update";
 import {
+	migrateBackendMode,
 	migrateControlPlaneBaseURL,
 	readDesktopConfig,
+	resolveBackendMode,
 	toAPIBaseURL,
 	toControlPlaneBaseURL,
 	writeDesktopConfig,
 } from "./desktop-config";
 import { isProductionDevToolsShortcut } from "./devtools-shortcut";
 import { shouldOpenExternalUrl } from "./external-navigation";
+import {
+	LOCAL_BACKEND_URL,
+	type LocalBackend,
+	localBackendBinary,
+	probeOpenCode,
+	startLocalBackend,
+} from "./local-backend";
 import { LOCAL_ORIGIN_PORT, type LocalOrigin, startLocalOrigin } from "./local-origin";
 import {
 	buildRestoreScript,
@@ -35,15 +46,15 @@ import {
 	runBestEffortMigration,
 } from "./local-storage-migration";
 import { configureTrayInteractions } from "./tray-interactions";
+import { resolveUpstreams } from "./upstreams";
 
-const DEFAULT_API_UPSTREAM = "http://localhost:8080/v1";
-const DEFAULT_CONTROL_PLANE_URL = "http://127.0.0.1:8787";
 const CONNECTION_TEST_TIMEOUT_MS = 8000;
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let mainWindowHideInProgress = false;
 let localOrigin: LocalOrigin | null = null;
+let localBackend: LocalBackend | null = null;
 let configDir = "";
 // 旧 file:// origin 的 localStorage 快照：主窗口第一次加载后写回再刷新。
 let pendingRestore: Record<string, string> | null = null;
@@ -261,6 +272,7 @@ function formatAvailableVersion(version: string | undefined): string {
 async function quitApp(): Promise<void> {
 	markAppQuitting();
 	await prepareForAppQuit();
+	await shutdownLocalBackend();
 	await shutdownLocalOrigin();
 	app.quit();
 }
@@ -278,17 +290,74 @@ function normalizeServerURL(value: string): string {
 	return value.trim().replace(/\/+$/, "");
 }
 
-function resolveUpstreams(config: { apiBaseURL?: string; controlPlaneBaseURL?: string }): {
-	apiBaseURL: string;
-	controlPlaneBaseURL: string;
-} {
-	return {
-		apiBaseURL: config.apiBaseURL ?? process.env.LEWORK_API_UPSTREAM ?? DEFAULT_API_UPSTREAM,
-		controlPlaneBaseURL:
-			process.env.LEWORK_CONTROL_PLANE_URL ??
-			config.controlPlaneBaseURL ??
-			DEFAULT_CONTROL_PLANE_URL,
-	};
+async function ensureLocalBackendStarted(binary: string | null): Promise<void> {
+	if (localBackend) return;
+	if (!binary) return;
+
+	const probe = await probeOpenCode(process.env.LEWORK_OPENCODE_BINARY ?? "opencode");
+	if (probe === "missing") {
+		const { response } = await dialog.showMessageBox({
+			type: "warning",
+			title: "未检测到 OpenCode",
+			message: "本机模式需要先安装 OpenCode。",
+			detail: "请安装 OpenCode 后重试。现在继续进入界面时，节点会在线但会话不可用。",
+			buttons: ["继续", "退出"],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (response === 1) {
+			markAppQuitting();
+			app.quit();
+			return;
+		}
+	} else if (probe === "warn") {
+		console.warn("[desktop] OpenCode 版本探测失败，继续启动本机后端");
+	}
+
+	try {
+		localBackend = await startLocalBackend({ binary, userDataDir: configDir });
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error("[desktop] 本机后端启动失败", error);
+		dialog.showErrorBox(
+			"本机后端启动失败",
+			`${message}\n\n请查看日志：${join(configDir, "lework-sidecar.log")}`,
+		);
+	}
+}
+
+async function shutdownLocalBackend(): Promise<void> {
+	if (!localBackend) return;
+
+	const backend = localBackend;
+	localBackend = null;
+	try {
+		await backend.stop();
+	} catch (error) {
+		console.error("[desktop] 停止本机后端失败", error);
+	}
+}
+
+/** currentLocalBinary 每次重新解析，安装包更新或用户删除二进制后无需重启主进程。 */
+function currentLocalBinary(): string | null {
+	return localBackendBinary({
+		isPackaged: app.isPackaged,
+		resourcesPath: process.resourcesPath,
+		platform: process.platform,
+		env: process.env,
+	});
+}
+
+/** 开发模式不自动拉起 sidecar（设计 §7.1），因此本机入口只在打包后提供。 */
+function localBackendAvailable(): boolean {
+	return !is.dev && currentLocalBinary() !== null;
+}
+
+/** currentUpstreams 按当前配置与 sidecar 状态解析上游，避免各 IPC 各自拼优先级。 */
+function currentUpstreams(): { apiBaseURL: string; controlPlaneBaseURL: string } {
+	const config = readDesktopConfig(configDir);
+	const mode = resolveBackendMode(config, localBackendAvailable());
+	return resolveUpstreams({ ...config, backend: mode }, localBackend?.baseURL ?? null, process.env);
 }
 
 async function readOldLocalStorage(): Promise<Record<string, string>> {
@@ -320,8 +389,10 @@ async function migrateFromFileOrigin(): Promise<void> {
 	if (storedServerURL && isHttpURL(storedServerURL)) {
 		const apiBaseURL = toAPIBaseURL(storedServerURL);
 		const controlPlaneBaseURL = toControlPlaneBaseURL(apiBaseURL);
-		writeDesktopConfig(configDir, { apiBaseURL, controlPlaneBaseURL });
-		localOrigin?.setUpstreams({ apiBaseURL, controlPlaneBaseURL });
+		writeDesktopConfig(configDir, { apiBaseURL, controlPlaneBaseURL, backend: "remote" });
+		// 旧地址属于远程：停掉刚按 local 拉起的 sidecar，避免配置与上游各说各话。
+		await shutdownLocalBackend();
+		localOrigin?.setUpstreams(currentUpstreams());
 	}
 	if (Object.keys(entries).length > 0) pendingRestore = entries;
 	writeDesktopConfig(configDir, { migratedFromFileOrigin: true });
@@ -348,17 +419,34 @@ ipcMain.handle(desktopOpenExternalChannel, async (_event, url: unknown) => {
 	return true;
 });
 
-ipcMain.handle(
-	desktopGetServerAddressChannel,
-	() => resolveUpstreams(readDesktopConfig(configDir)).controlPlaneBaseURL,
-);
+ipcMain.handle(desktopGetServerAddressChannel, () => currentUpstreams().controlPlaneBaseURL);
+
+ipcMain.handle(desktopLocalBackendAvailableChannel, () => localBackendAvailable());
+
+ipcMain.handle(desktopUseLocalBackendChannel, async () => {
+	const binary = currentLocalBinary();
+	if (!binary) throw new Error("本机后端不可用");
+
+	await ensureLocalBackendStarted(binary);
+	if (!localBackend) throw new Error("本机后端启动失败");
+
+	// 先确认 sidecar 起来再写配置，失败时保留用户原来的远程模式。
+	writeDesktopConfig(configDir, { backend: "local" });
+	localOrigin?.setUpstreams(
+		resolveUpstreams(
+			{ ...readDesktopConfig(configDir), backend: "local" },
+			localBackend.baseURL,
+			process.env,
+		),
+	);
+});
 
 ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 	if (typeof raw !== "string") return;
 	const trimmed = raw.trim();
 	// 空输入只是回到当前配置，不把默认值写死进文件。
 	if (!trimmed) {
-		localOrigin?.setUpstreams(resolveUpstreams(readDesktopConfig(configDir)));
+		localOrigin?.setUpstreams(currentUpstreams());
 		return;
 	}
 	// 渲染层只交一个地址；控制面基地址由它去掉 /v1 得到，保留部署路径。
@@ -370,8 +458,10 @@ ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 		apiBaseURL,
 		controlPlaneBaseURL: toControlPlaneBaseURL(apiBaseURL),
 	};
-	writeDesktopConfig(configDir, upstreams);
+	// 切到远程必须落盘 backend，否则下次启动仍按 local 解析、新地址被忽略。
+	writeDesktopConfig(configDir, { ...upstreams, backend: "remote" });
 	localOrigin?.setUpstreams(upstreams);
+	await shutdownLocalBackend();
 });
 
 ipcMain.handle(desktopTestServerConnectionChannel, async (_event, raw: unknown) => {
@@ -421,11 +511,30 @@ app.whenReady().then(async () => {
 	const migration = migrateControlPlaneBaseURL(readDesktopConfig(configDir));
 	if (migration) writeDesktopConfig(configDir, migration);
 
+	// 开发模式默认不拉起 sidecar；本机模式只在打包且二进制存在时可用。
+	const binary = currentLocalBinary();
+	const localAvailable = !is.dev && binary !== null;
+	const migrated = migrateBackendMode(
+		readDesktopConfig(configDir),
+		localAvailable,
+		Boolean(process.env.LEWORK_CONTROL_PLANE_URL),
+	);
+	if (migrated) writeDesktopConfig(configDir, migrated);
+	const mode = resolveBackendMode(readDesktopConfig(configDir), localAvailable);
+
+	if (!is.dev && mode === "local") await ensureLocalBackendStarted(binary);
+
 	if (!is.dev) {
+		// sidecar 起不来也要指向固定本地地址，让连接门禁提供改地址入口。
+		const localURL = mode === "local" ? (localBackend?.baseURL ?? LOCAL_BACKEND_URL) : null;
 		try {
 			localOrigin = await startLocalOrigin({
 				rootDir: join(__dirname, "../renderer"),
-				...resolveUpstreams(readDesktopConfig(configDir)),
+				...resolveUpstreams(
+					{ ...readDesktopConfig(configDir), backend: mode },
+					localURL,
+					process.env,
+				),
 				port: LOCAL_ORIGIN_PORT,
 			});
 		} catch (error) {
@@ -472,7 +581,10 @@ app.on("before-quit", (event) => {
 
 	event.preventDefault();
 	void prepareForAppQuit()
-		.then(() => shutdownLocalOrigin())
+		.then(async () => {
+			await shutdownLocalBackend();
+			await shutdownLocalOrigin();
+		})
 		.finally(() => {
 			app.quit();
 		});
