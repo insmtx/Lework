@@ -443,7 +443,7 @@ git commit -m "feat(cli): 新增 --local 与 --db 参数"
   - `DesktopConfigApi` 增加 `isLocalBackendAvailable(): Promise<boolean>` 与 `useLocalBackend(): Promise<void>`。
 - Produces in `main/desktop-config.ts`：
   - `resolveBackendMode(config, localAvailable): "local" | "remote"`
-  - `migrateBackendMode(config, localAvailable): Partial<DesktopConfig> | null`
+  - `migrateBackendMode(config, localAvailable, hasRemoteOverride = false): Partial<DesktopConfig> | null`
 
 - [ ] **Step 1: 写失败测试**
 
@@ -465,6 +465,7 @@ it("migrates legacy remote addresses to remote", () => {
 it("defaults a fresh install to local only when the sidecar exists", () => {
 	expect(migrateBackendMode({}, true)).toEqual({ backend: "local" });
 	expect(migrateBackendMode({}, false)).toEqual({ backend: "remote" });
+	expect(migrateBackendMode({}, true, true)).toEqual({ backend: "remote" });
 });
 
 it("falls back to remote when local mode is configured but unavailable", () => {
@@ -481,7 +482,7 @@ Expected: FAIL（`migrateBackendMode` 未导出）。
 
 - [ ] **Step 3: 实现 shared 与 main 配置**
 
-`readDesktopConfig` 只接受 `"local" | "remote"`；`writeDesktopConfig` 的 patch 自然带上 `backend`。`migrateBackendMode` 规则：已有 `backend` 返回 `null`；有任一远程地址返回 `remote`；否则按 `localAvailable` 返回。`resolveBackendMode` 即“显式 local 但 binary 不存在时退回 remote”。
+`readDesktopConfig` 只接受 `"local" | "remote"`；`writeDesktopConfig` 的 patch 自然带上 `backend`。`migrateBackendMode` 规则：已有 `backend` 返回 `null`；有任一远程地址或 `hasRemoteOverride`（`LEWORK_CONTROL_PLANE_URL` 非空）返回 `remote`；否则按 `localAvailable` 返回。`resolveBackendMode` 即“显式 local 但 binary 不存在时退回 remote”。
 
 - [ ] **Step 4: preload 暴露 bridge**
 
@@ -691,13 +692,13 @@ Expected: FAIL（模块不存在）。
 
 关键顺序：
 
-1. `whenReady`：迁移 `controlPlaneBaseURL` → 计算 `localAvailable` → `migrateBackendMode` → `resolveBackendMode`。
+1. `whenReady`：迁移 `controlPlaneBaseURL` → 计算 `localAvailable` → `migrateBackendMode(config, localAvailable, Boolean(process.env.LEWORK_CONTROL_PLANE_URL))` → `resolveBackendMode`。
 2. `local` 时 `ensureLocalBackendStarted()`：探测 OpenCode；`missing` 时 `dialog.showMessageBox` 提供「继续 / 退出」；`warn` 只 `console.warn`。
 3. 启动失败：写日志 + `dialog.showErrorBox`，继续用本地地址创建 `localOrigin`，让连接门禁提供改地址入口。
 4. `startLocalOrigin` 使用 `resolveUpstreams(config, localBackend?.baseURL ?? null)`；现有所有调用点（`desktopGetServerAddress`、清空地址的分支、`migrateFromFileOrigin`）都补上 `localBackend?.baseURL ?? null`。
 5. `migrateFromFileOrigin` 命中旧 localStorage 地址时，同时写 `{ apiBaseURL, controlPlaneBaseURL, backend: "remote" }` 并停掉刚启动的 sidecar，避免“配置是 local、上游却被迁移成 remote”。
 6. IPC `desktopLocalBackendAvailableChannel` 返回重新计算的 binary 可用性；`desktopUseLocalBackendChannel` 先确保 sidecar 启动，再写 `{ backend: "local" }` 并 `localOrigin.setUpstreams`，失败时不写配置。
-7. `desktopSetApiBaseURLChannel` 写完远程地址后 `await shutdownLocalBackend()`。
+7. `desktopSetApiBaseURLChannel` 写远程地址时同时写 `{ backend: "remote" }`（否则下次启动仍按 local 解析、刚保存的地址被忽略），写完 `await shutdownLocalBackend()`。
 8. `quitApp` 与 `before-quit` 都先 `shutdownLocalBackend()` 再 `shutdownLocalOrigin()`。
 
 - [ ] **Step 5: 运行测试与 typecheck 并提交**
