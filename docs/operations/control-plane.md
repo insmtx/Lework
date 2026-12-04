@@ -433,7 +433,9 @@ lework opencode /home/me/projects
 
 服务端地址解析顺序 `--server` > `LEWORK_SERVER` > agent 发布的
 `$XDG_STATE_HOME/lework/control-plane.json`（裸 `lework` 组合启动也会发布）。
-凭证解析顺序 `--credential PATH` > agent 默认路径。控制面默认只监听回环；
+凭证解析顺序 `--credential PATH` > `~/.config/Lework/node.credential` > agent 默认配置目录下的
+`node.credential`（Linux 为 `/etc/lework/node.credential`）。agent 与 `lework ctl` 必须用
+**同一个 OS 用户**运行；agent 使用自定义 `--config` 时请显式传 `--credential`。控制面默认只监听回环；
 **远端节点必须用 TLS**（`--listen` 配 HTTPS 入口），节点凭证是长期 bearer
 secret，不能走明文 HTTP。
 

@@ -1078,3 +1078,7 @@ git commit -m "feat(cli): 增加 lework ctl 控制面命令"
 - MCP 包装：直接复用 `backend/internal/ctlclient`，服务端零改动。
 - 共享节点下 member 使用自己的受限令牌（design 方案 B）。
 - `Idempotency-Key` 防模型重试建重复计划。
+- 抽出浏览器与 ctl 共用的调度 service（构造 + `normalizeSchedule` + `NextOccurrence` + 落库 + 投影），现在 `api/schedules.go` 与 `api/ctl.go` 各有一份，字段或校验变更需要改两处。
+- interval 频率变更不重锚：锚点仍在未来时沿用旧 `NextRunAt`，改间隔要等旧锚点跑完才生效；考虑在 `cadence`/`interval_minutes` 变化时从 `now` 重锚，或在界面说明。
+- `authExemptPath` 放行整个 `/api/ctl/` 前缀：后续新增该前缀路由必须经 `a.ctl` 包装，否则会绕过节点认证；可加注册期断言。
+- agent 以系统服务（root）运行时，普通用户的 `lework ctl` 读不到状态文件与凭证；需要在文档或包装脚本里固定同一用户。
