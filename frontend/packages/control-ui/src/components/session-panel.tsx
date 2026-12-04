@@ -15,6 +15,7 @@ import {
 	Workflow,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { consoleSessionPath } from "../console-app/routes";
 import { engineLabel, hasAlwaysApproval, hasTerminal, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import type {
@@ -250,6 +251,7 @@ export function SessionPanel({
 			) : activeTab === "conversation" ? (
 				<Conversation
 					sessionID={session.id}
+					nodeID={node?.id ?? ""}
 					messages={messages}
 					permissions={permissions}
 					forms={forms}
@@ -274,6 +276,7 @@ export function SessionPanel({
 			) : activeTab === "files" ? (
 				<FileBrowser
 					nodeID={node?.id ?? ""}
+					sourceHref={consoleSessionPath(node?.id ?? "", session.id)}
 					directory={directory}
 					initialPath={fileRequest?.path}
 					requestKey={fileRequest?.key}

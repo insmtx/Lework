@@ -1,6 +1,11 @@
 "use client";
 
-import { ConsoleShell, createConsoleNavigation, ThemeProvider } from "@lework/control-ui";
+import {
+	ConsoleShell,
+	createConsoleNavigation,
+	SpeechIndicator,
+	ThemeProvider,
+} from "@lework/control-ui";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -18,6 +23,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 			>
 				{children}
 			</ConsoleShell>
+			<SpeechIndicator onOpen={(href) => router.push(href)} />
 		</ThemeProvider>
 	);
 }

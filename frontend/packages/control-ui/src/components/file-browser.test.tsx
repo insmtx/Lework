@@ -44,6 +44,7 @@ function renderBrowser(client: ApiClient, initialPath: string, requestKey: numbe
 		<ControlApiProvider client={client}>
 			<FileBrowser
 				nodeID="n1"
+				sourceHref="/workspaces/console"
 				directory="/repo"
 				initialPath={initialPath}
 				requestKey={requestKey}
@@ -73,7 +74,13 @@ describe("FileBrowser initialPath", () => {
 
 		rerender(
 			<ControlApiProvider client={client}>
-				<FileBrowser nodeID="n1" directory="/repo" initialPath="src/a.ts" requestKey={2} />
+				<FileBrowser
+					nodeID="n1"
+					sourceHref="/workspaces/console"
+					directory="/repo"
+					initialPath="src/a.ts"
+					requestKey={2}
+				/>
 			</ControlApiProvider>,
 		);
 
@@ -112,7 +119,12 @@ describe("FileBrowser initialPath", () => {
 
 		rerender(
 			<ControlApiProvider client={client}>
-				<FileBrowser nodeID="n2" directory="/repo" requestKey={1} />
+				<FileBrowser
+					nodeID="n2"
+					sourceHref="/workspaces/console"
+					directory="/repo"
+					requestKey={1}
+				/>
 			</ControlApiProvider>,
 		);
 

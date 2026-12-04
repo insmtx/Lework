@@ -15,6 +15,7 @@ function conversationNode(
 	return (
 		<Conversation
 			sessionID={sessionID}
+			nodeID="n"
 			messages={messages}
 			permissions={[]}
 			forms={[]}
@@ -104,12 +105,10 @@ describe("Conversation file links", () => {
 	it("点击助手回复里的文件路径时交给 onOpenFile", () => {
 		const onOpenFile = vi.fn();
 		render(
-			conversationNode(
-				"s1",
-				[{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }],
-				noop,
-				{ directory: "/repo", onOpenFile },
-			),
+			conversationNode("s1", [{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }], noop, {
+				directory: "/repo",
+				onOpenFile,
+			}),
 		);
 
 		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
@@ -133,7 +132,10 @@ describe("Conversation reasoning", () => {
 	});
 
 	it("hidden 偏好下不渲染思考过程", async () => {
-		window.localStorage.setItem("lework-display-prefs", JSON.stringify({ processDisplay: "hidden" }));
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ processDisplay: "hidden" }),
+		);
 		renderConversation([withReasoning]);
 
 		await waitFor(() => expect(screen.queryByText("思考过程")).toBeNull());
@@ -199,10 +201,7 @@ describe("Conversation tool display", () => {
 	});
 
 	it("隐藏偏好下不渲染普通工具", async () => {
-		window.localStorage.setItem(
-			"lework-display-prefs",
-			JSON.stringify({ toolDisplay: "hidden" }),
-		);
+		window.localStorage.setItem("lework-display-prefs", JSON.stringify({ toolDisplay: "hidden" }));
 		renderConversation([withTool]);
 
 		await waitFor(() =>

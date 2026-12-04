@@ -10,6 +10,7 @@ import { FileTree } from "../../components/file-tree";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import type { FileReadResult, NodeView, ProjectSummary } from "../../types";
+import { workspaceFilesPath } from "../routes";
 import { projectNodeCanonical, resolveProjectNode } from "./project-node";
 
 /** baseName 取路径最后一段，兼容 Windows 分隔符。 */
@@ -239,6 +240,7 @@ export function ProjectFilesView({
 							) : (
 								<FilePreview
 									file={selected}
+									sourceHref={workspaceFilesPath(projectKey)}
 									onBack={isMobile ? () => setSelected(null) : undefined}
 									downloadUrl={
 										selectedNodeID && canonical

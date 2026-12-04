@@ -13,6 +13,8 @@ import { FileTree } from "./file-tree";
 
 interface FileBrowserProps {
 	nodeID: string;
+	/** 朗读提示条跳回该会话的地址。 */
+	sourceHref: string;
 	directory: string;
 	/** 从消息里点进来的文件，相对会话目录。 */
 	initialPath?: string;
@@ -20,7 +22,13 @@ interface FileBrowserProps {
 	requestKey?: number;
 }
 
-export function FileBrowser({ nodeID, directory, initialPath, requestKey }: FileBrowserProps) {
+export function FileBrowser({
+	nodeID,
+	sourceHref,
+	directory,
+	initialPath,
+	requestKey,
+}: FileBrowserProps) {
 	const isMobile = useIsMobile();
 	const { client } = useControlApi();
 	const [selected, setSelected] = useState<FileReadResult | null>(null);
@@ -138,6 +146,7 @@ export function FileBrowser({ nodeID, directory, initialPath, requestKey }: File
 					) : (
 						<FilePreview
 							file={selected}
+							sourceHref={sourceHref}
 							onBack={isMobile ? () => setSelected(null) : undefined}
 							downloadUrl={client.fileDownloadUrl(nodeID, directory, selected.path)}
 						/>

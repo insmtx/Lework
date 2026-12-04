@@ -26,21 +26,28 @@ function imageMime(path: string): string | null {
 
 export function FilePreview({
 	file,
+	sourceHref,
 	onBack,
 	downloadUrl,
 }: {
 	file: FileReadResult;
+	/** 朗读提示条跳回该文件的地址；工作区文件树会传，独立预览可省略。 */
+	sourceHref?: string;
 	onBack?: () => void;
 	/** 整份下载地址；没有时退回 data URI（仅完整二进制）。 */
 	downloadUrl?: string;
 }) {
+	const canSpeak = file.encoding === "utf-8" && file.content !== "";
 	const speech = useSpeech({
 		key: file.path,
 		text: file.encoding === "utf-8" ? file.content : "",
 		done: true,
 		markdown: /\.(md|markdown|mdx)$/i.test(file.path),
+		source:
+			canSpeak && sourceHref
+				? { href: sourceHref, label: file.path.split("/").pop() || file.path }
+				: undefined,
 	});
-	const canSpeak = file.encoding === "utf-8" && file.content !== "";
 	const markdown = /\.(md|markdown|mdx)$/i.test(file.path);
 	const mime = imageMime(file.path);
 	const showImage = mime !== null && file.encoding === "base64" && !file.truncated;

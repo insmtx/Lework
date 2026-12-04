@@ -5,6 +5,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { consoleSessionPath } from "../console-app/routes";
 import { useDisplayPreferences } from "../display-preferences";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
 import { useSpeech } from "../use-speech";
@@ -16,6 +17,8 @@ import { ToolCardList } from "./tool-call/tool-card";
 
 interface ConversationProps {
 	sessionID: string;
+	/** 消息跳回本会话时需要的节点标识。 */
+	nodeID: string;
 	messages: Message[];
 	permissions: PermissionRequest[];
 	forms: PendingForm[];
@@ -56,25 +59,31 @@ function roleLabel(role: string): string {
 
 function MessageTurn({
 	message,
+	nodeID,
+	sessionID,
 	directory,
 	onOpenFile,
 	processDisplay,
 	toolDisplay,
 }: {
 	message: Message;
+	nodeID: string;
+	sessionID: string;
 	directory?: string;
 	onOpenFile?: (path: string) => void;
 	processDisplay: "hidden" | "brief" | "full";
 	toolDisplay: "hidden" | "collapsed" | "expanded";
 }) {
+	const canSpeak = message.role === "assistant" && Boolean(message.text);
 	const speech = useSpeech({
 		key: message.id,
 		text: message.text ?? "",
 		done: Boolean(message.finish),
+		source: canSpeak
+			? { href: consoleSessionPath(nodeID, sessionID), label: "会话回复" }
+			: undefined,
 	});
 	const [copied, setCopied] = useState(false);
-	const canSpeak = message.role === "assistant" && Boolean(message.text);
-
 	const copyMarkdown = async () => {
 		await navigator.clipboard.writeText(message.text ?? "");
 		setCopied(true);
@@ -179,6 +188,7 @@ function MessageTurn({
 
 export function Conversation({
 	sessionID,
+	nodeID,
 	messages,
 	permissions,
 	forms,
@@ -269,6 +279,8 @@ export function Conversation({
 							<MessageTurn
 								key={message.id}
 								message={message}
+								nodeID={nodeID}
+								sessionID={sessionID}
 								directory={directory}
 								onOpenFile={onOpenFile}
 								processDisplay={prefs.processDisplay}
