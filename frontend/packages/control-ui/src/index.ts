@@ -17,6 +17,7 @@ export { PageHeader } from "./components/page-header";
 export { PermissionCard } from "./components/permission-card";
 export { SessionPanel } from "./components/session-panel";
 export { SessionSidebar } from "./components/session-sidebar";
+export { SpeechIndicator } from "./components/speech-indicator";
 export { TerminalPanel } from "./components/terminal-panel";
 export { RawJson } from "./components/tool-call/raw-json";
 export { SubagentDialog } from "./components/tool-call/subagent-dialog";
@@ -28,9 +29,9 @@ export { ControlSettingsView } from "./console-app/control-plane/control-setting
 export { NewTaskView } from "./console-app/control-plane/new-task-view";
 export { NodesView } from "./console-app/control-plane/nodes-view";
 export { PendingView } from "./console-app/control-plane/pending-view";
-export { SchedulesView } from "./console-app/control-plane/schedules-view";
 export { ProjectFilesView } from "./console-app/control-plane/project-files-view";
 export { ProjectView } from "./console-app/control-plane/project-view";
+export { SchedulesView } from "./console-app/control-plane/schedules-view";
 export { WorkspacesView } from "./console-app/control-plane/workspaces-view";
 export { createConsoleNavigation } from "./console-app/navigation";
 export * from "./console-app/routes";
