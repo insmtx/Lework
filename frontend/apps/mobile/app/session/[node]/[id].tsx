@@ -263,7 +263,7 @@ export default function SessionScreen() {
 	const { catalog } = useCatalog(
 		catalogClient,
 		nodeID,
-		messageDirectory || undefined,
+		current?.directory || undefined,
 		Boolean(current) && sessionEngine(current ?? {}) === "opencode",
 	);
 

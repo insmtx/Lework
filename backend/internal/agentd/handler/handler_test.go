@@ -1873,6 +1873,13 @@ func TestCatalogListToleratesPartialFailure(t *testing.T) {
 	if len(catalog.Commands) != 1 || catalog.Commands[0].Name != "review" {
 		t.Fatalf("commands = %#v", catalog.Commands)
 	}
+	wire, err := json.Marshal(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), "null") {
+		t.Fatalf("catalog wire shape = %s, want empty arrays instead of null", wire)
+	}
 }
 
 func TestCatalogListRejectsMissingDirectory(t *testing.T) {

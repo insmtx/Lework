@@ -14,9 +14,10 @@ export function parseCommand(
 
 /** applyCommandToken 把命令放到草稿开头，原有文字变成命令参数；已存在的已知命令被替换。 */
 export function applyCommandToken(draft: string, name: string, commands: CommandInfo[]): string {
-	const match = /^\/(\S+)\s*/.exec(draft);
+	const source = draft.trimStart();
+	const match = /^\/(\S+)\s*/.exec(source);
 	const leading = match && commands.some((command) => command.name === match[1]) ? match[0] : "";
-	const rest = draft.slice(leading.length).trim();
+	const rest = source.slice(leading.length).trim();
 	return rest ? `/${name} ${rest}` : `/${name} `;
 }
 

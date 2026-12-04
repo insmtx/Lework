@@ -570,6 +570,13 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if skillErr != nil && commandErr != nil {
 			return nil, fmt.Errorf("catalog.list: %w", commandErr)
 		}
+		// 显式给空切片：nil 会被编码成 JSON null，而浏览器与移动端按数组处理。
+		if skills == nil {
+			skills = []opencode.Skill{}
+		}
+		if commands == nil {
+			commands = []opencode.Command{}
+		}
 		return Catalog{Skills: skills, Commands: commands}, nil
 
 	case "session.command":

@@ -29,6 +29,8 @@ export function useCatalog(
 			return;
 		}
 		let cancelled = false;
+		// 目录/节点变化时先清掉旧目录的目录表，避免用户选到新目录里不存在的命令。
+		setCatalog(undefined);
 		setLoading(true);
 		listCatalog(nodeID, directory)
 			.then((next) => {

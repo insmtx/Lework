@@ -967,6 +967,11 @@ func TestAPINodeCatalogForwardsDirectory(t *testing.T) {
 	if params := decodeParams(t, frame); params["directory"] != "/work" {
 		t.Fatalf("params = %v, want directory /work", params)
 	}
+
+	t.Run("missing directory", func(t *testing.T) {
+		httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/catalog", "")
+		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
+	})
 }
 
 func TestAPISessionCommandForwardsNameAndText(t *testing.T) {

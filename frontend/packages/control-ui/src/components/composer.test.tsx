@@ -101,6 +101,24 @@ describe("Composer 技能与命令", () => {
 		expect(onSend).not.toHaveBeenCalled();
 	});
 
+	it("无参数命令也能发送", async () => {
+		const onSend = vi.fn(async () => undefined);
+		const onSendCommand = vi.fn(async () => undefined);
+		render(
+			<Composer
+				onSend={onSend}
+				onSendCommand={onSendCommand}
+				catalog={catalog}
+				nodeConnected
+				streamConnected
+			/>,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "/review" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+		await waitFor(() => expect(onSendCommand).toHaveBeenCalledWith("review", "", []));
+		expect(onSend).not.toHaveBeenCalled();
+	});
+
 	it("未知斜杠文本仍走 onSend", async () => {
 		const onSend = vi.fn(async () => undefined);
 		const onSendCommand = vi.fn(async () => undefined);

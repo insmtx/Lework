@@ -26,6 +26,10 @@ describe("applyCommandToken", () => {
 	it("不吞掉未知斜杠文本", () => {
 		expect(applyCommandToken("/etc/hosts", "review", commands)).toBe("/review /etc/hosts");
 	});
+
+	it("忽略前导空白，不重复命令", () => {
+		expect(applyCommandToken(" /review hi", "review", commands)).toBe("/review hi");
+	});
 });
 
 describe("applySkillToken / skillToken", () => {

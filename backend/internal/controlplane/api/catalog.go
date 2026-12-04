@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 )
 
 // nodeCatalogRequest 是转发给 agent 的能力目录请求。
@@ -29,9 +30,14 @@ func (a *API) handleNodeCatalog(w http.ResponseWriter, r *http.Request) {
 			"node agent does not support catalog.list")
 		return
 	}
+	directory := strings.TrimSpace(r.URL.Query().Get("directory"))
+	if directory == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
+		return
+	}
 
 	result, err := a.callAgent(r.Context(), nodeID, "catalog.list",
-		nodeCatalogRequest{Directory: r.URL.Query().Get("directory")})
+		nodeCatalogRequest{Directory: directory})
 	if err != nil {
 		a.writeAgentError(w, err)
 		return
