@@ -52,7 +52,7 @@ export function Composer({
 	onSend,
 	disabled,
 	disabledReason,
-	placeholder = "让 OpenCode 构建、解释或修复…",
+	placeholder = "让 Agent 构建、解释或修复…",
 	sendLabel,
 	textareaLabel,
 	resetKey,

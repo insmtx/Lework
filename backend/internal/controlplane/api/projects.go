@@ -43,9 +43,65 @@ type projectView struct {
 
 // projectRecord 是 agent 的 project.list 返回项；只投影控制面需要的字段。
 type projectRecord struct {
-	ID        string `json:"id"`
-	Canonical string `json:"canonical"`
-	VCS       string `json:"vcs,omitempty"`
+	ID        string      `json:"id"`
+	Canonical string      `json:"canonical"`
+	VCS       string      `json:"vcs,omitempty"`
+	Time      projectTime `json:"time,omitempty"`
+}
+
+// projectTime 是 OpenCode 记录的毫秒时间戳。
+type projectTime struct {
+	Created int64 `json:"created,omitempty"`
+	Updated int64 `json:"updated,omitempty"`
+	Active  int64 `json:"active,omitempty"`
+}
+
+// activity 返回优先用于判断「当前记录」的最近活动时间。
+func (p projectRecord) activity() int64 {
+	if p.Time.Active != 0 {
+		return p.Time.Active
+	}
+	if p.Time.Updated != 0 {
+		return p.Time.Updated
+	}
+	return p.Time.Created
+}
+
+// dedupeNodeProjects 合并同一节点上 canonical 相同的项目记录。
+//
+// OpenCode 会为同一个目录保留多个 project id（仓库重建、根提交被改写后旧
+// 记录仍在），按 id 聚合会让同一目录在同一节点上出现多张项目卡。保留最近
+// 活跃的一条；活动时间相同时优先非 global 的真实项目 id，再按 id 稳定排序。
+func dedupeNodeProjects(projects []projectRecord) []projectRecord {
+	out := make([]projectRecord, 0, len(projects))
+	byCanonical := make(map[string]int, len(projects))
+	for _, project := range projects {
+		if project.Canonical == "" {
+			out = append(out, project)
+			continue
+		}
+		i, ok := byCanonical[project.Canonical]
+		if !ok {
+			byCanonical[project.Canonical] = len(out)
+			out = append(out, project)
+			continue
+		}
+		if projectPreferred(project, out[i]) {
+			out[i] = project
+		}
+	}
+	return out
+}
+
+// projectPreferred 判断 candidate 是否比 current 更应代表该目录。
+func projectPreferred(candidate, current projectRecord) bool {
+	if candidate.activity() != current.activity() {
+		return candidate.activity() > current.activity()
+	}
+	if (candidate.ID == "global") != (current.ID == "global") {
+		return candidate.ID != "global"
+	}
+	return candidate.ID > current.ID
 }
 
 type projectListResponse struct {
@@ -223,7 +279,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seenNode[result.node.ID] = true
-		for _, project := range result.projects {
+		for _, project := range dedupeNodeProjects(result.projects) {
 			key := projectKeyOf(project.ID, project.Canonical)
 			addProjectNode(aggregated, key, project, result.node.ID, true, result.node.LastSeen)
 			indexRows = append(indexRows, store.ProjectIndex{
@@ -240,12 +296,22 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	// 索引兜底：只补在线节点本次没成功拉取的情形；在线且成功的节点以
 	// 实时结果为准，避免已删除的项目被索引永久复活。索引里属于别人节点的
 	// 行在这里直接跳过，否则项目路径与节点 ID 会绕过成员过滤泄漏出去。
+	// 同一节点同一目录可能因历史遗留存在多行，ListProjectIndex 已按 last_seen
+	// 倒序，保留先出现的一条即可。
+	seenCanonical := make(map[string]bool)
 	for _, row := range index {
 		if _, ok := visibleNodes[row.NodeID]; !ok {
 			continue
 		}
 		if seenNode[row.NodeID] {
 			continue
+		}
+		if row.Canonical != "" {
+			dirKey := row.NodeID + "\x00" + row.Canonical
+			if seenCanonical[dirKey] {
+				continue
+			}
+			seenCanonical[dirKey] = true
 		}
 		addProjectNode(aggregated, row.ProjectKey, projectRecord{
 			ID:        row.ProjectID,

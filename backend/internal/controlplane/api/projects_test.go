@@ -73,6 +73,54 @@ func TestListProjectsSeparatesGlobalSentinel(t *testing.T) {
 	}
 }
 
+// TestListProjectsDedupesSameDirectoryOnNode 固化：OpenCode 为同一目录保留多个
+// project id（仓库重建 / 根提交被改写）时，同一节点只显示一张项目卡，并保留
+// 最近活跃的那个 id。
+func TestListProjectsDedupesSameDirectoryOnNode(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+
+	replyOK(t, agent, conn, `[
+		{"id":"new","canonical":"/w/repo","vcs":"git","time":{"active":200}},
+		{"id":"old","canonical":"/w/repo","vcs":"git","time":{"active":100}}
+	]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 {
+		t.Fatalf("projects = %#v, want one card per directory", body.Projects)
+	}
+	if project := body.Projects[0]; project.Key != "new" || project.ID != "new" {
+		t.Fatalf("project = %#v, want the most recently active id", project)
+	}
+}
+
+// TestListProjectsDedupesSameDirectoryInIndex 固化离线兜底同样按目录去重：
+// 历史遗留的多行索引不能把重复项目卡复活。
+func TestListProjectsDedupesSameDirectoryInIndex(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, _, _ := env.addNode("node-a")
+
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "new", NodeID: rec.ID, ProjectID: "new", Canonical: "/w/repo", LastSeen: now},
+		{ProjectKey: "old", NodeID: rec.ID, ProjectID: "old", Canonical: "/w/repo", LastSeen: now.Add(-time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(rec.ID)
+
+	httpRec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, httpRec, http.StatusOK)
+
+	body := decodeBody[projectListResponse](t, httpRec)
+	if len(body.Projects) != 1 || body.Projects[0].Key != "new" {
+		t.Fatalf("projects = %#v, want the most recently seen row", body.Projects)
+	}
+}
+
 // TestListProjectsKeepsCanonicalPerNode 固化「同一 git 项目在不同机器上
 // 检出路径不同」：客户端新建会话必须用目标节点自己的 canonical。
 func TestListProjectsKeepsCanonicalPerNode(t *testing.T) {

@@ -105,7 +105,7 @@ export function ProjectView({
 			setProjectsError(null);
 			setProject(projectResult.value.find((item) => item.key === projectKey) ?? null);
 		} else {
-			setProjectsError(loadErrorMessage(projectResult.reason, "无法加载工作区"));
+			setProjectsError(loadErrorMessage(projectResult.reason, "无法加载项目"));
 		}
 		if (nodeResult.status === "fulfilled") {
 			setNodes(nodeResult.value);
@@ -241,7 +241,7 @@ export function ProjectView({
 	if (loading) {
 		return (
 			<div className="flex h-full items-center justify-center gap-2 bg-[var(--lework-app-bg)] text-sm text-[var(--lework-text-muted)]">
-				<Loader2 className="size-4 animate-spin" /> 正在打开工作区…
+				<Loader2 className="size-4 animate-spin" /> 正在打开项目…
 			</div>
 		);
 	}
@@ -251,7 +251,7 @@ export function ProjectView({
 			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
 				<p className="text-sm text-[var(--lework-text-muted)]">{projectsError}</p>
 				<Button variant="outline" onClick={onBack}>
-					返回工作区列表
+					返回项目列表
 				</Button>
 			</div>
 		);
@@ -260,9 +260,9 @@ export function ProjectView({
 	if (!project) {
 		return (
 			<div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--lework-app-bg)] p-6 text-center">
-				<p className="text-sm text-[var(--lework-text-muted)]">工作区不存在</p>
+				<p className="text-sm text-[var(--lework-text-muted)]">项目不存在</p>
 				<Button variant="outline" onClick={onBack}>
-					返回工作区列表
+					返回项目列表
 				</Button>
 			</div>
 		);
@@ -272,7 +272,7 @@ export function ProjectView({
 		<div className="lework-page">
 			<PageHeader
 				onBack={onBack}
-				backLabel="返回工作区列表"
+				backLabel="返回项目列表"
 				title={projectDisplayName(project)}
 				description={resolved?.canonical ?? project.canonical}
 				meta={

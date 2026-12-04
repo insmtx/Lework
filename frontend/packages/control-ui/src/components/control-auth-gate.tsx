@@ -180,7 +180,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 				{mode === "register" ? "创建管理员账号" : "登录控制面"}
 			</h1>
 			<p className="text-sm text-[var(--lework-text-muted)]">
-				工作区、节点与审批都来自控制面，需要使用控制面账号登录。
+				项目、节点与审批都来自控制面，需要使用控制面账号登录。
 			</p>
 			<label className="block space-y-1.5" htmlFor="control-plane-email">
 				<span className="text-xs font-medium text-[var(--lework-text)]">邮箱</span>

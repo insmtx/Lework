@@ -188,7 +188,7 @@ export function DiffView({ nodeID, sessionID, directory }: DiffViewProps) {
 					<FileDiff className="mx-auto mb-3 size-8 text-muted-foreground/50" />
 					<h3 className="text-sm font-medium">本轮没有改动</h3>
 					<p className="mt-1 text-xs text-muted-foreground">
-						OpenCode 按每轮对话上报文件改动。让它修改文件后刷新即可。
+						Agent 按每轮对话上报文件改动。让它修改文件后刷新即可。
 					</p>
 				</div>
 			) : (
