@@ -46,7 +46,8 @@ func TestResolveAgentConfigDerivesWhenNoFile(t *testing.T) {
 }
 
 func TestResolveAgentConfigLocalDefaultsToHome(t *testing.T) {
-	home := t.TempDir()
+	// 主目录还没被创建：若进程擅自 MkdirAll，这个断言会失败。
+	home := filepath.Join(t.TempDir(), "home")
 	t.Setenv("HOME", home)
 	defaultAgentConfigPath = func() string { return filepath.Join(t.TempDir(), "absent-agent.yaml") }
 	t.Cleanup(func() { defaultAgentConfigPath = defaultConfigPath })
@@ -62,6 +63,9 @@ func TestResolveAgentConfigLocalDefaultsToHome(t *testing.T) {
 	}
 	if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != home {
 		t.Fatalf("roots = %v, want [%s]", cfg.WorkspaceRoots, home)
+	}
+	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("home workspace root was created: %v", err)
 	}
 
 	t.Run("explicit root wins", func(t *testing.T) {
@@ -80,6 +84,31 @@ func TestResolveAgentConfigLocalDefaultsToHome(t *testing.T) {
 			t.Fatalf("explicit root was created: %v", err)
 		}
 	})
+}
+
+// TestResolveAgentConfigLocalExplicitRootWithoutHome 钉住：本地模式下即使取不到
+// 主目录，显式 workspace-root 也必须生效，不能被默认目录解析拖垮。
+func TestResolveAgentConfigLocalExplicitRootWithoutHome(t *testing.T) {
+	t.Setenv("HOME", "") // os.UserHomeDir 在 HOME 为空时报错
+	defaultAgentConfigPath = func() string { return filepath.Join(t.TempDir(), "absent-agent.yaml") }
+	t.Cleanup(func() { defaultAgentConfigPath = defaultConfigPath })
+	hostname = func() (string, error) { return "box", nil }
+	t.Cleanup(func() { hostname = os.Hostname })
+
+	explicit := filepath.Join(t.TempDir(), "explicit")
+	cfg, err := resolveAgentConfig(
+		controlplaneconfig.Config{Local: true, ListenAddr: "127.0.0.1:47831", EnrollmentToken: "tok-value-1234567"},
+		agentOverrides{workspaceRoots: []string{explicit}},
+	)
+	if err != nil {
+		t.Fatalf("resolveAgentConfig: %v", err)
+	}
+	if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != explicit {
+		t.Fatalf("roots = %v, want [%s]", cfg.WorkspaceRoots, explicit)
+	}
+	if _, err := os.Stat(explicit); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("explicit root was created: %v", err)
+	}
 }
 
 func TestResolveAgentConfigFileWins(t *testing.T) {

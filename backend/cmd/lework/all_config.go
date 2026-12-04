@@ -124,7 +124,7 @@ func resolveAgentConfig(serveCfg controlplaneconfig.Config, ov agentOverrides) (
 	if cfg.NodeName == "" {
 		cfg.NodeName = resolveNodeName()
 	}
-	if len(cfg.WorkspaceRoots) == 0 {
+	if len(cfg.WorkspaceRoots) == 0 && len(ov.workspaceRoots) == 0 {
 		if err := applyDefaultWorkspaceRoots(cfg, serveCfg.Local); err != nil {
 			return nil, fmt.Errorf("%w (pass --workspace-root to set it explicitly)", err)
 		}
