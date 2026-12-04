@@ -157,6 +157,8 @@ export function SchedulePanel({
 
 	const editable = editing !== null;
 	const showDays = editable && draft.cadence === "weekly";
+	const showTime = editable && draft.cadence !== "interval";
+	const showInterval = editable && draft.cadence === "interval";
 	const showKeyword = editable && draft.notifyMode === "keyword";
 
 	return (
@@ -285,6 +287,7 @@ export function SchedulePanel({
 								options={[
 									{ value: "daily", label: "每天" },
 									{ value: "weekly", label: "每周" },
+									{ value: "interval", label: "间隔" },
 								]}
 								value={draft.cadence}
 								onChange={(cadence) => setDraft((current) => ({ ...current, cadence }))}
@@ -311,32 +314,55 @@ export function SchedulePanel({
 								</View>
 							) : null}
 
-							<Text style={formStyles.fieldLabel}>时间（计划时区）</Text>
-							<View style={styles.timeRow}>
-								<TextInput
-									style={[formStyles.input, styles.timeInput]}
-									value={draft.hour}
-									onChangeText={(hour) => setDraft((current) => ({ ...current, hour }))}
-									keyboardType="number-pad"
-									maxLength={2}
-									placeholder="09"
-									placeholderTextColor={theme.colors.placeholder}
-									selectionColor={theme.colors.accent}
-									editable={!saving}
-								/>
-								<Text style={styles.colon}>:</Text>
-								<TextInput
-									style={[formStyles.input, styles.timeInput]}
-									value={draft.minute}
-									onChangeText={(minute) => setDraft((current) => ({ ...current, minute }))}
-									keyboardType="number-pad"
-									maxLength={2}
-									placeholder="00"
-									placeholderTextColor={theme.colors.placeholder}
-									selectionColor={theme.colors.accent}
-									editable={!saving}
-								/>
-							</View>
+							{showTime ? (
+								<>
+									<Text style={formStyles.fieldLabel}>时间（计划时区）</Text>
+									<View style={styles.timeRow}>
+										<TextInput
+											style={[formStyles.input, styles.timeInput]}
+											value={draft.hour}
+											onChangeText={(hour) => setDraft((current) => ({ ...current, hour }))}
+											keyboardType="number-pad"
+											maxLength={2}
+											placeholder="09"
+											placeholderTextColor={theme.colors.placeholder}
+											selectionColor={theme.colors.accent}
+											editable={!saving}
+										/>
+										<Text style={styles.colon}>:</Text>
+										<TextInput
+											style={[formStyles.input, styles.timeInput]}
+											value={draft.minute}
+											onChangeText={(minute) => setDraft((current) => ({ ...current, minute }))}
+											keyboardType="number-pad"
+											maxLength={2}
+											placeholder="00"
+											placeholderTextColor={theme.colors.placeholder}
+											selectionColor={theme.colors.accent}
+											editable={!saving}
+										/>
+									</View>
+								</>
+							) : null}
+
+							{showInterval ? (
+								<>
+									<Text style={formStyles.fieldLabel}>间隔（分钟）</Text>
+									<TextInput
+										style={formStyles.input}
+										value={draft.intervalMinutes}
+										onChangeText={(intervalMinutes) =>
+											setDraft((current) => ({ ...current, intervalMinutes }))
+										}
+										keyboardType="number-pad"
+										maxLength={5}
+										placeholder="60"
+										placeholderTextColor={theme.colors.placeholder}
+										selectionColor={theme.colors.accent}
+										editable={!saving}
+									/>
+								</>
+							) : null}
 
 							<Text style={formStyles.fieldLabel}>时区</Text>
 							<TextInput

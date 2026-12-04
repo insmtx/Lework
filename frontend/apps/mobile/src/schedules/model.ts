@@ -15,6 +15,7 @@ export type ScheduleDraft = {
 	daysOfWeek: number[];
 	hour: string;
 	minute: string;
+	intervalMinutes: string;
 	timezone: string;
 	notifyMode: ScheduleNotifyMode;
 	notifyKeyword: string;
@@ -39,6 +40,7 @@ export function emptyScheduleDraft(timezone = deviceTimeZone()): ScheduleDraft {
 		daysOfWeek: [],
 		hour: "09",
 		minute: "00",
+		intervalMinutes: "60",
 		timezone,
 		notifyMode: "always",
 		notifyKeyword: "",
@@ -55,6 +57,7 @@ export function scheduleDraftFrom(schedule: Schedule): ScheduleDraft {
 		daysOfWeek: [...schedule.days_of_week],
 		hour: pad2(schedule.hour),
 		minute: pad2(schedule.minute),
+		intervalMinutes: String(schedule.interval_minutes || 60),
 		timezone: schedule.timezone,
 		notifyMode: schedule.notify_mode,
 		notifyKeyword: schedule.notify_keyword,
@@ -73,6 +76,10 @@ export function projectSchedules(all: readonly Schedule[], projectKey: string): 
 
 /** scheduleCadenceLabel 与网页版一致：每周几 + 时分是计划自身时区，不换算。 */
 export function scheduleCadenceLabel(schedule: Schedule): string {
+	if (schedule.cadence === "interval") {
+		const minutes = schedule.interval_minutes;
+		return minutes % 60 === 0 ? `每 ${minutes / 60} 小时` : `每 ${minutes} 分钟`;
+	}
 	const time = `${pad2(schedule.hour)}:${pad2(schedule.minute)}`;
 	if (schedule.cadence === "daily") {
 		return `每天 ${time}`;
@@ -168,6 +175,12 @@ export function validateScheduleDraft(draft: ScheduleDraft): string | null {
 	if (draft.cadence === "weekly" && sortedDays(draft.daysOfWeek).length === 0) {
 		return "请至少选择一个星期";
 	}
+	if (draft.cadence === "interval") {
+		const minutes = parsePart(draft.intervalMinutes, 10080);
+		if (minutes === null || minutes < 5) {
+			return "间隔必须在 5-10080 分钟之间";
+		}
+	}
 	if (parsePart(draft.hour, 23) === null) {
 		return "小时必须在 0-23 之间";
 	}
@@ -191,14 +204,16 @@ export function toScheduleUpdate(draft: ScheduleDraft): Omit<ScheduleInput, "pro
 }
 
 function payloadFromDraft(draft: ScheduleDraft): Omit<ScheduleInput, "project_key"> {
+	const interval = draft.cadence === "interval";
 	return {
 		name: draft.name.trim(),
 		instruction: draft.instruction.trim(),
 		timezone: draft.timezone.trim(),
 		cadence: draft.cadence,
 		days_of_week: draft.cadence === "weekly" ? sortedDays(draft.daysOfWeek) : [],
-		hour: parsePart(draft.hour, 23) ?? 0,
-		minute: parsePart(draft.minute, 59) ?? 0,
+		hour: interval ? 0 : (parsePart(draft.hour, 23) ?? 0),
+		minute: interval ? 0 : (parsePart(draft.minute, 59) ?? 0),
+		interval_minutes: interval ? (parsePart(draft.intervalMinutes, 10080) ?? 0) : 0,
 		enabled: draft.enabled,
 		notify_mode: draft.notifyMode,
 		notify_keyword: draft.notifyMode === "keyword" ? draft.notifyKeyword.trim() : "",

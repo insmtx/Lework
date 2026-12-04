@@ -26,6 +26,7 @@ const schedule = {
 	days_of_week: [],
 	hour: 21,
 	minute: 0,
+	interval_minutes: 0,
 	enabled: true,
 	notify_mode: "always" as const,
 	notify_keyword: "",
@@ -85,6 +86,27 @@ describe("ScheduleSection", () => {
 					project_key: "p1",
 					name: "日记检查",
 					instruction: "检查今天日记",
+				}),
+			),
+		);
+	});
+
+	it("新建间隔计划提交间隔并清空时分", async () => {
+		render(<ScheduleSection projectKey="p1" online onOpenSession={vi.fn()} />);
+		fireEvent.click(await screen.findByRole("button", { name: "新建" }));
+		fireEvent.change(screen.getByLabelText("名称"), { target: { value: "巡检" } });
+		fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "查看构建" } });
+		fireEvent.change(screen.getByLabelText("频率"), { target: { value: "interval" } });
+		fireEvent.change(screen.getByLabelText("间隔（分钟）"), { target: { value: "120" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() =>
+			expect(mockClient.createSchedule).toHaveBeenCalledWith(
+				expect.objectContaining({
+					cadence: "interval",
+					interval_minutes: 120,
+					days_of_week: [],
+					hour: 0,
+					minute: 0,
 				}),
 			),
 		);

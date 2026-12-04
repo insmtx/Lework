@@ -16,6 +16,7 @@ const draft: ScheduleDraft = {
 	daysOfWeek: [],
 	hour: 21,
 	minute: 0,
+	intervalMinutes: 60,
 	timezone: "Asia/Shanghai",
 	notifyMode: "always",
 	notifyKeyword: "",
@@ -33,6 +34,7 @@ function schedule(overrides: Partial<Schedule> = {}): Schedule {
 		days_of_week: [],
 		hour: 0,
 		minute: 0,
+		interval_minutes: 0,
 		enabled: true,
 		notify_mode: "always",
 		notify_keyword: "",
@@ -50,6 +52,10 @@ describe("cadenceLabel", () => {
 		expect(cadenceLabel(schedule({ cadence: "weekly", hour: 9, minute: 5, days_of_week: [1, 3] }))).toBe(
 			"每周一、三 09:05",
 		);
+	});
+	it("labels interval cadence", () => {
+		expect(cadenceLabel(schedule({ cadence: "interval", interval_minutes: 120 }))).toBe("每 2 小时");
+		expect(cadenceLabel(schedule({ cadence: "interval", interval_minutes: 30 }))).toBe("每 30 分钟");
 	});
 	it("weekly 排序且不修改入参，空天不输出裸每周", () => {
 		const days = [3, 1, 3];
@@ -124,5 +130,28 @@ describe("toScheduleInput", () => {
 		const input = toScheduleInput({ ...draft, notifyMode: "always", notifyKeyword: "  提醒  " }, "p1");
 		expect(input.days_of_week).toEqual([]);
 		expect(input.notify_keyword).toBe("");
+		expect(input.interval_minutes).toBe(0);
+	});
+	it("interval 只提交间隔，清空星期与时分", () => {
+		const input = toScheduleInput(
+			{
+				...draft,
+				cadence: "interval",
+				intervalMinutes: 120,
+				daysOfWeek: [1, 3],
+				hour: 21,
+				minute: 30,
+			},
+			"p1",
+		);
+		expect(input.interval_minutes).toBe(120);
+		expect(input.days_of_week).toEqual([]);
+		expect(input.hour).toBe(0);
+		expect(input.minute).toBe(0);
+	});
+	it("interval 间隔越界报错", () => {
+		expect(validateScheduleDraft({ ...draft, cadence: "interval", intervalMinutes: 4 })).not.toBeNull();
+		expect(validateScheduleDraft({ ...draft, cadence: "interval", intervalMinutes: 10081 })).not.toBeNull();
+		expect(validateScheduleDraft({ ...draft, cadence: "interval", intervalMinutes: 60 })).toBeNull();
 	});
 });

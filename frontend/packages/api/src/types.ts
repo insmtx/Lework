@@ -299,7 +299,7 @@ export interface ClaimCode {
 	expires_at: string;
 }
 
-export type ScheduleCadence = "daily" | "weekly";
+export type ScheduleCadence = "daily" | "weekly" | "interval";
 export type ScheduleNotifyMode = "always" | "keyword";
 export type ScheduleRunStatus = "pending" | "sent" | "failed" | "skipped";
 
@@ -323,6 +323,7 @@ export interface Schedule {
 	days_of_week: number[];
 	hour: number;
 	minute: number;
+	interval_minutes: number;
 	enabled: boolean;
 	notify_mode: ScheduleNotifyMode;
 	notify_keyword: string;
@@ -340,6 +341,7 @@ export interface ScheduleInput {
 	days_of_week: number[];
 	hour: number;
 	minute: number;
+	interval_minutes: number;
 	enabled?: boolean;
 	notify_mode: ScheduleNotifyMode;
 	notify_keyword: string;

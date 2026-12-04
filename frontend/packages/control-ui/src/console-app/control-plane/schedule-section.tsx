@@ -20,6 +20,7 @@ import {
 	runErrorLabel,
 	type ScheduleDraft,
 	toScheduleInput,
+	toSchedulePatch,
 	validateScheduleDraft,
 } from "./schedule-model";
 
@@ -44,6 +45,7 @@ function emptyDraft(): ScheduleDraft {
 		daysOfWeek: [],
 		hour: 21,
 		minute: 0,
+		intervalMinutes: 60,
 		timezone: defaultTimezone(),
 		notifyMode: "always",
 		notifyKeyword: "",
@@ -59,6 +61,7 @@ function draftFromSchedule(schedule: Schedule): ScheduleDraft {
 		daysOfWeek: [...schedule.days_of_week],
 		hour: schedule.hour,
 		minute: schedule.minute,
+		intervalMinutes: schedule.interval_minutes || 60,
 		timezone: schedule.timezone,
 		notifyMode: schedule.notify_mode,
 		notifyKeyword: schedule.notify_keyword,
@@ -138,19 +141,7 @@ export function ScheduleSection({
 			if (dialog.kind === "create") {
 				await client.createSchedule(toScheduleInput(draft, projectKey));
 			} else if (dialog.schedule) {
-				await client.updateSchedule(dialog.schedule.id, {
-					name: draft.name.trim(),
-					instruction: draft.instruction.trim(),
-					cadence: draft.cadence,
-					days_of_week:
-						draft.cadence === "weekly" ? [...draft.daysOfWeek].sort((a, b) => a - b) : [],
-					hour: draft.hour,
-					minute: draft.minute,
-					timezone: draft.timezone.trim(),
-					notify_mode: draft.notifyMode,
-					notify_keyword: draft.notifyMode === "keyword" ? draft.notifyKeyword.trim() : "",
-					enabled: draft.enabled,
-				});
+				await client.updateSchedule(dialog.schedule.id, toSchedulePatch(draft));
 			}
 			setDialog(null);
 			await load();
@@ -338,15 +329,17 @@ export function ScheduleSection({
 								className="lework-select w-full"
 								value={draft.cadence}
 								disabled={saving}
-								onChange={(event) =>
+								onChange={(event) => {
+									const next = event.target.value;
 									setDraft({
 										...draft,
-										cadence: event.target.value === "weekly" ? "weekly" : "daily",
-									})
-								}
+										cadence: next === "weekly" || next === "interval" ? next : "daily",
+									});
+								}}
 							>
 								<option value="daily">每天</option>
 								<option value="weekly">每周</option>
+								<option value="interval">每隔</option>
 							</select>
 						</label>
 						{draft.cadence === "weekly" ? (
@@ -373,38 +366,59 @@ export function ScheduleSection({
 								</div>
 							</fieldset>
 						) : null}
-						<div className="flex gap-2">
-							<label htmlFor="schedule-hour" className="block flex-1 space-y-1">
-								<span className="text-xs text-[var(--lework-text-muted)]">小时</span>
+						{draft.cadence === "interval" ? (
+							<label htmlFor="schedule-interval" className="block space-y-1">
+								<span className="text-xs text-[var(--lework-text-muted)]">间隔（分钟）</span>
 								<Input
-									id="schedule-hour"
-									aria-label="小时"
+									id="schedule-interval"
+									aria-label="间隔（分钟）"
 									type="number"
-									min={0}
-									max={23}
-									value={draft.hour}
+									min={5}
+									max={10080}
+									value={draft.intervalMinutes}
 									disabled={saving}
 									onChange={(event) =>
-										setDraft({ ...draft, hour: numberValue(event.target.value, draft.hour) })
+										setDraft({
+											...draft,
+											intervalMinutes: numberValue(event.target.value, draft.intervalMinutes),
+										})
 									}
 								/>
 							</label>
-							<label htmlFor="schedule-minute" className="block flex-1 space-y-1">
-								<span className="text-xs text-[var(--lework-text-muted)]">分钟</span>
-								<Input
-									id="schedule-minute"
-									aria-label="分钟"
-									type="number"
-									min={0}
-									max={59}
-									value={draft.minute}
-									disabled={saving}
-									onChange={(event) =>
-										setDraft({ ...draft, minute: numberValue(event.target.value, draft.minute) })
-									}
-								/>
-							</label>
-						</div>
+						) : (
+							<div className="flex gap-2">
+								<label htmlFor="schedule-hour" className="block flex-1 space-y-1">
+									<span className="text-xs text-[var(--lework-text-muted)]">小时</span>
+									<Input
+										id="schedule-hour"
+										aria-label="小时"
+										type="number"
+										min={0}
+										max={23}
+										value={draft.hour}
+										disabled={saving}
+										onChange={(event) =>
+											setDraft({ ...draft, hour: numberValue(event.target.value, draft.hour) })
+										}
+									/>
+								</label>
+								<label htmlFor="schedule-minute" className="block flex-1 space-y-1">
+									<span className="text-xs text-[var(--lework-text-muted)]">分钟</span>
+									<Input
+										id="schedule-minute"
+										aria-label="分钟"
+										type="number"
+										min={0}
+										max={59}
+										value={draft.minute}
+										disabled={saving}
+										onChange={(event) =>
+											setDraft({ ...draft, minute: numberValue(event.target.value, draft.minute) })
+										}
+									/>
+								</label>
+							</div>
+						)}
 						<label htmlFor="schedule-timezone" className="block space-y-1">
 							<span className="text-xs text-[var(--lework-text-muted)]">时区</span>
 							<Input

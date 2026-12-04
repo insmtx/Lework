@@ -25,6 +25,7 @@ function schedule(overrides: Partial<Schedule> = {}): Schedule {
 		days_of_week: [],
 		hour: 21,
 		minute: 0,
+		interval_minutes: 0,
 		enabled: true,
 		notify_mode: "always",
 		notify_keyword: "",
@@ -52,6 +53,14 @@ describe("scheduleCadenceLabel", () => {
 				schedule({ cadence: "weekly", days_of_week: [3, 1, 3], hour: 9, minute: 5 }),
 			),
 		).toBe("每周一、三 09:05");
+	});
+	it("interval 整除小时，否则分钟", () => {
+		expect(scheduleCadenceLabel(schedule({ cadence: "interval", interval_minutes: 120 }))).toBe(
+			"每 2 小时",
+		);
+		expect(scheduleCadenceLabel(schedule({ cadence: "interval", interval_minutes: 30 }))).toBe(
+			"每 30 分钟",
+		);
 	});
 });
 
@@ -212,6 +221,26 @@ describe("toScheduleInput", () => {
 	it("toScheduleUpdate 不带项目键", () => {
 		expect(toScheduleUpdate({ ...draft, name: "日记", instruction: "检查" })).not.toHaveProperty(
 			"project_key",
+		);
+	});
+	it("interval 只提交间隔，清空星期与时分；其他频率清空间隔", () => {
+		const interval = toScheduleInput(
+			{
+				...draft,
+				name: "日记",
+				instruction: "检查",
+				cadence: "interval",
+				intervalMinutes: "120",
+				daysOfWeek: [1],
+			},
+			"p1",
+		);
+		expect(interval.interval_minutes).toBe(120);
+		expect(interval.days_of_week).toEqual([]);
+		expect(interval.hour).toBe(0);
+		expect(interval.minute).toBe(0);
+		expect(toScheduleUpdate({ ...draft, name: "日记", instruction: "检查" }).interval_minutes).toBe(
+			0,
 		);
 	});
 });

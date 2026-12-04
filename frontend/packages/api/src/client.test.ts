@@ -565,6 +565,7 @@ describe("schedules", () => {
 			days_of_week: [],
 			hour: 21,
 			minute: 0,
+			interval_minutes: 0,
 			notify_mode: "always",
 			notify_keyword: "",
 		});

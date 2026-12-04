@@ -16,6 +16,7 @@ const schedule: Schedule = {
 	days_of_week: [],
 	hour: 21,
 	minute: 0,
+	interval_minutes: 0,
 	enabled: true,
 	notify_mode: "always",
 	notify_keyword: "",
