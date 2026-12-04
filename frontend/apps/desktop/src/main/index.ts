@@ -55,6 +55,7 @@ let tray: Tray | null = null;
 let mainWindowHideInProgress = false;
 let localOrigin: LocalOrigin | null = null;
 let localBackend: LocalBackend | null = null;
+let localBackendStart: Promise<LocalBackend | null> | null = null;
 let configDir = "";
 // 旧 file:// origin 的 localStorage 快照：主窗口第一次加载后写回再刷新。
 let pendingRestore: Record<string, string> | null = null;
@@ -290,43 +291,73 @@ function normalizeServerURL(value: string): string {
 	return value.trim().replace(/\/+$/, "");
 }
 
-async function ensureLocalBackendStarted(binary: string | null): Promise<void> {
-	if (localBackend) return;
-	if (!binary) return;
+function ensureLocalBackendStarted(binary: string | null): Promise<LocalBackend | null> {
+	if (localBackend) return Promise.resolve(localBackend);
+	// 并发调用共享同一次启动，否则两个 sidecar 抢同一个 sidecar.pid。
+	if (localBackendStart) return localBackendStart;
+	if (!binary) return Promise.resolve(null);
 
-	const probe = await probeOpenCode(process.env.LEWORK_OPENCODE_BINARY ?? "opencode");
-	if (probe === "missing") {
-		const { response } = await dialog.showMessageBox({
-			type: "warning",
-			title: "未检测到 OpenCode",
-			message: "本机模式需要先安装 OpenCode。",
-			detail: "请安装 OpenCode 后重试。现在继续进入界面时，节点会在线但会话不可用。",
-			buttons: ["继续", "退出"],
-			defaultId: 0,
-			cancelId: 1,
-		});
-		if (response === 1) {
-			markAppQuitting();
-			app.quit();
-			return;
-		}
-	} else if (probe === "warn") {
-		console.warn("[desktop] OpenCode 版本探测失败，继续启动本机后端");
-	}
-
-	try {
-		localBackend = await startLocalBackend({ binary, userDataDir: configDir });
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		console.error("[desktop] 本机后端启动失败", error);
-		dialog.showErrorBox(
-			"本机后端启动失败",
-			`${message}\n\n请查看日志：${join(configDir, "lework-sidecar.log")}`,
+	localBackendStart = (async () => {
+		const probe = await probeOpenCode(
+			process.env.LEWORK_OPENCODE_BINARY ?? process.env.LEWORK_OPENCODE_BIN ?? "opencode",
 		);
-	}
+		if (probe === "missing") {
+			const { response } = await dialog.showMessageBox({
+				type: "warning",
+				title: "未检测到 OpenCode",
+				message: "本机模式需要先安装 OpenCode。",
+				detail:
+					"请先安装 OpenCode：npm install -g @opencode/cli（https://opencode.ai）。" +
+					"现在继续进入界面时，节点会在线但会话不可用。",
+				buttons: ["继续", "退出"],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			if (response === 1) {
+				markAppQuitting();
+				app.quit();
+				return null;
+			}
+		} else if (probe === "warn") {
+			console.warn("[desktop] OpenCode 版本探测失败，继续启动本机后端");
+		}
+
+		let backend: LocalBackend;
+		try {
+			backend = await startLocalBackend({ binary, userDataDir: configDir });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			console.error("[desktop] 本机后端启动失败", error);
+			dialog.showErrorBox(
+				"本机后端启动失败",
+				`${message}\n\n请查看日志：${join(configDir, "lework-sidecar.log")}`,
+			);
+			return null;
+		}
+
+		// 启动期间用户已退出：回收刚拉起的 sidecar，避免退出后留下孤儿进程。
+		if (isAppQuitting()) {
+			await backend.stop();
+			return null;
+		}
+		localBackend = backend;
+		return backend;
+	})().finally(() => {
+		localBackendStart = null;
+	});
+	return localBackendStart;
 }
 
 async function shutdownLocalBackend(): Promise<void> {
+	// 启动还在飞行时先等它落定，再决定是否需要回收。
+	const pending = localBackendStart;
+	if (pending) {
+		try {
+			await pending;
+		} catch {
+			// 启动本身失败时没有可回收的后端。
+		}
+	}
 	if (!localBackend) return;
 
 	const backend = localBackend;
@@ -424,18 +455,21 @@ ipcMain.handle(desktopGetServerAddressChannel, () => currentUpstreams().controlP
 ipcMain.handle(desktopLocalBackendAvailableChannel, () => localBackendAvailable());
 
 ipcMain.handle(desktopUseLocalBackendChannel, async () => {
+	if (is.dev) throw new Error("开发模式不支持本机内置服务");
+
 	const binary = currentLocalBinary();
 	if (!binary) throw new Error("本机后端不可用");
 
-	await ensureLocalBackendStarted(binary);
-	if (!localBackend) throw new Error("本机后端启动失败");
+	const backend = await ensureLocalBackendStarted(binary);
+	if (isAppQuitting()) throw new Error("应用正在退出");
+	if (!backend) throw new Error("本机后端启动失败");
 
 	// 先确认 sidecar 起来再写配置，失败时保留用户原来的远程模式。
 	writeDesktopConfig(configDir, { backend: "local" });
 	localOrigin?.setUpstreams(
 		resolveUpstreams(
 			{ ...readDesktopConfig(configDir), backend: "local" },
-			localBackend.baseURL,
+			backend.baseURL,
 			process.env,
 		),
 	);
@@ -522,7 +556,11 @@ app.whenReady().then(async () => {
 	if (migrated) writeDesktopConfig(configDir, migrated);
 	const mode = resolveBackendMode(readDesktopConfig(configDir), localAvailable);
 
-	if (!is.dev && mode === "local") await ensureLocalBackendStarted(binary);
+	if (!is.dev && mode === "local") {
+		await ensureLocalBackendStarted(binary);
+		// OpenCode 弹窗选择「退出」时不再创建本地源、窗口和托盘。
+		if (isAppQuitting()) return;
+	}
 
 	if (!is.dev) {
 		// sidecar 起不来也要指向固定本地地址，让连接门禁提供改地址入口。
