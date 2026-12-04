@@ -145,6 +145,49 @@ func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
 	}
 }
 
+func TestCtlCreateRequiresProjectOnOwnNode(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	_, raw := env.claimNodeForUser("n1", "u1")
+	body := `{"project_key":"p_unknown","name":"x","instruction":"y","cadence":"interval","interval_minutes":120}`
+
+	if resp := env.serveWith("127.0.0.1:1", raw, "POST", "/api/ctl/v1/schedules", body); resp.Code != http.StatusNotFound {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+}
+
+func TestCtlCreateRunAndDeleteSchedule(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	env.api.schedules = fakeScheduleRunner{run: store.ScheduleRun{Status: store.ScheduleRunSent, NodeID: node.ID, SessionID: "s1"}}
+
+	resp := env.serveWith("127.0.0.1:1", raw, "POST", "/api/ctl/v1/schedules", `{"project_key":"p1","name":"巡检","instruction":"检查","cadence":"interval","interval_minutes":120}`)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("create status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	var created struct {
+		Data ctlapi.Schedule `json:"data"`
+	}
+	_ = json.Unmarshal(resp.Body.Bytes(), &created)
+	if created.Data.Cadence != "interval" || created.Data.IntervalMinutes != 120 {
+		t.Fatalf("created = %+v", created.Data)
+	}
+
+	if got := env.serveWith("127.0.0.1:1", raw, "PATCH", "/api/ctl/v1/schedules/"+created.Data.ID, `{"name":"改名"}`); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "改名") {
+		t.Fatalf("update status = %d body = %s", got.Code, got.Body.String())
+	}
+	if got := env.serveWith("127.0.0.1:1", raw, "POST", "/api/ctl/v1/schedules/"+created.Data.ID+"/run", ""); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "sent") {
+		t.Fatalf("run status = %d body = %s", got.Code, got.Body.String())
+	}
+	if got := env.serveWith("127.0.0.1:1", raw, "DELETE", "/api/ctl/v1/schedules/"+created.Data.ID, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d", got.Code)
+	}
+}
+
 func TestCtlMetaRejectsInvalidCredential(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	resp := env.serveWith("127.0.0.1:1", "definitely-not-a-node-token", "GET", "/api/ctl/v1/meta", "")

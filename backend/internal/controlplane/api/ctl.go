@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
@@ -39,6 +41,10 @@ func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ctl/v1/projects", a.ctl(a.handleCtlProjects))
 	mux.HandleFunc("GET /api/ctl/v1/schedules", a.ctl(a.handleCtlSchedules))
 	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleGet))
+	mux.HandleFunc("POST /api/ctl/v1/schedules", a.ctl(a.handleCtlScheduleCreate))
+	mux.HandleFunc("PATCH /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleUpdate))
+	mux.HandleFunc("DELETE /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleDelete))
+	mux.HandleFunc("POST /api/ctl/v1/schedules/{id}/run", a.ctl(a.handleCtlScheduleRun))
 }
 
 // ctlBearer 只接受 Bearer；ctl 路由不使用 cookie 或 enrollment token。
@@ -211,6 +217,256 @@ func (a *API) handleCtlScheduleGet(w http.ResponseWriter, r *http.Request, p aut
 		run = &row
 	}
 	writeCtlData(w, ctlScheduleOf(sch, run))
+}
+
+// handleCtlScheduleCreate 新建一条属于节点 owner 的计划；项目须在本节点索引里。
+func (a *API) handleCtlScheduleCreate(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleWrite) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	var in ctlapi.ScheduleInput
+	if err := decodeRequest(w, r, &in); err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "invalid request body")
+		return
+	}
+	projectKey := strings.TrimSpace(in.ProjectKey)
+	if projectKey == "" {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "project_key is required")
+		return
+	}
+	onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, projectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !onNode {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
+		return
+	}
+
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	sch := store.Schedule{
+		UserID:          p.UserID,
+		ProjectKey:      projectKey,
+		Name:            in.Name,
+		Instruction:     in.Instruction,
+		Timezone:        in.Timezone,
+		Cadence:         in.Cadence,
+		DaysOfWeek:      in.DaysOfWeek,
+		Hour:            in.Hour,
+		Minute:          in.Minute,
+		IntervalMinutes: in.IntervalMinutes,
+		Enabled:         enabled,
+		NotifyMode:      in.NotifyMode,
+		NotifyKeyword:   in.NotifyKeyword,
+	}
+	if err := normalizeSchedule(&sch); err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, err.Error())
+		return
+	}
+	next, err := schedule.NextOccurrence(sch, time.Now())
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	sch.NextRunAt = &next
+	created, err := a.store.CreateSchedule(r.Context(), sch)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	writeCtlData(w, ctlScheduleOf(created, nil))
+}
+
+// handleCtlScheduleUpdate 局部更新 owner 名下的计划；项目不可改，且须仍在本节点。
+func (a *API) handleCtlScheduleUpdate(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleWrite) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	var patch ctlapi.SchedulePatch
+	if err := decodeRequest(w, r, &patch); err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "invalid request body")
+		return
+	}
+	sch, ok, err := a.store.GetScheduleFor(r.Context(), p.UserID, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, sch.ProjectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !onNode {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+
+	timeChanged := false
+	if patch.Name != nil {
+		sch.Name = *patch.Name
+	}
+	if patch.Instruction != nil {
+		sch.Instruction = *patch.Instruction
+	}
+	if patch.Timezone != nil {
+		sch.Timezone = *patch.Timezone
+		timeChanged = true
+	}
+	if patch.Cadence != nil {
+		sch.Cadence = *patch.Cadence
+		timeChanged = true
+	}
+	if patch.DaysOfWeek != nil {
+		sch.DaysOfWeek = *patch.DaysOfWeek
+		timeChanged = true
+	}
+	if patch.Hour != nil {
+		sch.Hour = *patch.Hour
+		timeChanged = true
+	}
+	if patch.Minute != nil {
+		sch.Minute = *patch.Minute
+		timeChanged = true
+	}
+	if patch.IntervalMinutes != nil {
+		sch.IntervalMinutes = *patch.IntervalMinutes
+		timeChanged = true
+	}
+	if patch.Enabled != nil {
+		// 停用期间 next_run_at 保留原值；重新启用时才从当前时刻重算。
+		if !sch.Enabled && *patch.Enabled {
+			timeChanged = true
+		}
+		sch.Enabled = *patch.Enabled
+	}
+	if patch.NotifyMode != nil {
+		sch.NotifyMode = *patch.NotifyMode
+	}
+	if patch.NotifyKeyword != nil {
+		sch.NotifyKeyword = *patch.NotifyKeyword
+	}
+
+	if err := normalizeSchedule(&sch); err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, err.Error())
+		return
+	}
+	if timeChanged {
+		next, err := schedule.NextOccurrence(sch, time.Now())
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		sch.NextRunAt = &next
+	}
+	updated, err := a.store.UpdateScheduleFor(r.Context(), p.UserID, sch)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !updated {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	runs, err := a.store.ListLastRunsFor(r.Context(), []string{sch.ID})
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	var run *store.ScheduleRun
+	if row, ok := runs[sch.ID]; ok {
+		run = &row
+	}
+	writeCtlData(w, ctlScheduleOf(sch, run))
+}
+
+// handleCtlScheduleDelete 删除 owner 名下的计划；先校验可见性再看是否命中。
+func (a *API) handleCtlScheduleDelete(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleWrite) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	sch, ok, err := a.store.GetScheduleFor(r.Context(), p.UserID, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, sch.ProjectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !onNode {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	deleted, err := a.store.DeleteScheduleFor(r.Context(), p.UserID, sch.ID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !deleted {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCtlScheduleRun 立即执行一次；计划须在本节点可见，调度器缺席时回 503。
+func (a *API) handleCtlScheduleRun(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleRun) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	if a.schedules == nil {
+		writeCtlError(w, http.StatusServiceUnavailable, ctlapi.CodeUnavailable, "scheduler unavailable")
+		return
+	}
+	sch, ok, err := a.store.GetScheduleFor(r.Context(), p.UserID, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, sch.ProjectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !onNode {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	// 立即运行一旦发出就不该被客户端取消，与浏览器端点保持同样的语义。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), scheduleRunTimeout)
+	defer cancel()
+	run, err := a.schedules.RunNow(ctx, p.UserID, sch.ID)
+	if err != nil {
+		if errors.Is(err, schedule.ErrScheduleNotFound) {
+			writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+			return
+		}
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	writeCtlData(w, ctlRunOf(run))
 }
 
 // projectVisibleOnNode 判断项目是否出现在该节点的索引里；计划只对本节点可见。
