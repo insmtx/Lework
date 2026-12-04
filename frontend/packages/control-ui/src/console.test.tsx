@@ -175,6 +175,33 @@ describe("ControlConsole", () => {
 		await waitFor(() => expect(screen.queryByText("需要执行命令")).toBeNull());
 	});
 
+	it("地址里的会话变化会切换当前会话", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "写文档",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
+
+		const { rerender } = render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
+
+		// 朗读提示条跳回原文只改地址，不经过侧栏点击。
+		rerender(<ControlConsole initialNodeID="n1" initialSessionID="s2" />);
+
+		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s2"));
+	});
+
 	it("侧栏归档按钮写入偏好", async () => {
 		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
 		fireEvent.click(await screen.findByLabelText("归档会话"));

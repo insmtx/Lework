@@ -6,11 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
-import { markRead, readWatermarks } from "./read-state";
-import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
+import { notifyCompletion, resetNotificationBadge } from "./notifications";
+import { markRead, readWatermarks } from "./read-state";
 import { affectsOverview, overviewStatesByNode } from "./session-state";
 import { useSessionArchive } from "./sessions/use-session-archive";
 import { useWorkspaceSessions } from "./sessions/use-workspace-sessions";
@@ -115,6 +115,23 @@ export function ControlConsole({
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
+
+	// 宿主地址变化（例如点朗读提示条跳回原文）要同步选中项：侧栏点击只改内部状态。
+	const lastInitialNodeID = useRef(initialNodeID);
+	useEffect(() => {
+		if (initialNodeID === lastInitialNodeID.current) return;
+		lastInitialNodeID.current = initialNodeID;
+		if (initialNodeID) setSelectedNodeID(initialNodeID);
+	}, [initialNodeID]);
+
+	const lastInitialSessionID = useRef(initialSessionID);
+	useEffect(() => {
+		if (initialSessionID === lastInitialSessionID.current) return;
+		lastInitialSessionID.current = initialSessionID;
+		if (!initialSessionID) return;
+		setSelectedSessionID(initialSessionID);
+		setMobilePane("session");
+	}, [initialSessionID]);
 
 	// 已读水位只在挂载时读一次，避免 SSR 与客户端首帧不一致。
 	useEffect(() => setWatermarks(readWatermarks()), []);
@@ -556,7 +573,13 @@ export function ControlConsole({
 		message?: string,
 	) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
-		await client.replyPermission(selectedNodeID, selectedSessionID, permission.id, decision, message);
+		await client.replyPermission(
+			selectedNodeID,
+			selectedSessionID,
+			permission.id,
+			decision,
+			message,
+		);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
 		setMessagesRefresh((value) => value + 1);
 	};
