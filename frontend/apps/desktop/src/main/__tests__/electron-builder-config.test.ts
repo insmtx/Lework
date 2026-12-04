@@ -49,6 +49,13 @@ describe("electron-builder 桌面图标与资源配置", () => {
 		);
 	});
 
+	it("应将 lework sidecar 复制到安装目录的 bin 子目录", () => {
+		const config = readFileSync(builderConfigPath, "utf8");
+
+		// 中文注释：主进程按 process.resourcesPath/bin 查找 sidecar，打包时必须把 build-bin 复制到该目录。
+		expect(config).toMatch(/extraResources:[\s\S]*from:\s*build-bin[\s\S]*to:\s*bin\b/);
+	});
+
 	it("Windows NSIS 应保留默认运行中确认，并用映像名强杀避免手动关闭兜底", () => {
 		const config = readFileSync(builderConfigPath, "utf8");
 		const installerScript = readFileSync(resolve(__dirname, "../../../nsis/installer.nsh"), "utf8");
