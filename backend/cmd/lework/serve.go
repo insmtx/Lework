@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -187,51 +188,73 @@ type controlPlaneRuntime struct {
 	bus io.Closer
 }
 
-// openControlPlane 校验配置、打开共享存储与集群总线并装配控制面。
+// openControlPlane 校验配置、打开存储与事件总线并装配控制面。
 //
-// 控制面的运行路径只有这一条：PostgreSQL 保证节点数据跨实例共享，NATS
-// 负责事件扇出与跨实例请求，缺一不可。任一环节失败时按打开顺序回滚，
-// 错误信息绝不拼接 URL（URL 可能内嵌账号密码）。
+// 本地模式（cfg.Local）使用 SQLite 与进程内总线，不依赖 NATS/PostgreSQL；
+// 集群模式保持 PostgreSQL + NATS 的共享存储与事件扇出。任一环节失败时按
+// 打开顺序回滚，错误信息绝不拼接 URL（URL 可能内嵌账号密码）。
 func openControlPlane(cfg controlplaneconfig.Config) (*controlPlaneRuntime, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("control plane config: %w", err)
 	}
-	if err := cfg.ValidateCluster(); err != nil {
-		return nil, fmt.Errorf("control plane cluster config: %w", err)
-	}
-	if cfg.Database == nil {
-		return nil, errors.New("control plane database config is required")
-	}
-	if cfg.NATS == nil {
-		return nil, errors.New("control plane nats config is required")
+
+	var (
+		st   *store.Store
+		bus  io.Closer
+		deps controlplane.Deps
+	)
+
+	if cfg.Local {
+		// 本地模式只跳过集群依赖校验，其余启动参数仍由 Validate 校验。
+		if strings.TrimSpace(cfg.DBPath) == "" {
+			return nil, errors.New("control plane db path is required in local mode")
+		}
+
+		var err error
+		st, err = store.Open(cfg.DBPath)
+		if err != nil {
+			return nil, fmt.Errorf("open control plane store: %w", err)
+		}
+
+		mem := mq.NewMemory()
+		bus = mem
+		deps = controlplane.Deps{Bus: mem, Core: mem, CoreSub: mem, Request: mem, Pull: mem}
+		logs.Infof("control plane: local mode: SQLite + in-process bus")
+	} else {
+		if err := cfg.ValidateCluster(); err != nil {
+			return nil, fmt.Errorf("control plane cluster config: %w", err)
+		}
+		if cfg.Database == nil {
+			return nil, errors.New("control plane database config is required")
+		}
+		if cfg.NATS == nil {
+			return nil, errors.New("control plane nats config is required")
+		}
+
+		var err error
+		st, err = store.OpenPostgres(*cfg.Database)
+		if err != nil {
+			return nil, fmt.Errorf("open control plane store: %w", err)
+		}
+
+		if user, created, err := bootstrap.EnsureAdmin(context.Background(), st); err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("bootstrap admin: %w", err)
+		} else if created {
+			logs.Warnf("control plane: created default admin %q with password %q; change it in the app or via POST /api/auth/password",
+				user.Email, bootstrap.DefaultAdminPassword)
+		}
+
+		natsBus, err := mq.NewNATS(cfg.NATS.URL)
+		if err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("connect control plane bus: %w", err)
+		}
+		bus = natsBus
+		deps = controlplane.Deps{Bus: natsBus, Core: natsBus, CoreSub: natsBus, Request: natsBus, Pull: natsBus}
 	}
 
-	st, err := store.OpenPostgres(*cfg.Database)
-	if err != nil {
-		return nil, fmt.Errorf("open control plane store: %w", err)
-	}
-
-	if user, created, err := bootstrap.EnsureAdmin(context.Background(), st); err != nil {
-		_ = st.Close()
-		return nil, fmt.Errorf("bootstrap admin: %w", err)
-	} else if created {
-		logs.Warnf("control plane: created default admin %q with password %q; change it in the app or via POST /api/auth/password",
-			user.Email, bootstrap.DefaultAdminPassword)
-	}
-
-	bus, err := mq.NewNATS(cfg.NATS.URL)
-	if err != nil {
-		_ = st.Close()
-		return nil, fmt.Errorf("connect control plane bus: %w", err)
-	}
-
-	srv, err := controlplane.New(cfg, st, controlplane.Deps{
-		Bus:     bus,
-		Core:    bus,
-		CoreSub: bus,
-		Request: bus,
-		Pull:    bus,
-	})
+	srv, err := controlplane.New(cfg, st, deps)
 	if err != nil {
 		_ = bus.Close()
 		_ = st.Close()
