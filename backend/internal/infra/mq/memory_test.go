@@ -249,6 +249,47 @@ func TestPublishCoreDropsWhenNoSubscriber(t *testing.T) {
 	}
 }
 
+// TestPublishCoreMatchesSingleTokenWildcard 证明订阅 "cp.node.*.close" 能收到
+// 单个节点 ID 的关闭通知——单机模式下控制面就是靠这条订阅跨实例转发。
+func TestPublishCoreMatchesSingleTokenWildcard(t *testing.T) {
+	bus := NewMemory()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	var received int32
+	go func() {
+		errCh <- bus.SubscribeCore(ctx, "cp.node.*.close", "", func(_ context.Context, payload []byte) []byte {
+			atomic.AddInt32(&received, 1)
+			if string(payload) != "n1" {
+				t.Errorf("payload = %q, want %q", payload, "n1")
+			}
+			return nil
+		})
+	}()
+	waitForSubscribers(t, bus, 1, func() int {
+		_, _, coreSubs := bus.subscriberCounts()
+		return coreSubs
+	})
+
+	if err := bus.PublishCore(context.Background(), "cp.node.n1.close", []byte("n1")); err != nil {
+		t.Fatalf("PublishCore() failed: %v", err)
+	}
+	if got := atomic.LoadInt32(&received); got != 1 {
+		t.Fatalf("handler called %d times, want 1", got)
+	}
+
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("SubscribeCore returned %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SubscribeCore did not return after cancel")
+	}
+}
+
 // TestCloseIsIdempotent 证明重复关闭不会报错。
 func TestCloseIsIdempotent(t *testing.T) {
 	bus := NewMemory()
@@ -260,7 +301,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestMatchSubject 钉住 subject 匹配规则：精确分段与尾部 > 通配。
+// TestMatchSubject 钉住 subject 匹配规则：精确分段、单段 * 与尾部 > 通配。
 func TestMatchSubject(t *testing.T) {
 	tests := []struct {
 		pattern string
@@ -275,6 +316,12 @@ func TestMatchSubject(t *testing.T) {
 		{pattern: "cp.events.node.n1", subject: "cp.events.node.n1.extra", want: false},
 		{pattern: "a.>", subject: "a", want: false},
 		{pattern: ">", subject: "a", want: true},
+		// * 只匹配恰好一段，不能吞掉或多吞分段。
+		{pattern: "cp.node.*.close", subject: "cp.node.n1.close", want: true},
+		{pattern: "cp.node.*.close", subject: "cp.node.n1.extra.close", want: false},
+		{pattern: "cp.node.*.close", subject: "cp.node.close", want: false},
+		{pattern: "a.*", subject: "a.b", want: true},
+		{pattern: "a.*", subject: "a", want: false},
 	}
 
 	for _, tt := range tests {

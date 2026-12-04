@@ -361,8 +361,9 @@ func (b *MemoryBus) removeCoreSubLocked(target *coreSub) {
 
 // matchSubject 判断 subject 是否匹配 pattern。
 //
-// 只支持两种形式，够控制面使用：精确分段匹配，以及尾部 > 通配（匹配一个
-// 或多个后续分段，因此 "a.>" 不匹配 "a"）。
+// 支持三种形式，够控制面使用：精确分段匹配、单段 * 通配（恰好一段，不会吞
+// 掉多段或零段），以及尾部 > 通配（匹配一个或多个后续分段，因此 "a.>" 不
+// 匹配 "a"）。
 func matchSubject(pattern, subject string) bool {
 	patternParts := strings.Split(pattern, ".")
 	subjectParts := strings.Split(subject, ".")
@@ -379,6 +380,9 @@ func matchSubject(pattern, subject string) bool {
 	}
 
 	for i := 0; i < fixed; i++ {
+		if patternParts[i] == "*" {
+			continue
+		}
 		if patternParts[i] != subjectParts[i] {
 			return false
 		}
