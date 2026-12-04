@@ -15,6 +15,9 @@ asar: true
 compression: maximum
 # 中文注释：协议 PDF 需要复制到安装目录的 resources 根目录，匹配主进程中的 process.resourcesPath 访问逻辑。
 extraResources:
+  # 中文注释：lework sidecar 由 scripts/prepare-local-backend.mjs 生成，主进程按 resources/bin 查找。
+  - from: build-bin
+    to: bin
   - from: resources/terms-of-service.pdf
     to: terms-of-service.pdf
   - from: resources/privacy-policy.pdf

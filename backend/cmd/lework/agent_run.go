@@ -482,8 +482,8 @@ func runAgent(ctx context.Context, configPath string, configExplicit bool, opts 
 	if strings.TrimSpace(cfg.ControlPlaneURL) == "" {
 		return fmt.Errorf("control plane url is not configured: pass --control-plane-url or set control_plane_url in %s", configPath)
 	}
-	// 没写 workspace_roots 时沿用组合模式的默认目录；显式目录不受影响。
-	if err := applyDefaultWorkspaceRoots(cfg); err != nil {
+	// 独立 agent 不进入本地模式，默认目录仍是 /opt；显式目录不受影响。
+	if err := applyDefaultWorkspaceRoots(cfg, false); err != nil {
 		return fmt.Errorf("%w (set workspace_roots in %s or pass --workspace-root)", err, configPath)
 	}
 	// agentdconfig.Load fills defaults but deliberately does not validate; the

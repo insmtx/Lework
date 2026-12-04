@@ -311,12 +311,17 @@ func OpenPostgres(cfg appconfig.DatabaseConfig) (*Store, error) {
 	return &Store{db: database}, nil
 }
 
-// sqliteDSN 返回打开的 DSN。文件库原样使用；内存库改用带唯一名称的共享
+// sqliteDSN 返回打开的 DSN。文件库追加并发相关的 pragma，避免调度器、事件网关
+// 与 HTTP 请求同时写入时直接报 database is locked；内存库改用带唯一名称的共享
 // 缓存 DSN，避免连接池中每条连接各自得到一个独立空库，同时保证不同 Store
-// 之间互不干扰。
+// 之间互不干扰。内存库不设文件 pragma：WAL 对内存库没有意义。
 func sqliteDSN(path string) (string, error) {
 	if path != ":memory:" {
-		return path, nil
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		return path + sep + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", nil
 	}
 
 	buf := make([]byte, 8)

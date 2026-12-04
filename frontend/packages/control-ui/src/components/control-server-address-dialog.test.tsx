@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const storeMocks = vi.hoisted(() => ({
+	clearServerBaseURL: vi.fn(),
 	readServerAddress: vi.fn(),
 	testServerConnection: vi.fn(),
 	saveServerBaseURL: vi.fn(),
@@ -23,6 +24,7 @@ describe("ControlServerAddressDialog", () => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.stubGlobal("location", { reload });
 		reload.mockClear();
+		storeMocks.clearServerBaseURL.mockReset();
 		storeMocks.readServerAddress.mockReset();
 		storeMocks.readServerAddress.mockResolvedValue(null);
 		storeMocks.testServerConnection.mockReset();
@@ -35,6 +37,7 @@ describe("ControlServerAddressDialog", () => {
 	afterEach(() => {
 		act(() => root.unmount());
 		container.remove();
+		delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 		vi.unstubAllGlobals();
 	});
 
@@ -70,6 +73,7 @@ describe("ControlServerAddressDialog", () => {
 
 		expect(storeMocks.testServerConnection).toHaveBeenCalledWith("https://cp.example.com");
 		expect(storeMocks.saveServerBaseURL).toHaveBeenCalledWith("https://cp.example.com/v1");
+		expect(storeMocks.clearServerBaseURL).not.toHaveBeenCalled();
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 		expect(onSaved).toHaveBeenCalledTimes(1);
 		expect(reload).not.toHaveBeenCalled();
@@ -146,5 +150,70 @@ describe("ControlServerAddressDialog", () => {
 		const input = document.querySelector<HTMLInputElement>("#control-server-address");
 		expect(input?.value).toBe("");
 		expect(document.body.textContent).not.toContain("服务返回异常状态（HTTP 502）");
+	});
+
+	it("shows the local backend button only when the bridge reports availability", async () => {
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend: vi.fn(),
+		};
+		await openDialog(vi.fn());
+		expect(document.body.textContent).toContain("使用本机内置服务");
+
+		delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
+		await openDialog(vi.fn());
+		expect(document.body.textContent).not.toContain("使用本机内置服务");
+	});
+
+	it("uses the local backend, clears the stored address and calls onSaved", async () => {
+		const useLocalBackend = vi.fn().mockResolvedValue(undefined);
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend,
+		};
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		const button = [...document.querySelectorAll("button")].find((item) =>
+			item.textContent?.includes("使用本机内置服务"),
+		);
+		await act(async () => {
+			button?.click();
+		});
+
+		expect(useLocalBackend).toHaveBeenCalledTimes(1);
+		expect(storeMocks.clearServerBaseURL).toHaveBeenCalledTimes(1);
+		// 必须先清地址再回调：onSaved 里的 reload 会读取 localStorage 并上报地址。
+		const clearOrder = storeMocks.clearServerBaseURL.mock.invocationCallOrder[0] ?? Number.NaN;
+		const savedOrder = onSaved.mock.invocationCallOrder[0] ?? Number.NaN;
+		expect(clearOrder).toBeLessThan(savedOrder);
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(onSaved).toHaveBeenCalledTimes(1);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it("keeps the dialog open and shows the error when the local backend fails", async () => {
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend: vi.fn().mockRejectedValue(new Error("端口被占用，无法启动本机服务")),
+		};
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		const button = [...document.querySelectorAll("button")].find((item) =>
+			item.textContent?.includes("使用本机内置服务"),
+		);
+		await act(async () => {
+			button?.click();
+		});
+
+		expect(document.body.textContent).toContain("端口被占用，无法启动本机服务");
+		expect(storeMocks.saveServerBaseURL).not.toHaveBeenCalled();
+		expect(storeMocks.clearServerBaseURL).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
 	});
 });

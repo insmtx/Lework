@@ -18,6 +18,7 @@ export { authApi } from "./authApi";
 export { apiClient } from "./client";
 export {
 	API_BASE_URL,
+	clearServerBaseURL,
 	hasPrivateServerConfiguration,
 	isPrivateDeployment,
 	normalizeAPIBaseURL,

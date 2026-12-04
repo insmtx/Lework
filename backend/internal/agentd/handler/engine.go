@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -300,6 +301,9 @@ func (h *Handler) listSessionsMerged(ctx context.Context, directory string) ([]o
 			continue
 		}
 		for _, session := range listed {
+			if session.Directory != "" && filepath.Clean(session.Directory) == filepath.Clean(h.routerDirectory()) {
+				continue
+			}
 			if session.Engine == "" {
 				session.Engine = name
 			}

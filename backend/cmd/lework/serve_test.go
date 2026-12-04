@@ -123,6 +123,20 @@ func TestServeConfigFlagDefaults(t *testing.T) {
 	}
 }
 
+func TestLocalBackendFlagsOnRootAndServe(t *testing.T) {
+	commands := map[string]*cobra.Command{"root": newRootCommand(), "serve": newServeCommand()}
+	for label, cmd := range commands {
+		local := cmd.Flags().Lookup("local")
+		if local == nil || local.DefValue != "false" {
+			t.Fatalf("%s: --local missing or wrong default", label)
+		}
+		db := cmd.Flags().Lookup("db")
+		if db == nil || db.DefValue != controlplaneconfig.DefaultDBPath() {
+			t.Fatalf("%s: --db default = %v", label, db)
+		}
+	}
+}
+
 // TestDeprecatedPairingFlagsSurviveAsHiddenNoOps 保证旧的 systemd 单元与脚本
 // 不会因为启动配对参数消失而报 unknown flag；三个参数都必须存在且隐藏。
 func TestDeprecatedPairingFlagsSurviveAsHiddenNoOps(t *testing.T) {

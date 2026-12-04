@@ -103,6 +103,10 @@ Use "lework [command] --help" for more information about a command.`,
 		"NATS URL for cluster event fan-out (defaults to nats.url in the config file)")
 	flags.StringVar(&databaseURL, "database-url", "",
 		"PostgreSQL URL shared by control plane instances (defaults to database.url in the config file)")
+	flags.BoolVar(&opts.serve.Local, "local", false,
+		"run control plane with SQLite and an in-process bus (no NATS/PostgreSQL)")
+	flags.StringVar(&opts.serve.DBPath, "db", controlplaneconfig.DefaultDBPath(),
+		"SQLite database path for --local")
 	addDeprecatedPairingFlags(root)
 	flags.StringVar(&opts.agent.configPath, "agent-config", defaultAgentConfigPath(),
 		"path to agent.yaml (defaults to the platform default location)")

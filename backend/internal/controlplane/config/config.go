@@ -53,9 +53,10 @@ const (
 type Config struct {
 	// ListenAddr 是 HTTP 监听地址，格式为 host:port；默认建议回环，非回环需配合鉴权。
 	ListenAddr string
-	// DBPath 仅用于测试与向后兼容的配置结构：生产运行路径使用
-	// PostgreSQL（见 Database），控制面启动后不会再读取这个字段。
+	// DBPath 是本地模式使用的 SQLite 文件路径；集群模式忽略。
 	DBPath string
+	// Local 表示单机模式：SQLite + 进程内总线，不连接 NATS/PostgreSQL。
+	Local bool
 	// EnrollmentToken 是节点注册时出示的令牌，属于机密信息，不可写入日志或错误。
 	EnrollmentToken string
 	// RequestTimeout 是处理单次节点请求的超时。

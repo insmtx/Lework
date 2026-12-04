@@ -76,6 +76,9 @@ lework-storage/
 .dsh/
 backend/lework
 
+# 桌面安装包内置的 lework sidecar，由 scripts/prepare-local-backend.mjs 生成。
+frontend/apps/desktop/build-bin/
+
 # Control plane browser export is generated before a release build.
 frontend/apps/control-plane/.next/
 frontend/apps/control-plane/out/

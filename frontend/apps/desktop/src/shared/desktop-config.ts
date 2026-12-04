@@ -7,6 +7,8 @@
 export interface DesktopConfig {
 	apiBaseURL?: string;
 	controlPlaneBaseURL?: string;
+	/** 使用本机 sidecar 还是远程控制面；缺省表示尚未迁移。 */
+	backend?: "local" | "remote";
 	/** 旧 file:// origin 的 localStorage 是否已经迁移过。 */
 	migratedFromFileOrigin?: boolean;
 }
@@ -14,10 +16,14 @@ export interface DesktopConfig {
 export const desktopGetServerAddressChannel = "lework-desktop:get-server-address";
 export const desktopSetApiBaseURLChannel = "lework-desktop:set-api-base-url";
 export const desktopTestServerConnectionChannel = "lework-desktop:test-server-connection";
+export const desktopLocalBackendAvailableChannel = "lework-desktop:local-backend-available";
+export const desktopUseLocalBackendChannel = "lework-desktop:use-local-backend";
 
 /** DesktopConfigApi 是渲染层可用的本地源配置能力。 */
 export interface DesktopConfigApi {
 	getServerAddress(): Promise<string>;
 	setApiBaseURL(url: string): Promise<void>;
 	testServerConnection(url: string): Promise<string>;
+	isLocalBackendAvailable(): Promise<boolean>;
+	useLocalBackend(): Promise<void>;
 }
