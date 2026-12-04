@@ -68,6 +68,9 @@ The control plane stores node data in PostgreSQL and fans events out over
 NATS. Configure them with --nats-url / --database-url or the top-level
 nats: / database: sections of --config; startup fails without both.
 
+Pass --local to run with SQLite and an in-process bus instead: NATS and
+PostgreSQL are not required, and --db sets the SQLite database path.
+
 Examples:
   lework serve --enrollment-token <token>
   lework serve token
@@ -104,6 +107,10 @@ Examples:
 		"NATS URL for cluster event fan-out (defaults to nats.url in the config file)")
 	flags.StringVar(&databaseURL, "database-url", "",
 		"PostgreSQL URL shared by control plane instances (defaults to database.url in the config file)")
+	flags.BoolVar(&cfg.Local, "local", false,
+		"run control plane with SQLite and an in-process bus (no NATS/PostgreSQL)")
+	flags.StringVar(&cfg.DBPath, "db", controlplaneconfig.DefaultDBPath(),
+		"SQLite database path for --local")
 	addDeprecatedPairingFlags(cmd)
 
 	// The token is a secret: keep the value initialized from the environment
