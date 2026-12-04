@@ -1,3 +1,4 @@
+import { applyCommandToken, applySkillToken, type Catalog } from "@lework/api";
 import { type ComponentRef, type Ref, useCallback, useEffect, useState } from "react";
 import {
 	Keyboard,
@@ -13,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { PickedAttachment } from "../composer/attachments";
 import { keyboardOverlap } from "../composer/keyboard";
+import { SkillCommandSheet } from "../composer/skill-command-sheet";
 import type { Theme } from "../theme/theme";
 import { useTheme, useThemedStyles } from "../theme/use-theme";
 import { BrandSpinner } from "./loading";
@@ -48,6 +50,8 @@ export interface GlobalComposerProps {
 	onPickEngine?: () => void;
 	/** 会话页用它把光标预置到输入框；其它页面不传。 */
 	inputRef?: Ref<ComponentRef<typeof TextInput>>;
+	/** 当前目录的技能与命令；没有时隐藏选择按钮。 */
+	catalog?: Catalog;
 }
 
 /**
@@ -64,6 +68,10 @@ export function GlobalComposer(props: GlobalComposerProps) {
 	const canSend =
 		!disabled && !props.sending && (props.value.trim() !== "" || props.attachments.length > 0);
 	const baseBottom = Math.max(insets.bottom, 8);
+	const [skillOpen, setSkillOpen] = useState(false);
+	const hasCatalog = Boolean(
+		props.catalog && (props.catalog.skills.length > 0 || props.catalog.commands.length > 0),
+	);
 
 	// 输入法让出的额外高度。不用 KeyboardAvoidingView：它只在键盘事件到来时更新，
 	// 而页面常常是在键盘已经打开时挂载的（首页发送后直接 router.push 到会话页），
@@ -162,6 +170,16 @@ export function GlobalComposer(props: GlobalComposerProps) {
 				>
 					<Text style={styles.attachText}>＋</Text>
 				</Pressable>
+				{hasCatalog ? (
+					<Pressable
+						disabled={disabled}
+						onPress={() => setSkillOpen(true)}
+						style={[styles.attach, disabled && styles.sendDisabled]}
+						accessibilityLabel="选择技能或命令"
+					>
+						<Text style={styles.commandText}>/</Text>
+					</Pressable>
+				) : null}
 				<TextInput
 					ref={props.inputRef}
 					style={styles.input}
@@ -187,6 +205,15 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					)}
 				</Pressable>
 			</View>
+			<SkillCommandSheet
+				visible={skillOpen}
+				catalog={props.catalog}
+				onPickCommand={(name) =>
+					props.onChangeText(applyCommandToken(props.value, name, props.catalog?.commands ?? []))
+				}
+				onPickSkill={(id) => props.onChangeText(applySkillToken(props.value, id))}
+				onClose={() => setSkillOpen(false)}
+			/>
 		</View>
 	);
 }
@@ -231,6 +258,7 @@ function createStyles(theme: Theme) {
 			backgroundColor: colors.surfaceMuted,
 		},
 		attachText: { fontSize: 20, lineHeight: 22, color: colors.textSecondary },
+		commandText: { fontSize: 18, lineHeight: 22, color: colors.textSecondary },
 		input: {
 			flex: 1,
 			minHeight: 40,

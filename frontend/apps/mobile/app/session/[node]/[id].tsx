@@ -1,4 +1,4 @@
-import { attachmentNote, type PendingPermission, type Session } from "@lework/api";
+import { attachmentNote, type PendingPermission, parseCommand, type Session } from "@lework/api";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
 	type ComponentRef,
@@ -42,6 +42,7 @@ import { useSession } from "../../../src/session/use-session";
 import { selectSiblingSessions } from "../../../src/sessions/select";
 import { useNodeSessions } from "../../../src/sessions/use-node-sessions";
 import { formatRelativeTime } from "../../../src/sidebar/model";
+import { useCatalog } from "../../../src/skills/use-catalog";
 import type { Theme } from "../../../src/theme/theme";
 import { useThemePreference } from "../../../src/theme/theme-context";
 import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
@@ -258,6 +259,14 @@ export default function SessionScreen() {
 	const messageDirectory =
 		current?.directory || (project ? projectDirectoryOnNode(project, nodeID) : "");
 
+	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
+	const { catalog } = useCatalog(
+		catalogClient,
+		nodeID,
+		messageDirectory || undefined,
+		Boolean(current) && sessionEngine(current ?? {}) === "opencode",
+	);
+
 	// 顶栏圆点标识当前会话属于哪台电脑；颜色只做机器身份，不替代状态。
 	const nodeColor = useMemo(
 		() => nodeColorSwatch(projects.nodes.find((node) => node.id === nodeID)?.color),
@@ -379,6 +388,8 @@ export default function SessionScreen() {
 	const submit = async () => {
 		const text = draft.trim();
 		if ((text === "" && attachments.length === 0) || sendingRef.current) return;
+		const command = parseCommand(text, catalog?.commands ?? []);
+		const body = command ? command.rest : text;
 		setActionError(null);
 		// 上传期间同步锁住发送按钮，避免重复点击把同一份附件传两遍。
 		sendingRef.current = true;
@@ -386,7 +397,7 @@ export default function SessionScreen() {
 		// 主动发言后回到最新一条，即使刚才正在往上翻历史。
 		followLatest();
 		try {
-			let outgoing = text;
+			let outgoing = body;
 			if (attachments.length > 0) {
 				if (!settings) throw new Error("未连接");
 				if (!messageDirectory) throw new Error("会话没有工作目录");
@@ -396,10 +407,10 @@ export default function SessionScreen() {
 					messageDirectory,
 					attachments,
 				);
-				outgoing = text + attachmentNote(paths);
+				outgoing = body + attachmentNote(paths);
 			}
 			await runSend(
-				() => send(outgoing),
+				() => send(outgoing, command?.name),
 				() => {
 					setDraft("");
 					setAttachments([]);
@@ -599,6 +610,7 @@ export default function SessionScreen() {
 				attachments={attachments}
 				onPickAttachments={() => void pickFiles()}
 				onRemoveAttachment={removeAttachment}
+				catalog={catalog}
 			/>
 
 			<Modal

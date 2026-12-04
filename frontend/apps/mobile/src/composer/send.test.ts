@@ -62,3 +62,41 @@ describe("sendToProject", () => {
 		expect(client.sendPrompt).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("sendToProject 命令", () => {
+	it("有命令名时先上传附件，再建会话并调用 sendCommand", async () => {
+		vi.mocked(uploadAttachments).mockResolvedValue(["a.txt"]);
+		const calls: string[] = [];
+		const client = {
+			createSession: vi.fn(async () => {
+				calls.push("create");
+				return { id: "s1" };
+			}),
+			sendCommand: vi.fn(async (_n: string, _s: string, _c: string, text: string) => {
+				calls.push("command");
+				expect(text).toBe("HEAD~1\n\n已上传到项目根目录：a.txt");
+			}),
+			sendPrompt: vi.fn(),
+		} as unknown as ApiClient;
+
+		await sendToProject(
+			client,
+			"n1",
+			"/w",
+			"HEAD~1",
+			"k1",
+			[{ uri: "file:///a.txt", name: "a.txt" }],
+			"opencode",
+			"review",
+		);
+
+		expect(calls).toEqual(["create", "command"]);
+		expect(client.sendCommand).toHaveBeenCalledWith(
+			"n1",
+			"s1",
+			"review",
+			"HEAD~1\n\n已上传到项目根目录：a.txt",
+		);
+		expect(client.sendPrompt).not.toHaveBeenCalled();
+	});
+});
