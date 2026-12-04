@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -81,5 +83,112 @@ func TestRoutePromptCarriesCandidatesAndDefaultsToInbox(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q: %s", want, prompt)
 		}
+	}
+}
+
+func TestRouteTaskRunsInRouterDirectoryAndDeletesSession(t *testing.T) {
+	oc := &fakeOpenCode{
+		projects:      []opencode.Project{{ID: "p1", Canonical: "/w/billing"}},
+		createSession: opencode.Session{ID: "tmp"},
+		messages: []opencode.Message{
+			{Role: "assistant", Text: `{"target":"project","directory":"/w/billing"}`},
+			{Role: "idle", Outcome: "succeeded"},
+		},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
+	if got.Target != "project" || got.Directory != "/w/billing" {
+		t.Fatalf("got %+v", got)
+	}
+	if oc.createdDirectory != h.routerDirectory() {
+		t.Fatalf("created in %q, want router dir %q", oc.createdDirectory, h.routerDirectory())
+	}
+	if oc.promptSessionID != "tmp" || oc.messagesLimit != 20 {
+		t.Fatalf("prompt=%q limit=%d", oc.promptSessionID, oc.messagesLimit)
+	}
+	if oc.deleteSessionID != "tmp" {
+		t.Fatalf("temp session not deleted: %q", oc.deleteSessionID)
+	}
+}
+
+func TestRouteTaskFallsBackWhenNoProjects(t *testing.T) {
+	oc := &fakeOpenCode{}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "随便问问"})
+	if got.Target != "inbox" {
+		t.Fatalf("got %+v", got)
+	}
+	if oc.createCalls != 0 {
+		t.Fatalf("created %d sessions without candidates", oc.createCalls)
+	}
+}
+
+func TestRouteTaskFallsBackOnFailedIdle(t *testing.T) {
+	oc := &fakeOpenCode{
+		projects:      []opencode.Project{{ID: "p1", Canonical: "/w/billing"}},
+		createSession: opencode.Session{ID: "tmp"},
+		messages: []opencode.Message{
+			{Role: "assistant", Text: "partial"},
+			{Role: "idle", Outcome: "failed"},
+		},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
+	if got.Target != "inbox" {
+		t.Fatalf("got %+v", got)
+	}
+	if oc.deleteSessionID != "tmp" {
+		t.Fatalf("temp session not deleted: %q", oc.deleteSessionID)
+	}
+}
+
+func TestRouteTaskDeletesSessionOnPromptError(t *testing.T) {
+	oc := &fakeOpenCode{
+		projects:      []opencode.Project{{ID: "p1", Canonical: "/w/billing"}},
+		createSession: opencode.Session{ID: "tmp"},
+		promptErr:     context.DeadlineExceeded,
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
+	if got.Target != "inbox" {
+		t.Fatalf("got %+v", got)
+	}
+	if oc.deleteSessionID != "tmp" {
+		t.Fatalf("temp session not deleted: %q", oc.deleteSessionID)
+	}
+}
+
+func TestHandleDispatchesTaskRoute(t *testing.T) {
+	oc := &fakeOpenCode{
+		projects:      []opencode.Project{{ID: "p1", Canonical: "/w/billing"}},
+		createSession: opencode.Session{ID: "tmp"},
+		messages: []opencode.Message{
+			{Role: "assistant", Text: `{"target":"inbox"}`},
+			{Role: "idle", Outcome: "succeeded"},
+		},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	params, err := json.Marshal(TaskRouteParams{Directory: "/w", Text: "今天天气"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := h.Handle(context.Background(), "task.route", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := result.(TaskRouteResult); !ok || got.Target != "inbox" {
+		t.Fatalf("got %#v", result)
+	}
+}
+
+func TestIsRouterSession(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	h.trackRouterSession("tmp")
+	if !h.IsRouterSession("tmp") {
+		t.Fatal("tracked session not reported")
+	}
+	h.untrackRouterSession("tmp")
+	if h.IsRouterSession("tmp") {
+		t.Fatal("untracked session still reported")
 	}
 }

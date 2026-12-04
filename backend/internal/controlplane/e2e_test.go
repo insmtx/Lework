@@ -305,6 +305,8 @@ func (c *countingOpenCode) Messages(context.Context, string, int, string) (openc
 	return opencode.MessagePage{Messages: c.messageList()}, nil
 }
 
+func (c *countingOpenCode) Wait(context.Context, string) error { return nil }
+
 // ReplyPermission 是空实现：本测试不产生权限请求。
 func (c *countingOpenCode) ReplyPermission(context.Context, string, string, string, string) error {
 	return nil

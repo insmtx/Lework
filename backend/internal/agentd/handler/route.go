@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
@@ -27,10 +30,94 @@ type TaskRouteResult struct {
 
 const (
 	routePromptTextLimit = 4000
+	routeMessagesLimit   = 20
+	routeTimeout         = 8 * time.Second
 	routeInbox           = "inbox"
 	routeProject         = "project"
 	routeNew             = "new"
 )
+
+// routerDirectory is where hidden routing sessions live. It is inside the first
+// workspace root so OpenCode can serve it, and filtered out of every listing.
+func (h *Handler) routerDirectory() string {
+	if len(h.workspaceRoots) == 0 {
+		return filepath.Join(os.TempDir(), "lework-route")
+	}
+	return filepath.Join(h.workspaceRoots[0], ".lework", "route")
+}
+
+// trackRouterSession marks a session as internal. The runner uses
+// IsRouterSession to drop its events instead of forwarding them to the UI.
+func (h *Handler) trackRouterSession(sessionID string) {
+	h.routerMu.Lock()
+	h.routerSessions[sessionID] = struct{}{}
+	h.routerMu.Unlock()
+}
+
+func (h *Handler) untrackRouterSession(sessionID string) {
+	h.routerMu.Lock()
+	delete(h.routerSessions, sessionID)
+	h.routerMu.Unlock()
+}
+
+// IsRouterSession reports whether sessionID belongs to the hidden router.
+func (h *Handler) IsRouterSession(sessionID string) bool {
+	h.routerMu.Lock()
+	defer h.routerMu.Unlock()
+	_, ok := h.routerSessions[sessionID]
+	return ok
+}
+
+// routeTask asks a throwaway OpenCode session where a task belongs. Every
+// failure falls back to inbox: routing is an optimization, never a gate.
+func (h *Handler) routeTask(ctx context.Context, p TaskRouteParams) TaskRouteResult {
+	inbox := TaskRouteResult{Target: routeInbox}
+	if strings.TrimSpace(p.Text) == "" {
+		return inbox
+	}
+	ctx, cancel := context.WithTimeout(ctx, routeTimeout)
+	defer cancel()
+
+	projects, err := h.opencode.ListProjects(ctx)
+	if err != nil {
+		return inbox
+	}
+	candidates := filterRouteCandidates(projects, p.Directory, h.routerDirectory())
+	if len(candidates) == 0 {
+		return inbox
+	}
+
+	routerDir := h.routerDirectory()
+	if err := os.MkdirAll(routerDir, 0o700); err != nil {
+		return inbox
+	}
+	session, err := h.opencode.CreateSession(ctx, routerDir)
+	if err != nil || session.ID == "" {
+		return inbox
+	}
+	h.trackRouterSession(session.ID)
+	defer func() {
+		h.untrackRouterSession(session.ID)
+		// 删除失败不影响已经给出的答案；用 WithoutCancel 保证清理不被超时打断。
+		_ = h.opencode.DeleteSession(context.WithoutCancel(ctx), session.ID)
+	}()
+
+	if _, err := h.opencode.Prompt(ctx, session.ID, routePrompt(p.Text, p.Directory, candidates)); err != nil {
+		return inbox
+	}
+	if err := h.opencode.Wait(ctx, session.ID); err != nil {
+		return inbox
+	}
+	page, err := h.opencode.Messages(ctx, session.ID, routeMessagesLimit, "")
+	if err != nil {
+		return inbox
+	}
+	reply, ok := lastAssistantText(page.Messages)
+	if !ok {
+		return inbox
+	}
+	return parseRouteDecision(reply, candidates)
+}
 
 // filterRouteCandidates drops directories the model must never be offered:
 // the default inbox itself and the agent's internal router directory.

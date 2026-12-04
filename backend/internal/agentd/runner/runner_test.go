@@ -116,6 +116,8 @@ func (stubOpenCode) Messages(context.Context, string, int, string) (opencode.Mes
 	return opencode.MessagePage{}, nil
 }
 
+func (stubOpenCode) Wait(context.Context, string) error { return nil }
+
 func (stubOpenCode) ReplyPermission(context.Context, string, string, string, string) error {
 	return nil
 }

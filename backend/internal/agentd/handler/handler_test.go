@@ -218,6 +218,8 @@ func (f *fakeOpenCode) Messages(_ context.Context, sessionID string, limit int, 
 	return opencode.MessagePage{Messages: f.messages}, nil
 }
 
+func (f *fakeOpenCode) Wait(context.Context, string) error { return nil }
+
 func (f *fakeOpenCode) ReplyPermission(
 	_ context.Context,
 	sessionID, permissionID, decision, message string,
