@@ -692,8 +692,8 @@ Expected: FAIL（模块不存在）。
 
 关键顺序：
 
-1. `whenReady`：迁移 `controlPlaneBaseURL` → 计算 `localAvailable` → `migrateBackendMode(config, localAvailable, Boolean(process.env.LEWORK_CONTROL_PLANE_URL))` → `resolveBackendMode`。
-2. `local` 时 `ensureLocalBackendStarted()`：探测 OpenCode；`missing` 时 `dialog.showMessageBox` 提供「继续 / 退出」；`warn` 只 `console.warn`。
+1. `whenReady`：迁移 `controlPlaneBaseURL` → 计算 `localAvailable`（`!is.dev` 且 `localBackendBinary(...) !== null`；`pnpm dev` 默认不启动 sidecar，继续用 Vite 代理）→ `migrateBackendMode(config, localAvailable, Boolean(process.env.LEWORK_CONTROL_PLANE_URL))` → `resolveBackendMode`。
+2. `!is.dev && mode === "local"` 时 `ensureLocalBackendStarted()`：探测 OpenCode；`missing` 时 `dialog.showMessageBox` 提供「继续 / 退出」；`warn` 只 `console.warn`。开发模式不自动拉起 sidecar（与设计 §7.1 一致），需要时手工启动并把 `LEWORK_CONTROL_PLANE_URL` 指过去。
 3. 启动失败：写日志 + `dialog.showErrorBox`，继续用本地地址创建 `localOrigin`，让连接门禁提供改地址入口。
 4. `startLocalOrigin` 使用 `resolveUpstreams(config, localBackend?.baseURL ?? null)`；现有所有调用点（`desktopGetServerAddress`、清空地址的分支、`migrateFromFileOrigin`）都补上 `localBackend?.baseURL ?? null`。
 5. `migrateFromFileOrigin` 命中旧 localStorage 地址时，同时写 `{ apiBaseURL, controlPlaneBaseURL, backend: "remote" }` 并停掉刚启动的 sidecar，避免“配置是 local、上游却被迁移成 remote”。
