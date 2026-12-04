@@ -1052,6 +1052,7 @@ func exitCode(err error) int
 - 人类输出：`meta` 打「节点 / owner / 服务端版本 / 能力」；`schedule list` 打 `ID  名称  频率  下次  状态`；create/update 打一行摘要。
 - `--dry-run` 打印 `METHOD path` + JSON body 后返回 0，不发请求。
 - 在 `register.go` 中 `root.AddCommand(newCtlCommand())`，并更新 root 的 `Long` 帮助。
+- `ctl.go` 的 `init` 或命令构造里设置 `ctlclient.Version = version`（否则 `User-Agent` 报 `ctl/dev`）。
 - `docs/operations/control-plane.md` 增一节「节点上的 CLI」：认证、作用域、`lework ctl` 常用命令、远端节点必须 TLS。
 
 - [ ] **Step 4: 运行确认通过**
@@ -1065,7 +1066,7 @@ Expected: PASS。
 gofmt -s -w . && go vet ./... && go build ./... && go test -p 1 ./...
 cd frontend && pnpm -r typecheck && pnpm --filter @lework/control-ui test
 cd ..
-git add backend/cmd/lework/ctl.go backend/cmd/lework/ctl_test.go backend/cmd/lework/register.go backend/cmd/lework/main.go docs/operations/control-plane.md
+git add backend/cmd/lework/ctl.go backend/cmd/lework/ctl_test.go backend/cmd/lework/register.go backend/cmd/lework/main.go backend/cmd/lework/all.go docs/operations/control-plane.md
 git commit -m "feat(cli): 增加 lework ctl 控制面命令"
 ```
 
