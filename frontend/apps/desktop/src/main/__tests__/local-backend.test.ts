@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	buildDesktopConfigYAML,
 	buildLocalBackendArgs,
@@ -10,6 +10,7 @@ import {
 	LOCAL_BACKEND_URL,
 	probeOpenCode,
 	resolveLocalBackendBinary,
+	startLocalBackend,
 } from "../local-backend";
 
 describe("local backend helpers", () => {
@@ -118,5 +119,114 @@ describe("local backend helpers", () => {
 				throw new Error("boom");
 			}),
 		).toBe("warn");
+	});
+});
+
+describe("startLocalBackend", () => {
+	const tempDir = () => mkdtempSync(join(tmpdir(), "lework-sidecar-"));
+	const silence = async () => undefined;
+
+	it("reuses a healthy sidecar recorded in sidecar.pid", async () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "sidecar.pid"), " 123\n");
+		const spawnProcess = vi.fn(() => ({ pid: 456 }));
+		const backend = await startLocalBackend({
+			binary: "/bin/lework",
+			userDataDir: dir,
+			isAlive: () => true,
+			probeHealth: async () => true,
+			killTree: vi.fn(async () => undefined),
+			spawnProcess,
+			sleep: silence,
+		});
+
+		expect(backend.baseURL).toBe(LOCAL_BACKEND_URL);
+		expect(spawnProcess).not.toHaveBeenCalled();
+		expect(readFileSync(join(dir, "sidecar.pid"), "utf8").trim()).toBe("123");
+	});
+
+	it("kills an unhealthy recorded sidecar and spawns again", async () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "sidecar.pid"), "123");
+		const killTree = vi.fn(async () => undefined);
+		const spawnProcess = vi.fn(() => ({ pid: 456 }));
+		// 第一次探活对应记录的 PID，之后对应新拉起的 sidecar。
+		const probeHealth = vi.fn(async () => probeHealth.mock.calls.length > 1);
+
+		await startLocalBackend({
+			binary: "/bin/lework",
+			userDataDir: dir,
+			isAlive: () => true,
+			probeHealth,
+			killTree,
+			spawnProcess,
+			sleep: silence,
+			healthTimeoutMs: 10,
+			pollIntervalMs: 1,
+		});
+
+		expect(killTree).toHaveBeenCalledExactlyOnceWith(123);
+		expect(spawnProcess).toHaveBeenCalledOnce();
+		expect(readFileSync(join(dir, "sidecar.pid"), "utf8").trim()).toBe("456");
+	});
+
+	it("refuses to adopt a healthy backend without a pid file", async () => {
+		const dir = tempDir();
+		const spawnProcess = vi.fn(() => ({ pid: 456 }));
+
+		await expect(
+			startLocalBackend({
+				binary: "/bin/lework",
+				userDataDir: dir,
+				isAlive: () => false,
+				probeHealth: async () => true,
+				spawnProcess,
+				sleep: silence,
+			}),
+		).rejects.toThrow(`端口 ${LOCAL_BACKEND_PORT} 已被其他进程占用`);
+		expect(spawnProcess).not.toHaveBeenCalled();
+	});
+
+	it("fails with the log path when the spawned sidecar never becomes healthy", async () => {
+		const dir = tempDir();
+		const killTree = vi.fn(async () => undefined);
+
+		await expect(
+			startLocalBackend({
+				binary: "/bin/lework",
+				userDataDir: dir,
+				isAlive: () => false,
+				probeHealth: async () => false,
+				killTree,
+				spawnProcess: () => ({ pid: 456 }),
+				sleep: silence,
+				healthTimeoutMs: 3,
+				pollIntervalMs: 1,
+			}),
+		).rejects.toThrow(join(dir, "lework-sidecar.log"));
+
+		expect(killTree).toHaveBeenCalledExactlyOnceWith(456);
+		expect(existsSync(join(dir, "sidecar.pid"))).toBe(false);
+	});
+
+	it("stop is idempotent", async () => {
+		const dir = tempDir();
+		writeFileSync(join(dir, "sidecar.pid"), "123");
+		const killTree = vi.fn(async () => undefined);
+		const backend = await startLocalBackend({
+			binary: "/bin/lework",
+			userDataDir: dir,
+			isAlive: () => true,
+			probeHealth: async () => true,
+			killTree,
+			spawnProcess: () => ({ pid: 456 }),
+			sleep: silence,
+		});
+
+		await backend.stop();
+		await backend.stop();
+
+		expect(killTree).toHaveBeenCalledExactlyOnceWith(123);
+		expect(existsSync(join(dir, "sidecar.pid"))).toBe(false);
 	});
 });

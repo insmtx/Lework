@@ -1,5 +1,14 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 
 /**
@@ -118,4 +127,185 @@ export async function probeOpenCode(
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "warn";
 	}
+}
+
+/** LocalBackend 是已经可用（复用或新拉起）的本机后端；stop 只负责回收自己管理的进程。 */
+export interface LocalBackend {
+	baseURL: string;
+	stop(): Promise<void>;
+}
+
+interface SpawnOptions {
+	windowsHide: boolean;
+	stdio: ["ignore", number, number];
+}
+
+/** StartLocalBackendOptions 的每个能力都可注入，测试因此不需要真的监听端口或拉起进程。 */
+export interface StartLocalBackendOptions {
+	binary: string;
+	userDataDir: string;
+	spawnProcess?: (command: string, args: string[], options: SpawnOptions) => { pid?: number };
+	isAlive?: (pid: number) => boolean;
+	probeHealth?: (baseURL: string) => Promise<boolean>;
+	killTree?: (pid: number) => Promise<void>;
+	sleep?: (ms: number) => Promise<void>;
+	healthTimeoutMs?: number;
+	pollIntervalMs?: number;
+	platform?: NodeJS.Platform;
+}
+
+const PID_FILE = "sidecar.pid";
+const LOG_FILE = "lework-sidecar.log";
+
+/** 只把可解析的正整数当作 PID；文件缺失或内容损坏都按“没有记录”处理。 */
+function readPidFile(path: string): number | null {
+	try {
+		const pid = Number.parseInt(readFileSync(path, "utf8").trim(), 10);
+		return Number.isInteger(pid) && pid > 0 ? pid : null;
+	} catch {
+		return null;
+	}
+}
+
+function removeFile(path: string): void {
+	rmSync(path, { force: true });
+}
+
+/** EPERM 说明进程存在只是无权发信号，因此只有 ESRCH 才算已退出。 */
+function defaultIsAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
+function sendSignal(pid: number, signal: NodeJS.Signals): void {
+	try {
+		process.kill(pid, signal);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+	}
+}
+
+function taskkill(pid: number): Promise<void> {
+	return new Promise((resolve) => {
+		execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => resolve());
+	});
+}
+
+/** 默认 killTree 先礼后兵：SIGTERM 等 5s，仍在就 SIGKILL；已经退出不算错误。 */
+function createKillTree(
+	platform: NodeJS.Platform,
+	isAlive: (pid: number) => boolean,
+	sleep: (ms: number) => Promise<void>,
+): (pid: number) => Promise<void> {
+	return async (pid) => {
+		if (platform === "win32") {
+			await taskkill(pid);
+			return;
+		}
+		sendSignal(pid, "SIGTERM");
+		for (let waited = 0; waited < 5000 && isAlive(pid); waited += 200) {
+			await sleep(200);
+		}
+		if (isAlive(pid)) sendSignal(pid, "SIGKILL");
+	};
+}
+
+/** 健康检查只认 2xx/3xx；连接被拒、超时都当作“还没起来”。 */
+async function defaultProbeHealth(baseURL: string): Promise<boolean> {
+	try {
+		const response = await fetch(`${baseURL}/healthz`, {
+			signal: AbortSignal.timeout(1000),
+		});
+		return response.ok;
+	} catch {
+		return false;
+	}
+}
+
+function defaultSleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function defaultSpawn(command: string, args: string[], options: SpawnOptions) {
+	return spawn(command, args, options);
+}
+
+/**
+ * startLocalBackend 复用或拉起 userData 内受管的 sidecar。
+ *
+ * 只有 sidecar.pid 记录且进程存活、端口健康时才复用；端口被陌生人占用必须报错，
+ * 因为杀掉不受管的进程属于用户数据风险。
+ */
+export async function startLocalBackend(options: StartLocalBackendOptions): Promise<LocalBackend> {
+	const platform = options.platform ?? process.platform;
+	const spawnProcess = options.spawnProcess ?? defaultSpawn;
+	const isAlive = options.isAlive ?? defaultIsAlive;
+	const probeHealth = options.probeHealth ?? defaultProbeHealth;
+	const sleep = options.sleep ?? defaultSleep;
+	const killTree = options.killTree ?? createKillTree(platform, isAlive, sleep);
+	const healthTimeoutMs = options.healthTimeoutMs ?? 10_000;
+	const pollIntervalMs = options.pollIntervalMs ?? 200;
+
+	ensureDesktopConfigFile(options.userDataDir, {
+		hostname: hostname(),
+		homeDir: homedir(),
+	});
+	const pidPath = join(options.userDataDir, PID_FILE);
+	const logPath = join(options.userDataDir, LOG_FILE);
+
+	const stopRecorded = (pid: number): LocalBackend => {
+		let stopped = false;
+		return {
+			baseURL: LOCAL_BACKEND_URL,
+			stop: async () => {
+				if (stopped) return;
+				await killTree(pid);
+				if (readPidFile(pidPath) === pid) removeFile(pidPath);
+				stopped = true;
+			},
+		};
+	};
+
+	const recorded = readPidFile(pidPath);
+	if (recorded !== null && isAlive(recorded)) {
+		if (await probeHealth(LOCAL_BACKEND_URL)) return stopRecorded(recorded);
+		await killTree(recorded);
+		removeFile(pidPath);
+	} else {
+		removeFile(pidPath);
+		if (await probeHealth(LOCAL_BACKEND_URL)) {
+			throw new Error(`端口 ${LOCAL_BACKEND_PORT} 已被其他进程占用`);
+		}
+	}
+
+	const logFd = openSync(logPath, "a", 0o600);
+	let pid: number | undefined;
+	try {
+		const child = spawnProcess(
+			options.binary,
+			buildLocalBackendArgs({
+				configPath: join(options.userDataDir, "desktop.yaml"),
+				dbPath: join(options.userDataDir, "controlplane.db"),
+			}),
+			{ windowsHide: true, stdio: ["ignore", logFd, logFd] },
+		);
+		pid = child.pid;
+	} finally {
+		closeSync(logFd);
+	}
+	if (!pid) throw new Error(`无法拉起本机后端，详见 ${logPath}`);
+	writeFileSync(pidPath, String(pid), { mode: 0o600 });
+
+	for (let waited = 0; waited < healthTimeoutMs; waited += pollIntervalMs) {
+		if (await probeHealth(LOCAL_BACKEND_URL)) return stopRecorded(pid);
+		await sleep(pollIntervalMs);
+	}
+
+	await killTree(pid);
+	removeFile(pidPath);
+	throw new Error(`本机后端在 ${healthTimeoutMs}ms 内未就绪，详见 ${logPath}`);
 }
