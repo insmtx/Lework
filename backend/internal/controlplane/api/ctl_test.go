@@ -105,6 +105,35 @@ func TestCtlMetaRejectsUnclaimedNode(t *testing.T) {
 	}
 }
 
+func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_mine", UserID: "u1", ProjectKey: "p1", Name: "mine", Instruction: "x",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
+	})
+	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_other", UserID: "u2", ProjectKey: "p1", Name: "other", Instruction: "x",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
+	})
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules", "")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d", resp.Code)
+	}
+	body := resp.Body.String()
+	if !strings.Contains(body, "sch_mine") || strings.Contains(body, "sch_other") {
+		t.Fatalf("list leaked other user's schedule: %s", body)
+	}
+
+	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_other", ""); got.Code != http.StatusNotFound {
+		t.Fatalf("foreign get status = %d", got.Code)
+	}
+
+	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/node", ""); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), node.ID) {
+		t.Fatalf("node status = %d body = %s", got.Code, got.Body.String())
+	}
+}
+
 func TestCtlMetaRejectsInvalidCredential(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	resp := env.serveWith("127.0.0.1:1", "definitely-not-a-node-token", "GET", "/api/ctl/v1/meta", "")

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
 
@@ -32,6 +33,10 @@ var ctlFeatures = []string{
 // 浏览器身份中间件，自行校验节点 Bearer 凭证。
 func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ctl/v1/meta", a.ctl(a.handleCtlMeta))
+	mux.HandleFunc("GET /api/ctl/v1/node", a.ctl(a.handleCtlNode))
+	mux.HandleFunc("GET /api/ctl/v1/projects", a.ctl(a.handleCtlProjects))
+	mux.HandleFunc("GET /api/ctl/v1/schedules", a.ctl(a.handleCtlSchedules))
+	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleGet))
 }
 
 // ctlBearer 只接受 Bearer；ctl 路由不使用 cookie 或 enrollment token。
@@ -76,6 +81,164 @@ func (a *API) handleCtlMeta(w http.ResponseWriter, _ *http.Request, p authz.Prin
 		Features:      ctlFeatures,
 		Warnings:      []string{},
 	})
+}
+
+// handleCtlNode 返回本节点信息；节点在读与登录之间被删除时按不存在处理。
+func (a *API) handleCtlNode(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlNodeRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	rec, ok, err := a.store.NodeByID(r.Context(), p.NodeID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "node not found")
+		return
+	}
+	writeCtlData(w, ctlapi.Node{
+		ID:           rec.ID,
+		Name:         rec.Name,
+		OS:           rec.OS,
+		Arch:         rec.Arch,
+		AgentVersion: rec.AgentVersion,
+		Connected:    a.nodeConnected(rec),
+		LastSeen:     rec.LastSeen,
+	})
+}
+
+// handleCtlProjects 只返回本节点索引里的项目；索引不按节点分区，过滤在这里做。
+func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlProjectRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	rows, err := a.store.ListProjectIndex(r.Context())
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	out := make([]ctlapi.Project, 0, len(rows))
+	for _, row := range rows {
+		if row.NodeID != p.NodeID {
+			continue
+		}
+		out = append(out, ctlapi.Project{Key: row.ProjectKey, Path: row.Canonical, VCS: row.VCS})
+	}
+	writeCtlData(w, out)
+}
+
+// handleCtlSchedules 列出 owner 名下的计划，可按项目 key 过滤；last_run 一次查询补全。
+func (a *API) handleCtlSchedules(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	project := strings.TrimSpace(r.URL.Query().Get("project"))
+	rows, err := a.store.ListSchedulesFor(r.Context(), p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	visible := make([]store.Schedule, 0, len(rows))
+	ids := make([]string, 0, len(rows))
+	for _, sch := range rows {
+		if project != "" && sch.ProjectKey != project {
+			continue
+		}
+		visible = append(visible, sch)
+		ids = append(ids, sch.ID)
+	}
+	runs, err := a.store.ListLastRunsFor(r.Context(), ids)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	out := make([]ctlapi.Schedule, 0, len(visible))
+	for _, sch := range visible {
+		var run *store.ScheduleRun
+		if row, ok := runs[sch.ID]; ok {
+			run = &row
+		}
+		out = append(out, ctlScheduleOf(sch, run))
+	}
+	writeCtlData(w, out)
+}
+
+// handleCtlScheduleGet 按 id 读 owner 名下的计划；不属于该账号的一律 404。
+func (a *API) handleCtlScheduleGet(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	sch, ok, err := a.store.GetScheduleFor(r.Context(), p.UserID, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	runs, err := a.store.ListLastRunsFor(r.Context(), []string{sch.ID})
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	var run *store.ScheduleRun
+	if row, ok := runs[sch.ID]; ok {
+		run = &row
+	}
+	writeCtlData(w, ctlScheduleOf(sch, run))
+}
+
+// ctlScheduleOf 把存储行映射成 ctl 视图；run 为 nil 时 last_run 输出 null。
+func ctlScheduleOf(sch store.Schedule, run *store.ScheduleRun) ctlapi.Schedule {
+	days := sch.DaysOfWeek
+	if days == nil {
+		days = []int{}
+	}
+	view := ctlapi.Schedule{
+		ID:              sch.ID,
+		ProjectKey:      sch.ProjectKey,
+		Name:            sch.Name,
+		Instruction:     sch.Instruction,
+		Timezone:        sch.Timezone,
+		Cadence:         sch.Cadence,
+		DaysOfWeek:      days,
+		Hour:            sch.Hour,
+		Minute:          sch.Minute,
+		IntervalMinutes: sch.IntervalMinutes,
+		Enabled:         sch.Enabled,
+		NotifyMode:      sch.NotifyMode,
+		NotifyKeyword:   sch.NotifyKeyword,
+		NextRunAt:       sch.NextRunAt,
+	}
+	if run != nil {
+		runView := ctlRunOf(*run)
+		view.LastRun = &runView
+	}
+	return view
+}
+
+// ctlRunOf 把错误码与文案拼成一行，与浏览器视图保持一致。
+func ctlRunOf(run store.ScheduleRun) ctlapi.Run {
+	errText := run.ErrorCode
+	switch {
+	case run.ErrorCode != "" && run.ErrorMsg != "":
+		errText = run.ErrorCode + ": " + run.ErrorMsg
+	case run.ErrorMsg != "":
+		errText = run.ErrorMsg
+	}
+	return ctlapi.Run{
+		Status:    run.Status,
+		At:        run.ScheduledAt,
+		NodeID:    run.NodeID,
+		SessionID: run.SessionID,
+		Error:     errText,
+	}
 }
 
 // writeCtlData 用统一信封写成功响应；载荷无法编码属于服务端错误。

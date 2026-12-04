@@ -4,7 +4,10 @@
 // agent 为了同一个响应形状相互引用。
 package ctlapi
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // APIVersion 是 ctl 接口的版本前缀，出现在所有 ctl 路由与 meta 响应里。
 const APIVersion = "v1"
@@ -50,4 +53,81 @@ type Meta struct {
 	Scopes        []string `json:"scopes"`
 	Features      []string `json:"features"`
 	Warnings      []string `json:"warnings"`
+}
+
+// Node 是 ctl 看到的「本节点」信息；Connected 来自最近心跳，而不是进程状态。
+type Node struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	OS           string    `json:"os"`
+	Arch         string    `json:"arch"`
+	AgentVersion string    `json:"agent_version"`
+	Connected    bool      `json:"connected"`
+	LastSeen     time.Time `json:"last_seen"`
+}
+
+// Project 是本节点上项目索引的一行；key 是跨节点聚合用的稳定标识。
+type Project struct {
+	Key  string `json:"key"`
+	Path string `json:"path"`
+	VCS  string `json:"vcs"`
+}
+
+// Schedule 是 ctl 看到的计划视图；last_run 只有存在触发记录时非空。
+type Schedule struct {
+	ID              string     `json:"id"`
+	ProjectKey      string     `json:"project_key"`
+	Name            string     `json:"name"`
+	Instruction     string     `json:"instruction"`
+	Timezone        string     `json:"timezone"`
+	Cadence         string     `json:"cadence"`
+	DaysOfWeek      []int      `json:"days_of_week"`
+	Hour            int        `json:"hour"`
+	Minute          int        `json:"minute"`
+	IntervalMinutes int        `json:"interval_minutes"`
+	Enabled         bool       `json:"enabled"`
+	NotifyMode      string     `json:"notify_mode"`
+	NotifyKeyword   string     `json:"notify_keyword"`
+	NextRunAt       *time.Time `json:"next_run_at"`
+	LastRun         *Run       `json:"last_run"`
+}
+
+// Run 是一次触发尝试；Error 由错误码与文案拼成，便于直接展示。
+type Run struct {
+	Status    string    `json:"status"`
+	At        time.Time `json:"at"`
+	NodeID    string    `json:"node_id"`
+	SessionID string    `json:"session_id"`
+	Error     string    `json:"error"`
+}
+
+// ScheduleInput 是创建请求体，与服务端 scheduleInput 同形。
+type ScheduleInput struct {
+	ProjectKey      string `json:"project_key"`
+	Name            string `json:"name"`
+	Instruction     string `json:"instruction"`
+	Timezone        string `json:"timezone"`
+	Cadence         string `json:"cadence"`
+	DaysOfWeek      []int  `json:"days_of_week"`
+	Hour            int    `json:"hour"`
+	Minute          int    `json:"minute"`
+	IntervalMinutes int    `json:"interval_minutes"`
+	Enabled         *bool  `json:"enabled"`
+	NotifyMode      string `json:"notify_mode"`
+	NotifyKeyword   string `json:"notify_keyword"`
+}
+
+// SchedulePatch 是局部更新请求体；所有可编辑字段都是指针，缺省即不改。
+type SchedulePatch struct {
+	Name            *string `json:"name"`
+	Instruction     *string `json:"instruction"`
+	Timezone        *string `json:"timezone"`
+	Cadence         *string `json:"cadence"`
+	DaysOfWeek      *[]int  `json:"days_of_week"`
+	Hour            *int    `json:"hour"`
+	Minute          *int    `json:"minute"`
+	IntervalMinutes *int    `json:"interval_minutes"`
+	Enabled         *bool   `json:"enabled"`
+	NotifyMode      *string `json:"notify_mode"`
+	NotifyKeyword   *string `json:"notify_keyword"`
 }
