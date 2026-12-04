@@ -49,7 +49,7 @@
 ```go
 func TestNextOccurrenceIntervalAnchorsOnNextRunAt(t *testing.T) {
 	anchor := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 120, NextRunAt: &anchor}
+	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 120, Timezone: "Asia/Shanghai", NextRunAt: &anchor}
 
 	cases := []struct {
 		name  string
@@ -69,7 +69,7 @@ func TestNextOccurrenceIntervalAnchorsOnNextRunAt(t *testing.T) {
 }
 
 func TestNextOccurrenceIntervalWithoutAnchorStartsAfter(t *testing.T) {
-	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 90}
+	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 90, Timezone: "Asia/Shanghai"}
 	after := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	got, err := NextOccurrence(sch, after)
 	if err != nil || !got.Equal(after.Add(90*time.Minute)) {
@@ -78,7 +78,7 @@ func TestNextOccurrenceIntervalWithoutAnchorStartsAfter(t *testing.T) {
 }
 
 func TestNextOccurrenceIntervalRejectsNonPositive(t *testing.T) {
-	_, err := NextOccurrence(store.Schedule{Cadence: store.ScheduleCadenceInterval}, time.Now())
+	_, err := NextOccurrence(store.Schedule{Cadence: store.ScheduleCadenceInterval, Timezone: "Asia/Shanghai"}, time.Now())
 	if err == nil {
 		t.Fatal("zero interval must fail")
 	}
@@ -145,7 +145,7 @@ func TestCreateIntervalSchedule(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	env.addNode("n1")
 
-	resp := env.do("POST", "/api/schedules", `{"project_key":"p1","name":"巡检","instruction":"检查","timezone":"Asia/Shanghai","cadence":"interval","interval_minutes":120,"hour":9,"minute":30}`)
+	resp := env.do("POST", "/api/schedules", `{"project_key":"p1","name":"巡检","instruction":"检查","timezone":"Asia/Shanghai","cadence":"interval","interval_minutes":120}`)
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
 	}
@@ -411,6 +411,9 @@ git commit -m "feat(authz): 增加节点身份与 ctl 作用域"
 - Create: `backend/pkg/ctlapi/types.go`
 - Create: `backend/internal/controlplane/api/ctl.go`
 - Modify: `backend/internal/controlplane/api/api.go:149`（`Register` 末尾调用 `RegisterCtl`）
+- Modify: `backend/internal/controlplane/api/api.go`（`AuthConfig` 增加 `ServerVersion`）
+- Modify: `backend/internal/controlplane/config/config.go`（`Config.ServerVersion`，默认 `"dev"`）
+- Modify: `backend/cmd/lework/serve.go`、`backend/cmd/lework/all.go`（写入 `version`）
 - Modify: `backend/internal/controlplane/auth.go`（`authExemptPath`）
 - Test: `backend/internal/controlplane/api/ctl_test.go`、`backend/internal/controlplane/authz/ctl_test.go`、`backend/internal/controlplane/auth_test.go`
 
@@ -418,6 +421,7 @@ git commit -m "feat(authz): 增加节点身份与 ctl 作用域"
 - Consumes: 任务 4 的 `authz.ResolveNodeCredential`、`ErrNodeUnclaimed`、`CtlAllowed`。
 - Produces:
   - `ctlapi` 的 `APIVersion`、`Meta`、`Envelope`、`Error`、错误码常量
+  - `api.AuthConfig.ServerVersion string`（`controlplane.New` 透传给 `api.New`）
   - `(*api.API).RegisterCtl(mux *http.ServeMux)`（由 `Register` 调用，浏览器与 ctl 路由一次挂载完成）
   - `(*api.API).ctl(fn func(http.ResponseWriter, *http.Request, authz.Principal)) http.HandlerFunc`
   - `writeCtlError(w, status int, code, message string)`
@@ -591,7 +595,9 @@ func (a *API) ctl(fn func(http.ResponseWriter, *http.Request, authz.Principal)) 
 
 `api/api.go` 的 `Register` 末尾加 `a.RegisterCtl(mux)`（测试装配与生产装配都走同一处）。
 
-`handleCtlMeta` 返回 `{"data": {api_version, server_version, node_id, owner, scopes, features, warnings}}`，`features` 为 `[schedules, projects, run]`，`scopes` 为 `["node.read","project.read","schedule.read","schedule.write","schedule.run"]`。
+`handleCtlMeta` 返回 `{"data": {api_version, server_version, node_id, owner, scopes, features, warnings}}`，`features` 为 `[schedules, projects, run]`，`scopes` 为 `["node.read","project.read","schedule.read","schedule.write","schedule.run"]`，`server_version` 取 `a.authCfg.ServerVersion`。
+
+版本注入：`api.AuthConfig` 增加 `ServerVersion string`；`controlplaneconfig.Config` 增加 `ServerVersion string`（`Default()` 填 `"dev"`）；`controlplane.New` 组装 `api.AuthConfig` 时带上它；`serve.go` 与 `all.go` 在调用前执行 `cfg.ServerVersion = version`。
 
 `auth.go` 的 `authExemptPath` 在精确匹配 `switch` 之前加：
 
@@ -1026,7 +1032,7 @@ func exitCode(err error) int
 
   分类依据 `ctlclient.IsCode`（`unauthenticated`→3、`forbidden`→4、`not_found`→5、`conflict`→6），模型用 `exitError` 包一层。
 - `main.go` 的 `os.Exit(1)` 改为 `os.Exit(exitCode(err))`；`exitCode(nil) == 0`。
-- 先调 `Meta`，`--json` 时错误体也走 `{"schema":"v1","ok":false,"error":{...}}`；非 json 时错误写 stderr。
+- 先调 `Meta`（`--dry-run` 除外，dry-run 不发任何请求）；`--json` 时错误体也走 `{"schema":"v1","ok":false,"error":{...}}`；非 json 时错误写 stderr。
 - `--every` 解析 `90m/2h/1d` 成分钟（只接受整数 + m/h/d，最小 5 分钟）；与 `--daily`、`--weekly` 互斥（`cobra.MarkFlagsMutuallyExclusive`）。
 - 人类输出：`meta` 打「节点 / owner / 服务端版本 / 能力」；`schedule list` 打 `ID  名称  频率  下次  状态`；create/update 打一行摘要。
 - `--dry-run` 打印 `METHOD path` + JSON body 后返回 0，不发请求。
