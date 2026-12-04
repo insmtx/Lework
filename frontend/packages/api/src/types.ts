@@ -78,6 +78,12 @@ export interface ProjectCreateResult {
 	canonical: string;
 }
 
+/** TaskRouteDecision 是节点判断「任务放在哪里」的结论。 */
+export type TaskRouteDecision =
+	| { target: "inbox" }
+	| { target: "project"; directory: string; name: string }
+	| { target: "new"; name: string };
+
 export interface MessageError {
 	type: string;
 	message: string;

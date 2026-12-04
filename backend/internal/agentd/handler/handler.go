@@ -51,6 +51,7 @@ type OpenCodeAPI interface {
 	ListSkills(ctx context.Context, directory string) ([]opencode.Skill, error)
 	ListCommands(ctx context.Context, directory string) ([]opencode.Command, error)
 	Messages(ctx context.Context, sessionID string, limit int, cursor string) (opencode.MessagePage, error)
+	Wait(ctx context.Context, sessionID string) error
 	ReplyPermission(ctx context.Context, sessionID, permissionID, decision, message string) error
 	ListPermissions(ctx context.Context) ([]opencode.PermissionRequest, error)
 	ListForms(ctx context.Context, sessionID string) ([]opencode.FormInfo, error)
@@ -340,6 +341,10 @@ type Handler struct {
 	// even when they sit outside workspaceRoots.
 	projectMu   sync.RWMutex
 	projectDirs map[string]struct{}
+	// routerSessions tracks the hidden sessions used by task.route so their
+	// events and listings never reach the control plane.
+	routerMu       sync.Mutex
+	routerSessions map[string]struct{}
 }
 
 // Option customizes a Handler. It exists so workspace confinement could be
@@ -367,6 +372,7 @@ func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 		engines:           map[string]engine.SessionBackend{engine.OpenCode: openCode},
 		engineSupers:      map[string]SupervisorAPI{engine.OpenCode: service},
 		owners:            newOwnerCache(maxOwnerEntries),
+		routerSessions:    make(map[string]struct{}),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -448,6 +454,8 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err != nil {
 			return nil, err
 		}
+		// 路由用临时目录也会被 OpenCode 记成项目，它不属于用户的项目列表。
+		projects = filterRouteCandidates(projects, h.routerDirectory())
 		h.rememberProjects(projects)
 		return projects, nil
 
@@ -457,6 +465,13 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 			return nil, err
 		}
 		return h.createProject(p)
+
+	case "task.route":
+		var p TaskRouteParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.routeTask(ctx, p), nil
 
 	case "session.list":
 		var p SessionListParams

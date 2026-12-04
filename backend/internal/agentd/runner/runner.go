@@ -244,6 +244,7 @@ func Capabilities() []string {
 		"opencode.stop",
 		"project.list",
 		"project.create",
+		"task.route",
 		"session.list",
 		"session.children",
 		"session.create",
@@ -454,6 +455,11 @@ func (r *Runner) forwardEvents(ctx context.Context) error {
 					return fmt.Errorf("agentd: write resync event: %w", writeErr)
 				}
 				return fmt.Errorf("agentd: opencode event stream closed: %w", io.EOF)
+			}
+
+			if filter, ok := r.handler.(interface{ IsRouterSession(string) bool }); ok &&
+				filter.IsRouterSession(event.SessionID) {
+				continue
 			}
 
 			frame := protocol.Frame{

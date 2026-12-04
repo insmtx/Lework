@@ -31,6 +31,7 @@ import {
 	projectsOnNode,
 	resolveDefaultProjectSelection,
 	resolveSelectionTarget,
+	shouldRouteTask,
 	type TaskSelection,
 } from "../src/projects/model";
 import { createSecureTargetStore } from "../src/projects/secure-target";
@@ -61,6 +62,13 @@ const NEW_PROJECT_OPTION_KEY = "__new_project__";
 const PENDING_PROJECT_OPTION_KEY = "__pending_project__";
 // 筛选弹层里「全部项目」的选项键；用前缀避免和真实项目聚合键冲突。
 const ALL_PROJECTS_OPTION_KEY = "__all_projects__";
+
+/** RouteSheet 是自动判断要求用户确认时的底部弹层。 */
+interface RouteSheet {
+	decision: "project" | "new";
+	directory?: string;
+	name: string;
+}
 
 /**
  * 首页只做一件事：直接说任务。
@@ -107,6 +115,12 @@ export default function HomeScreen() {
 	const [newProjectName, setNewProjectName] = useState("");
 	const [creating, setCreating] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
+	// 自动判断的加载态与确认层；弹层里的创建动作单独计 busy，避免和发送共用。
+	const [routing, setRouting] = useState(false);
+	const [routeSheet, setRouteSheet] = useState<RouteSheet | null>(null);
+	const [routeName, setRouteName] = useState("");
+	const [routeError, setRouteError] = useState<string | null>(null);
+	const [routeBusy, setRouteBusy] = useState(false);
 
 	// 只把「在线且能新建会话」的节点当成可用目标：离线或旧 agent 不应该
 	// 被自动选中，选择器里也置灰。
@@ -473,43 +487,166 @@ export default function HomeScreen() {
 		}
 	}, [target.nodeID, newProjectName, projects, rememberTarget]);
 
+	// sendTo 把当前草稿发到指定目录。返回 false 时草稿与附件都还在，调用方
+	// 可以继续重试；新建项目后的发送失败也要靠这个结果保留待建目标。
+	const sendTo = useCallback(
+		async (directory: string): Promise<boolean> => {
+			const raw = draft.trim();
+			const command = parseCommand(raw, catalog?.commands ?? []);
+			const text = command ? command.rest : raw;
+			const nodeID = target.nodeID;
+			if (
+				!settings?.sessionToken ||
+				!nodeID ||
+				directory === "" ||
+				(!command && text === "" && attachments.length === 0)
+			)
+				return false;
+
+			setSending(true);
+			try {
+				const session = await sendToProject(
+					createClient(settings),
+					nodeID,
+					directory,
+					text,
+					newIdempotencyKey(nodeID, "new"),
+					attachments,
+					effectiveEngine,
+					command?.name,
+				);
+				await store.save(HOME_DRAFT_SCOPE, "");
+				setDraft("");
+				setAttachments([]);
+				projects.refresh();
+				router.push(sessionRoute(nodeID, session.id));
+				return true;
+			} catch (caught) {
+				// 发送失败保留草稿与附件：用户重试时不该重新打一遍、重新选一遍。
+				Alert.alert("发送失败", caught instanceof Error ? caught.message : "请稍后重试");
+				return false;
+			} finally {
+				setSending(false);
+			}
+		},
+		[settings, target.nodeID, draft, attachments, store, projects, effectiveEngine, catalog],
+	);
+
 	const send = useCallback(async () => {
 		const raw = draft.trim();
 		const command = parseCommand(raw, catalog?.commands ?? []);
 		const text = command ? command.rest : raw;
-		const nodeID = target.nodeID;
 		if (
 			!settings?.sessionToken ||
-			!nodeID ||
+			!target.nodeID ||
 			target.directory === "" ||
 			(!command && text === "" && attachments.length === 0)
 		)
 			return;
 
-		setSending(true);
-		try {
-			const session = await sendToProject(
-				createClient(settings),
-				nodeID,
-				target.directory,
-				text,
-				newIdempotencyKey(nodeID, "new"),
-				attachments,
-				effectiveEngine,
-				command?.name,
-			);
-			await store.save(HOME_DRAFT_SCOPE, "");
-			setDraft("");
-			setAttachments([]);
-			projects.refresh();
-			router.push(sessionRoute(nodeID, session.id));
-		} catch (caught) {
-			// 发送失败保留草稿与附件：用户重试时不该重新打一遍、重新选一遍。
-			Alert.alert("发送失败", caught instanceof Error ? caught.message : "请稍后重试");
-		} finally {
-			setSending(false);
+		const needsRoute = shouldRouteTask({
+			selection,
+			target,
+			dirByNode: projects.dirByNode,
+			engine: effectiveEngine,
+			hasCommand: command !== null,
+			text,
+		});
+		if (!needsRoute) {
+			await sendTo(target.directory);
+			return;
 		}
-	}, [settings, target, draft, attachments, store, projects, effectiveEngine, catalog]);
+
+		setRouting(true);
+		try {
+			const decision = await createClient(settings).routeTask(target.nodeID, target.directory, text);
+			if (decision.target === "project") {
+				setRouteSheet({
+					decision: "project",
+					directory: decision.directory,
+					name: decision.name,
+				});
+			} else if (decision.target === "new") {
+				setRouteName(decision.name);
+				setRouteError(null);
+				setRouteSheet({ decision: "new", name: decision.name });
+			} else {
+				// 「拿不准」与判断失败都按我的目录发送，用户无感。
+				await sendTo(target.directory);
+			}
+		} catch {
+			await sendTo(target.directory);
+		} finally {
+			setRouting(false);
+		}
+	}, [
+		settings,
+		target,
+		selection,
+		draft,
+		attachments.length,
+		projects.dirByNode,
+		effectiveEngine,
+		catalog,
+		sendTo,
+	]);
+
+	const closeRoute = useCallback(() => {
+		if (routeBusy) return;
+		setRouteSheet(null);
+		setRouteError(null);
+	}, [routeBusy]);
+
+	// useRoute=false 表示用户改选「就放我的目录」：直接按原目标发送。
+	const confirmRoute = useCallback(
+		async (useRoute: boolean) => {
+			const sheet = routeSheet;
+			const nodeID = target.nodeID;
+			if (!sheet || !nodeID) return;
+
+			setRouteBusy(true);
+			setRouteError(null);
+			try {
+				if (!useRoute) {
+					setRouteSheet(null);
+					await sendTo(target.directory);
+					return;
+				}
+				if (sheet.decision === "project" && sheet.directory) {
+					setRouteSheet(null);
+					await sendTo(sheet.directory);
+					return;
+				}
+
+				const name = routeName.trim();
+				const invalid = projectNameError(name);
+				if (invalid) {
+					setRouteError(invalid);
+					return;
+				}
+				let created: { canonical: string };
+				try {
+					created = await projects.createProject(nodeID, name);
+				} catch (caught) {
+					setRouteError(caught instanceof Error ? caught.message : "创建失败，请稍后重试");
+					return;
+				}
+				setRouteSheet(null);
+				if (!(await sendTo(created.canonical))) {
+					// 目录已建好但会话没发出去：记住它，重试不再重复创建。
+					setSelection({
+						nodeID,
+						projectKey: null,
+						pendingProject: { name, directory: created.canonical },
+					});
+					rememberTarget(nodeID, null);
+				}
+			} finally {
+				setRouteBusy(false);
+			}
+		},
+		[routeSheet, routeName, target.nodeID, target.directory, projects, sendTo, rememberTarget],
+	);
 
 	const pickFiles = useCallback(async () => {
 		const picked = await pickAttachments();
@@ -531,6 +668,7 @@ export default function HomeScreen() {
 		!settingsLoading &&
 		disabledReason === undefined &&
 		!sending &&
+		!routing &&
 		(draft.trim() !== "" || attachments.length > 0);
 
 	return (
@@ -652,7 +790,7 @@ export default function HomeScreen() {
 								onPress={() => void send()}
 								style={[styles.send, !canSend && styles.sendDisabled]}
 							>
-								{sending ? (
+								{sending || routing ? (
 									<BrandSpinner color={theme.colors.actionText} />
 								) : (
 									<Text style={styles.sendText}>发送</Text>
@@ -798,6 +936,70 @@ export default function HomeScreen() {
 									<BrandSpinner color={theme.colors.actionText} />
 								) : (
 									<Text style={styles.modalConfirmText}>创建</Text>
+								)}
+							</Pressable>
+						</View>
+					</View>
+				</View>
+			</Modal>
+
+			<Modal
+				transparent
+				visible={routeSheet !== null}
+				animationType="fade"
+				onRequestClose={closeRoute}
+			>
+				<View style={styles.modalBackdrop}>
+					<Pressable style={StyleSheet.absoluteFill} onPress={closeRoute} />
+					<View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+						<Text style={styles.modalTitle}>这个任务放哪？</Text>
+						{routeSheet?.decision === "project" ? (
+							<>
+								<Text style={styles.modalHint}>适合放到已有项目里</Text>
+								<Text style={styles.modalPreview}>{routeSheet.directory}</Text>
+							</>
+						) : (
+							<>
+								<Text style={styles.modalHint}>新建一个项目，这条任务作为第一条会话</Text>
+								<TextInput
+									style={styles.modalInput}
+									value={routeName}
+									onChangeText={(text) => {
+										setRouteName(text);
+										setRouteError(null);
+									}}
+									autoFocus
+									placeholder="项目名，例如 my-app"
+									placeholderTextColor={theme.colors.placeholder}
+									selectionColor={theme.colors.accent}
+								/>
+								<Text style={styles.modalPreview}>
+									{createRoot}/{routeName.trim() || "…"}
+								</Text>
+							</>
+						)}
+						{routeError ? <Text style={styles.modalError}>{routeError}</Text> : null}
+						<View style={styles.modalActions}>
+							<Pressable
+								disabled={routeBusy}
+								onPress={() => void confirmRoute(false)}
+								style={styles.modalCancel}
+							>
+								<Text style={styles.modalCancelText}>就放我的目录</Text>
+							</Pressable>
+							<Pressable
+								disabled={routeBusy}
+								onPress={() => void confirmRoute(true)}
+								style={[styles.modalConfirm, routeBusy && styles.modalConfirmDisabled]}
+							>
+								{routeBusy ? (
+									<BrandSpinner color={theme.colors.actionText} />
+								) : (
+									<Text style={styles.modalConfirmText}>
+										{routeSheet?.decision === "new"
+											? "创建并发送"
+											: `继续「${routeSheet?.name ?? ""}」`}
+									</Text>
 								)}
 							</Pressable>
 						</View>

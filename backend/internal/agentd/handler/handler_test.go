@@ -218,6 +218,8 @@ func (f *fakeOpenCode) Messages(_ context.Context, sessionID string, limit int, 
 	return opencode.MessagePage{Messages: f.messages}, nil
 }
 
+func (f *fakeOpenCode) Wait(context.Context, string) error { return nil }
+
 func (f *fakeOpenCode) ReplyPermission(
 	_ context.Context,
 	sessionID, permissionID, decision, message string,
@@ -1448,6 +1450,43 @@ func TestHandleProjectList(t *testing.T) {
 	}
 	if oc.projectsCalls != 1 {
 		t.Fatalf("projects calls = %d, want 1", oc.projectsCalls)
+	}
+}
+
+func TestHandleProjectListHidesRouterDirectory(t *testing.T) {
+	root := t.TempDir()
+	oc := &fakeOpenCode{projects: []opencode.Project{
+		{ID: "app", Canonical: root + "/app"},
+		{ID: "router", Canonical: filepath.Join(root, ".lework", "route")},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	result, err := h.Handle(context.Background(), "project.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects := result.([]opencode.Project)
+	if len(projects) != 1 || projects[0].ID != "app" {
+		t.Fatalf("projects = %#v", projects)
+	}
+}
+
+func TestSessionListHidesRouterDirectory(t *testing.T) {
+	root := t.TempDir()
+	routerDir := filepath.Join(root, ".lework", "route")
+	oc := &fakeOpenCode{sessions: []opencode.Session{
+		{ID: "tmp", Directory: routerDir},
+		{ID: "real", Directory: root},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	result, err := h.Handle(context.Background(), "session.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := result.([]opencode.Session)
+	if len(sessions) != 1 || sessions[0].ID != "real" {
+		t.Fatalf("sessions = %#v", sessions)
 	}
 }
 

@@ -16,7 +16,28 @@ import {
 	resolveSelectionTarget,
 	resolveTarget,
 	resolveTaskTarget,
+	shouldRouteTask,
 } from "./model";
+
+function routeInput(
+	overrides: Partial<Parameters<typeof shouldRouteTask>[0]> = {},
+): Parameters<typeof shouldRouteTask>[0] {
+	return {
+		selection: null,
+		target: {
+			nodeID: "server",
+			directory: "/srv",
+			scopeKey: "inbox:server:/srv",
+			projectKey: null,
+			reason: "ok" as const,
+		},
+		dirByNode: { server: "/srv" },
+		engine: "opencode",
+		hasCommand: false,
+		text: "补退款接口",
+		...overrides,
+	};
+}
 
 function project(overrides: Partial<ProjectSummary> & { key: string }): ProjectSummary {
 	return {
@@ -27,6 +48,79 @@ function project(overrides: Partial<ProjectSummary> & { key: string }): ProjectS
 		...overrides,
 	};
 }
+
+describe("shouldRouteTask", () => {
+	it("未显式选项目且目标是「我的目录」时判断", () => {
+		expect(shouldRouteTask(routeInput())).toBe(true);
+	});
+
+	it("显式选了项目就不判断", () => {
+		expect(
+			shouldRouteTask(
+				routeInput({
+					selection: { nodeID: "server", projectKey: "p1" },
+				}),
+			),
+		).toBe(false);
+	});
+
+	it("待建项目不判断", () => {
+		expect(
+			shouldRouteTask(
+				routeInput({
+					target: {
+						nodeID: "server",
+						directory: "/srv/新项目",
+						scopeKey: "pending:server:/srv/新项目",
+						projectKey: null,
+						pendingName: "新项目",
+						reason: "ok",
+					},
+				}),
+			),
+		).toBe(false);
+	});
+
+	it("非 opencode 引擎不判断", () => {
+		expect(shouldRouteTask(routeInput({ engine: "codex" }))).toBe(false);
+	});
+
+	it("斜杠命令不判断", () => {
+		expect(shouldRouteTask(routeInput({ hasCommand: true }))).toBe(false);
+	});
+
+	it("纯空白文本不判断", () => {
+		expect(shouldRouteTask(routeInput({ text: "   " }))).toBe(false);
+	});
+
+	it("目录不是「我的目录」本身时不判断", () => {
+		expect(
+			shouldRouteTask(
+				routeInput({
+					target: {
+						nodeID: "server",
+						directory: "/srv/app",
+						scopeKey: "/srv/app",
+						projectKey: null,
+						reason: "ok",
+					},
+				}),
+			),
+		).toBe(false);
+	});
+
+	it("待建项目目标仍能解析回创建目录", () => {
+		const selection = {
+			nodeID: "server",
+			projectKey: null,
+			pendingProject: { name: "新项目", directory: "/srv/新项目" },
+		};
+		const inbox = { project: null, nodeID: "server", unresolved: false };
+		const target = resolveSelectionTarget(selection, [], { server: "/srv" }, ["server"], inbox);
+		expect(shouldRouteTask(routeInput({ selection, target }))).toBe(false);
+		expect(target.directory).toBe("/srv/新项目");
+	});
+});
 
 describe("projectKeyOf", () => {
 	it("global 拼接 canonical，普通 id 原样返回", () => {

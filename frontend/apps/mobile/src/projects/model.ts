@@ -248,8 +248,33 @@ export function resolveTaskTarget(
 	};
 }
 
-/** 刚创建的空项目；OpenCode 要到第一条会话才登记它。 */
-export interface PendingProject {
+/**
+ * shouldRouteTask 判断发送前是否值得让节点自动归类。
+ *
+ * 只在「用户没显式选项目、目标就是节点默认目录」时询问；任何显式选择
+ * （项目、待建项目、其他引擎、斜杠命令）都表示用户已经决定了去向。
+ */
+export function shouldRouteTask(input: {
+	selection: TaskSelection | null;
+	target: TaskTarget;
+	dirByNode: Record<string, string>;
+	engine: string;
+	hasCommand: boolean;
+	text: string;
+}): boolean {
+	if (input.text.trim() === "") return false;
+	if (input.hasCommand) return false;
+	if (input.engine !== "opencode") return false;
+	if (input.selection?.projectKey || input.selection?.pendingProject) return false;
+	if (input.target.pendingName || input.target.reason !== "ok" || !input.target.nodeID) return false;
+
+	const inbox = input.dirByNode[input.target.nodeID]?.trim();
+	if (!inbox) return false;
+	const clean = (value: string) => value.replace(/\/+$/, "") || "/";
+	return clean(input.target.directory) === clean(inbox);
+}
+
+/** 刚创建的空项目；OpenCode 要到第一条会话才登记它。 */export interface PendingProject {
 	name: string;
 	directory: string;
 }
