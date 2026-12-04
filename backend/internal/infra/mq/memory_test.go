@@ -1,4 +1,4 @@
-package mqtest
+package mq
 
 import (
 	"context"
@@ -6,24 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/insmtx/lework/backend/internal/infra/mq"
 )
 
 // subscriberCounts 返回当前三类订阅者的数量，供测试等待注册完成。
 //
 // 订阅方法注册后立即阻塞，调用方无法从返回值判断注册是否生效；测试用这个
 // 只读快照替代固定 sleep。
-func (b *Bus) subscriberCounts() (bytesSubs, pullSubs, coreSubs int) {
+func (b *MemoryBus) subscriberCounts() (bytesSubs, pullSubs, coreSubs int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.byteSubs), len(b.pullSubs), len(b.coreSubs)
 }
 
 // waitForSubscribers 轮询直到条件满足或超时，避免测试依赖固定 sleep。
-func waitForSubscribers(t *testing.T, bus *Bus, want int, count func() int) {
+func waitForSubscribers(t *testing.T, bus *MemoryBus, want int, count func() int) {
 	t.Helper()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -38,7 +37,7 @@ func waitForSubscribers(t *testing.T, bus *Bus, want int, count func() int) {
 
 // TestBusFansOutStateEvents 证明同一个 subject 的事件会广播给每个字节订阅者。
 func TestBusFansOutStateEvents(t *testing.T) {
-	bus := New()
+	bus := NewMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -99,7 +98,7 @@ func TestBusFansOutStateEvents(t *testing.T) {
 // TestBusDeliversPullMessageToOneConsumer 证明同一 durable 的 pull 订阅者
 // 组成一个消费组：每条消息只投给其中一个，合计恰好收到全部消息。
 func TestBusDeliversPullMessageToOneConsumer(t *testing.T) {
-	bus := New()
+	bus := NewMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -161,19 +160,19 @@ func TestBusDeliversPullMessageToOneConsumer(t *testing.T) {
 	}
 }
 
-// TestBusRequestBytesNoResponders 证明没有订阅者时返回 mq.ErrNoResponders。
+// TestBusRequestBytesNoResponders 证明没有订阅者时返回 ErrNoResponders。
 func TestBusRequestBytesNoResponders(t *testing.T) {
-	bus := New()
+	bus := NewMemory()
 
 	_, err := bus.RequestBytes(context.Background(), "cp.node.node_1.request", []byte("{}"))
-	if !errors.Is(err, mq.ErrNoResponders) {
-		t.Fatalf("RequestBytes error = %v, want mq.ErrNoResponders", err)
+	if !errors.Is(err, ErrNoResponders) {
+		t.Fatalf("RequestBytes error = %v, want ErrNoResponders", err)
 	}
 }
 
 // TestBusRequestBytesCallsResponder 证明请求会同步交给匹配的应答者并取回字节。
 func TestBusRequestBytesCallsResponder(t *testing.T) {
-	bus := New()
+	bus := NewMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -195,6 +194,69 @@ func TestBusRequestBytesCallsResponder(t *testing.T) {
 	}
 	if string(got) != "reply:ping" {
 		t.Fatalf("reply = %q, want %q", got, "reply:ping")
+	}
+}
+
+// TestPublishCoreDeliversToOneSubscriberPerQueueGroup 证明同一 queue 组的
+// Core 订阅者只有一人收到发布。
+func TestPublishCoreDeliversToOneSubscriberPerQueueGroup(t *testing.T) {
+	bus := NewMemory()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var called int32
+	handler := func(context.Context, []byte) []byte {
+		atomic.AddInt32(&called, 1)
+		return nil
+	}
+
+	errCh := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			errCh <- bus.SubscribeCore(ctx, "cp.node.node_1.core", "node_1", handler)
+		}()
+	}
+	waitForSubscribers(t, bus, 2, func() int {
+		_, _, coreSubs := bus.subscriberCounts()
+		return coreSubs
+	})
+
+	if err := bus.PublishCore(context.Background(), "cp.node.node_1.core", []byte("payload")); err != nil {
+		t.Fatalf("PublishCore() failed: %v", err)
+	}
+	if got := atomic.LoadInt32(&called); got != 1 {
+		t.Fatalf("handlers called %d times, want 1", got)
+	}
+
+	cancel()
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("SubscribeCore returned %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("SubscribeCore did not return after cancel")
+		}
+	}
+}
+
+// TestPublishCoreDropsWhenNoSubscriber 证明没有订阅者时 Core 发布直接丢弃。
+func TestPublishCoreDropsWhenNoSubscriber(t *testing.T) {
+	bus := NewMemory()
+	if err := bus.PublishCore(context.Background(), "cp.node.node_1.core", []byte("payload")); err != nil {
+		t.Fatalf("PublishCore() error = %v, want nil", err)
+	}
+}
+
+// TestCloseIsIdempotent 证明重复关闭不会报错。
+func TestCloseIsIdempotent(t *testing.T) {
+	bus := NewMemory()
+	if err := bus.Close(); err != nil {
+		t.Fatalf("first Close() error = %v", err)
+	}
+	if err := bus.Close(); err != nil {
+		t.Fatalf("second Close() error = %v", err)
 	}
 }
 
