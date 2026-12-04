@@ -262,6 +262,46 @@ func TestRunScheduleIgnoresCanceledRequest(t *testing.T) {
 	}
 }
 
+func TestCreateIntervalSchedule(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	n, _, _ := env.addNode("n1")
+	// 与 TestCreateAndListSchedule 一致：没有项目索引时创建会在校验之后 404。
+	_ = env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{ProjectKey: "p1", NodeID: n.ID, ProjectID: "p1", Canonical: "/w/p1", LastSeen: time.Now()}})
+
+	resp := env.do("POST", "/api/schedules", `{"project_key":"p1","name":"巡检","instruction":"检查","timezone":"Asia/Shanghai","cadence":"interval","interval_minutes":120}`)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	var view scheduleView
+	if err := json.Unmarshal(resp.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if view.Cadence != "interval" || view.IntervalMinutes != 120 {
+		t.Fatalf("view = %+v", view)
+	}
+	if view.Hour != 0 || view.Minute != 0 || len(view.DaysOfWeek) != 0 {
+		t.Fatalf("interval must clear time fields: %+v", view)
+	}
+	if view.NextRunAt == nil {
+		t.Fatal("next_run_at must be set")
+	}
+}
+
+func TestCreateIntervalScheduleRejectsBadValues(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	env.addNode("n1")
+	for _, body := range []string{
+		`{"project_key":"p1","name":"x","instruction":"y","cadence":"interval","interval_minutes":0}`,
+		`{"project_key":"p1","name":"x","instruction":"y","cadence":"interval","interval_minutes":20000}`,
+		`{"project_key":"p1","name":"x","instruction":"y","cadence":"interval","interval_minutes":60,"days_of_week":[1]}`,
+		`{"project_key":"p1","name":"x","instruction":"y","cadence":"interval","interval_minutes":60,"minute":10}`,
+	} {
+		if resp := env.do("POST", "/api/schedules", body); resp.Code != http.StatusBadRequest {
+			t.Fatalf("body %s: status = %d", body, resp.Code)
+		}
+	}
+}
+
 // TestPatchScheduleRecomputesNextRunAt 固化「改时间就重算下一次」：停在旧值
 // 会让计划按旧时间触发，或永远等不到。
 func TestPatchScheduleRecomputesNextRunAt(t *testing.T) {

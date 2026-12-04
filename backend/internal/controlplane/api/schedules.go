@@ -36,20 +36,21 @@ type ScheduleRunner interface {
 
 // scheduleView 是浏览器看到的计划视图；last_run 只在有触发记录时非空。
 type scheduleView struct {
-	ID            string           `json:"id"`
-	ProjectKey    string           `json:"project_key"`
-	Name          string           `json:"name"`
-	Instruction   string           `json:"instruction"`
-	Timezone      string           `json:"timezone"`
-	Cadence       string           `json:"cadence"`
-	DaysOfWeek    []int            `json:"days_of_week"`
-	Hour          int              `json:"hour"`
-	Minute        int              `json:"minute"`
-	Enabled       bool             `json:"enabled"`
-	NotifyMode    string           `json:"notify_mode"`
-	NotifyKeyword string           `json:"notify_keyword"`
-	NextRunAt     *time.Time       `json:"next_run_at"`
-	LastRun       *scheduleRunView `json:"last_run"`
+	ID              string           `json:"id"`
+	ProjectKey      string           `json:"project_key"`
+	Name            string           `json:"name"`
+	Instruction     string           `json:"instruction"`
+	Timezone        string           `json:"timezone"`
+	Cadence         string           `json:"cadence"`
+	DaysOfWeek      []int            `json:"days_of_week"`
+	Hour            int              `json:"hour"`
+	Minute          int              `json:"minute"`
+	IntervalMinutes int              `json:"interval_minutes"`
+	Enabled         bool             `json:"enabled"`
+	NotifyMode      string           `json:"notify_mode"`
+	NotifyKeyword   string           `json:"notify_keyword"`
+	NextRunAt       *time.Time       `json:"next_run_at"`
+	LastRun         *scheduleRunView `json:"last_run"`
 }
 
 // scheduleRunView 是一次触发尝试的浏览器视图；error 由错误码与文案拼成。
@@ -63,17 +64,18 @@ type scheduleRunView struct {
 
 // scheduleInput 是创建请求体；指针字段让缺省与显式的 false 可区分。
 type scheduleInput struct {
-	ProjectKey    string `json:"project_key"`
-	Name          string `json:"name"`
-	Instruction   string `json:"instruction"`
-	Timezone      string `json:"timezone"`
-	Cadence       string `json:"cadence"`
-	DaysOfWeek    []int  `json:"days_of_week"`
-	Hour          int    `json:"hour"`
-	Minute        int    `json:"minute"`
-	Enabled       *bool  `json:"enabled"`
-	NotifyMode    string `json:"notify_mode"`
-	NotifyKeyword string `json:"notify_keyword"`
+	ProjectKey      string `json:"project_key"`
+	Name            string `json:"name"`
+	Instruction     string `json:"instruction"`
+	Timezone        string `json:"timezone"`
+	Cadence         string `json:"cadence"`
+	DaysOfWeek      []int  `json:"days_of_week"`
+	Hour            int    `json:"hour"`
+	Minute          int    `json:"minute"`
+	IntervalMinutes int    `json:"interval_minutes"`
+	Enabled         *bool  `json:"enabled"`
+	NotifyMode      string `json:"notify_mode"`
+	NotifyKeyword   string `json:"notify_keyword"`
 }
 
 // schedulePatch 是局部更新请求体；所有可编辑字段都是指针。
@@ -81,16 +83,17 @@ type scheduleInput struct {
 // project_key 本期不支持迁移（换项目会改变执行目标，属于新建计划），因此这里
 // 根本不声明它，客户端发了也会被解码忽略。
 type schedulePatch struct {
-	Name          *string `json:"name"`
-	Instruction   *string `json:"instruction"`
-	Timezone      *string `json:"timezone"`
-	Cadence       *string `json:"cadence"`
-	DaysOfWeek    *[]int  `json:"days_of_week"`
-	Hour          *int    `json:"hour"`
-	Minute        *int    `json:"minute"`
-	Enabled       *bool   `json:"enabled"`
-	NotifyMode    *string `json:"notify_mode"`
-	NotifyKeyword *string `json:"notify_keyword"`
+	Name            *string `json:"name"`
+	Instruction     *string `json:"instruction"`
+	Timezone        *string `json:"timezone"`
+	Cadence         *string `json:"cadence"`
+	DaysOfWeek      *[]int  `json:"days_of_week"`
+	Hour            *int    `json:"hour"`
+	Minute          *int    `json:"minute"`
+	IntervalMinutes *int    `json:"interval_minutes"`
+	Enabled         *bool   `json:"enabled"`
+	NotifyMode      *string `json:"notify_mode"`
+	NotifyKeyword   *string `json:"notify_keyword"`
 }
 
 // scheduleViewOf 把存储行映射成视图；run 为 nil 时 last_run 输出 null。
@@ -100,19 +103,20 @@ func scheduleViewOf(sch store.Schedule, run *store.ScheduleRun) scheduleView {
 		days = []int{}
 	}
 	view := scheduleView{
-		ID:            sch.ID,
-		ProjectKey:    sch.ProjectKey,
-		Name:          sch.Name,
-		Instruction:   sch.Instruction,
-		Timezone:      sch.Timezone,
-		Cadence:       sch.Cadence,
-		DaysOfWeek:    days,
-		Hour:          sch.Hour,
-		Minute:        sch.Minute,
-		Enabled:       sch.Enabled,
-		NotifyMode:    sch.NotifyMode,
-		NotifyKeyword: sch.NotifyKeyword,
-		NextRunAt:     sch.NextRunAt,
+		ID:              sch.ID,
+		ProjectKey:      sch.ProjectKey,
+		Name:            sch.Name,
+		Instruction:     sch.Instruction,
+		Timezone:        sch.Timezone,
+		Cadence:         sch.Cadence,
+		DaysOfWeek:      days,
+		Hour:            sch.Hour,
+		Minute:          sch.Minute,
+		IntervalMinutes: sch.IntervalMinutes,
+		Enabled:         sch.Enabled,
+		NotifyMode:      sch.NotifyMode,
+		NotifyKeyword:   sch.NotifyKeyword,
+		NextRunAt:       sch.NextRunAt,
 	}
 	if run != nil {
 		runView := scheduleRunViewOf(*run)
@@ -156,14 +160,23 @@ func normalizeSchedule(sch *store.Schedule) error {
 	switch sch.Cadence {
 	case store.ScheduleCadenceDaily:
 		sch.DaysOfWeek = nil
+		sch.IntervalMinutes = 0
 	case store.ScheduleCadenceWeekly:
 		days, err := normalizeScheduleDays(sch.DaysOfWeek)
 		if err != nil {
 			return err
 		}
 		sch.DaysOfWeek = days
+		sch.IntervalMinutes = 0
+	case store.ScheduleCadenceInterval:
+		if sch.IntervalMinutes < 5 || sch.IntervalMinutes > 10080 {
+			return errors.New("interval_minutes must be between 5 and 10080")
+		}
+		if len(sch.DaysOfWeek) != 0 || sch.Hour != 0 || sch.Minute != 0 {
+			return errors.New("interval cadence does not accept days_of_week, hour or minute")
+		}
 	default:
-		return errors.New("cadence must be daily or weekly")
+		return errors.New("cadence must be daily, weekly or interval")
 	}
 
 	if sch.Hour < 0 || sch.Hour > 23 {
@@ -294,18 +307,19 @@ func (a *API) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		enabled = *in.Enabled
 	}
 	sch := store.Schedule{
-		UserID:        principal.UserID,
-		ProjectKey:    projectKey,
-		Name:          in.Name,
-		Instruction:   in.Instruction,
-		Timezone:      in.Timezone,
-		Cadence:       in.Cadence,
-		DaysOfWeek:    in.DaysOfWeek,
-		Hour:          in.Hour,
-		Minute:        in.Minute,
-		Enabled:       enabled,
-		NotifyMode:    in.NotifyMode,
-		NotifyKeyword: in.NotifyKeyword,
+		UserID:          principal.UserID,
+		ProjectKey:      projectKey,
+		Name:            in.Name,
+		Instruction:     in.Instruction,
+		Timezone:        in.Timezone,
+		Cadence:         in.Cadence,
+		DaysOfWeek:      in.DaysOfWeek,
+		Hour:            in.Hour,
+		Minute:          in.Minute,
+		IntervalMinutes: in.IntervalMinutes,
+		Enabled:         enabled,
+		NotifyMode:      in.NotifyMode,
+		NotifyKeyword:   in.NotifyKeyword,
 	}
 	if err := normalizeSchedule(&sch); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
@@ -382,6 +396,10 @@ func (a *API) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.Minute != nil {
 		sch.Minute = *patch.Minute
+		timeChanged = true
+	}
+	if patch.IntervalMinutes != nil {
+		sch.IntervalMinutes = *patch.IntervalMinutes
 		timeChanged = true
 	}
 	if patch.Enabled != nil {
