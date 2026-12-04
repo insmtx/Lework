@@ -1,5 +1,10 @@
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const appDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export function run(command, args) {
 	return new Promise((resolve, reject) => {
@@ -37,6 +42,8 @@ function privateArtifactNameArgs() {
 export async function runDesktopDist(builderArgs) {
 	await run("pnpm", ["run", "icons"]);
 	await run("pnpm", ["run", "compile"]);
+	// 中文注释：这些流程不编译 sidecar，清掉上一次遗留的架构不匹配产物。
+	rmSync(join(appDir, "build-bin"), { recursive: true, force: true });
 	await run("electron-builder", [
 		...builderArgs,
 		...privateArtifactNameArgs(),

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -39,6 +39,8 @@ function resolveLocalBackendTarget(args) {
 function buildLocalBackend(target) {
   const buildDir = join(appDir, 'build-bin')
   const out = join(buildDir, `lework${target.ext}`)
+  // 中文注释：清掉上一次的产物，避免残留的其它架构二进制被一起打进安装包。
+  rmSync(buildDir, { recursive: true, force: true })
   mkdirSync(buildDir, { recursive: true })
 
   console.log(`正在编译本地后端：GOOS=${target.goos} GOARCH=${target.goarch} -> ${out}`)

@@ -53,7 +53,9 @@ describe("electron-builder 桌面图标与资源配置", () => {
 		const config = readFileSync(builderConfigPath, "utf8");
 
 		// 中文注释：主进程按 process.resourcesPath/bin 查找 sidecar，打包时必须把 build-bin 复制到该目录。
-		expect(config).toMatch(/extraResources:[\s\S]*from:\s*build-bin[\s\S]*to:\s*bin\b/);
+		expect(config).toMatch(
+			/extraResources:\s*\n(?:\s*#[^\n]*\n)*\s*-\s*from:\s*build-bin\s*\n\s*to:\s*bin/m,
+		);
 	});
 
 	it("Windows NSIS 应保留默认运行中确认，并用映像名强杀避免手动关闭兜底", () => {
