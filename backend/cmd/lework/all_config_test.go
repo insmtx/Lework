@@ -45,6 +45,43 @@ func TestResolveAgentConfigDerivesWhenNoFile(t *testing.T) {
 	}
 }
 
+func TestResolveAgentConfigLocalDefaultsToHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	defaultAgentConfigPath = func() string { return filepath.Join(t.TempDir(), "absent-agent.yaml") }
+	t.Cleanup(func() { defaultAgentConfigPath = defaultConfigPath })
+	hostname = func() (string, error) { return "box", nil }
+	t.Cleanup(func() { hostname = os.Hostname })
+
+	cfg, err := resolveAgentConfig(
+		controlplaneconfig.Config{Local: true, ListenAddr: "127.0.0.1:47831", EnrollmentToken: "tok-value-1234567"},
+		agentOverrides{},
+	)
+	if err != nil {
+		t.Fatalf("resolveAgentConfig: %v", err)
+	}
+	if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != home {
+		t.Fatalf("roots = %v, want [%s]", cfg.WorkspaceRoots, home)
+	}
+
+	t.Run("explicit root wins", func(t *testing.T) {
+		explicit := filepath.Join(t.TempDir(), "explicit")
+		cfg, err := resolveAgentConfig(
+			controlplaneconfig.Config{Local: true, ListenAddr: "127.0.0.1:47831", EnrollmentToken: "tok-value-1234567"},
+			agentOverrides{workspaceRoots: []string{explicit}},
+		)
+		if err != nil {
+			t.Fatalf("resolveAgentConfig: %v", err)
+		}
+		if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != explicit {
+			t.Fatalf("roots = %v, want [%s]", cfg.WorkspaceRoots, explicit)
+		}
+		if _, err := os.Stat(explicit); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("explicit root was created: %v", err)
+		}
+	})
+}
+
 func TestResolveAgentConfigFileWins(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.yaml")
 	content := `control_plane_url: ws://other:9999/api/agent/connect
@@ -125,7 +162,7 @@ func TestApplyDefaultWorkspaceRoots(t *testing.T) {
 	t.Cleanup(func() { currentUsername = osUsername })
 
 	cfg := &agentdconfig.Config{}
-	if err := applyDefaultWorkspaceRoots(cfg); err != nil {
+	if err := applyDefaultWorkspaceRoots(cfg, false); err != nil {
 		t.Fatalf("applyDefaultWorkspaceRoots: %v", err)
 	}
 	want := filepath.Join(defaultWorkspaceBase, "svc", "workspace")
@@ -139,7 +176,7 @@ func TestApplyDefaultWorkspaceRoots(t *testing.T) {
 
 func TestApplyDefaultWorkspaceRootsKeepsExplicit(t *testing.T) {
 	cfg := &agentdconfig.Config{WorkspaceRoots: []string{"/srv"}}
-	if err := applyDefaultWorkspaceRoots(cfg); err != nil {
+	if err := applyDefaultWorkspaceRoots(cfg, false); err != nil {
 		t.Fatalf("applyDefaultWorkspaceRoots: %v", err)
 	}
 	if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != "/srv" {
@@ -212,6 +249,29 @@ workspace_roots:
 	}
 	if cfg.NodeName != "file-node" {
 		t.Fatalf("node = %q, want the file node", cfg.NodeName)
+	}
+}
+
+func TestResolveAgentConfigUnifiedBaseWinsOverGlobalAgentYAML(t *testing.T) {
+	dir := t.TempDir()
+	global := filepath.Join(dir, "agent.yaml")
+	os.WriteFile(global, []byte("node_name: global-node\n"), 0o600)
+	defaultAgentConfigPath = func() string { return global }
+	t.Cleanup(func() { defaultAgentConfigPath = defaultConfigPath })
+
+	base := agentdconfig.Default()
+	base.NodeName = "desktop-node"
+	base.WorkspaceRoots = []string{"/home/u"}
+
+	cfg, err := resolveAgentConfig(
+		controlplaneconfig.Config{Local: true, ListenAddr: "127.0.0.1:47831", EnrollmentToken: "tok-value-1234567"},
+		agentOverrides{base: &base},
+	)
+	if err != nil {
+		t.Fatalf("resolveAgentConfig: %v", err)
+	}
+	if cfg.NodeName != "desktop-node" {
+		t.Fatalf("node = %q", cfg.NodeName)
 	}
 }
 

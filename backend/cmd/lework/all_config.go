@@ -42,7 +42,13 @@ func osUsername() (string, error) {
 }
 
 // defaultWorkspaceRoot 返回节点的默认工作目录。
-func defaultWorkspaceRoot() (string, error) {
+//
+// useHome 为真（本地桌面模式）时直接用用户主目录：它一定存在，也符合单人
+// 桌面场景对“打开就能用”的预期；否则落到 /opt 下按用户分层，供服务端多用户使用。
+func defaultWorkspaceRoot(useHome bool) (string, error) {
+	if useHome {
+		return os.UserHomeDir()
+	}
 	name, err := currentUsername()
 	if err != nil {
 		return "", err
@@ -53,21 +59,24 @@ func defaultWorkspaceRoot() (string, error) {
 	return filepath.Join(defaultWorkspaceBase, name, "workspace"), nil
 }
 
-// applyDefaultWorkspaceRoots 在未配置 workspace_roots 时补上默认目录并创建。
+// applyDefaultWorkspaceRoots 在未配置 workspace_roots 时补上默认目录。
 //
-// 组合模式与独立 `lework agent` 共用这里，保证两条启动路径的默认值一致。
-// 显式配置的目录保持原样：启动进程不替用户创建、也不迁移已有目录。
-func applyDefaultWorkspaceRoots(cfg *agentdconfig.Config) error {
+// 组合模式与独立 `lework agent` 共用这里，useHome 由调用方按运行模式决定。
+// 只在 /opt 默认目录的分支创建：本地模式的主目录本就存在，不该由进程创建；
+// 显式配置的目录同样保持原样，不替用户创建、也不迁移已有目录。
+func applyDefaultWorkspaceRoots(cfg *agentdconfig.Config, useHome bool) error {
 	if cfg == nil || len(cfg.WorkspaceRoots) > 0 {
 		return nil
 	}
-	root, err := defaultWorkspaceRoot()
+	root, err := defaultWorkspaceRoot(useHome)
 	if err != nil {
 		return fmt.Errorf("determine default workspace root: %w", err)
 	}
 	// 默认目录在 /opt 下，首次启动通常还不存在；不建的话第一个会话就会被拒。
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return fmt.Errorf("create default workspace root %s: %w", root, err)
+	if !useHome {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return fmt.Errorf("create default workspace root %s: %w", root, err)
+		}
 	}
 	cfg.WorkspaceRoots = []string{root}
 	return nil
@@ -116,7 +125,7 @@ func resolveAgentConfig(serveCfg controlplaneconfig.Config, ov agentOverrides) (
 		cfg.NodeName = resolveNodeName()
 	}
 	if len(cfg.WorkspaceRoots) == 0 {
-		if err := applyDefaultWorkspaceRoots(cfg); err != nil {
+		if err := applyDefaultWorkspaceRoots(cfg, serveCfg.Local); err != nil {
 			return nil, fmt.Errorf("%w (pass --workspace-root to set it explicitly)", err)
 		}
 	}
