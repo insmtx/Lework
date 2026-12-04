@@ -250,6 +250,8 @@ func Capabilities() []string {
 		"session.rename",
 		"session.delete",
 		"session.prompt",
+		"session.command",
+		"catalog.list",
 		"session.messages",
 		"session.diff",
 		"session.interrupt",

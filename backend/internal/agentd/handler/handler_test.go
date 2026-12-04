@@ -136,6 +136,22 @@ type fakeOpenCode struct {
 	cancelFormDirectory string
 	cancelFormMessage   string
 	cancelFormErr       error
+
+	skillsCalls     int
+	skillsDirectory string
+	skills          []opencode.Skill
+	skillsErr       error
+
+	commandsCalls     int
+	commandsDirectory string
+	commands          []opencode.Command
+	commandsErr       error
+
+	commandCalls     int
+	commandSessionID string
+	commandName      string
+	commandText      string
+	commandErr       error
 }
 
 func (f *fakeOpenCode) ListSessions(_ context.Context, directory string) ([]opencode.Session, error) {
@@ -247,6 +263,24 @@ func (f *fakeOpenCode) CancelForm(_ context.Context, sessionID, formID, director
 func (f *fakeOpenCode) ListPermissions(context.Context) ([]opencode.PermissionRequest, error) {
 	f.permissionsCalls++
 	return f.permissions, f.permissionsErr
+}
+
+func (f *fakeOpenCode) ListSkills(_ context.Context, directory string) ([]opencode.Skill, error) {
+	f.skillsCalls++
+	f.skillsDirectory = directory
+	return f.skills, f.skillsErr
+}
+
+func (f *fakeOpenCode) ListCommands(_ context.Context, directory string) ([]opencode.Command, error) {
+	f.commandsCalls++
+	f.commandsDirectory = directory
+	return f.commands, f.commandsErr
+}
+
+func (f *fakeOpenCode) Command(_ context.Context, sessionID, name, text string) error {
+	f.commandCalls++
+	f.commandSessionID, f.commandName, f.commandText = sessionID, name, text
+	return f.commandErr
 }
 
 func (f *fakeOpenCode) SessionDiff(_ context.Context, sessionID, from, to string, contextLines int) ([]opencode.FileDiff, error) {
@@ -1792,5 +1826,85 @@ func TestFileWriteRejectsOversizeChunk(t *testing.T) {
 	params, _ := json.Marshal(FileWriteParams{Directory: root, Path: "a.bin", Data: data})
 	if _, err := h.Handle(context.Background(), "file.write", params); err == nil {
 		t.Fatal("expected oversize chunk error")
+	}
+}
+
+func TestCatalogListReturnsSkillsAndCommands(t *testing.T) {
+	oc := &fakeOpenCode{
+		skills:   []opencode.Skill{{ID: "brainstorming", Name: "Brainstorming"}},
+		commands: []opencode.Command{{Name: "review"}},
+	}
+	h := New(oc, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "catalog.list", json.RawMessage(`{"directory":"/work"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, ok := result.(Catalog)
+	if !ok {
+		t.Fatalf("result = %T, want Catalog", result)
+	}
+	if len(catalog.Skills) != 1 || catalog.Skills[0].ID != "brainstorming" {
+		t.Fatalf("skills = %#v", catalog.Skills)
+	}
+	if len(catalog.Commands) != 1 || catalog.Commands[0].Name != "review" {
+		t.Fatalf("commands = %#v", catalog.Commands)
+	}
+	if oc.skillsDirectory != "/work" || oc.commandsDirectory != "/work" {
+		t.Fatalf("directories = %q/%q", oc.skillsDirectory, oc.commandsDirectory)
+	}
+}
+
+func TestCatalogListToleratesPartialFailure(t *testing.T) {
+	oc := &fakeOpenCode{
+		skillsErr: errors.New("skills unavailable"),
+		commands:  []opencode.Command{{Name: "review"}},
+	}
+	h := New(oc, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "catalog.list", json.RawMessage(`{"directory":"/work"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := result.(Catalog)
+	if len(catalog.Skills) != 0 {
+		t.Fatalf("skills = %#v, want empty", catalog.Skills)
+	}
+	if len(catalog.Commands) != 1 || catalog.Commands[0].Name != "review" {
+		t.Fatalf("commands = %#v", catalog.Commands)
+	}
+}
+
+func TestCatalogListRejectsMissingDirectory(t *testing.T) {
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	if _, err := h.Handle(context.Background(), "catalog.list", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("expected missing directory error")
+	}
+}
+
+func TestSessionCommandRequiresName(t *testing.T) {
+	oc := &fakeOpenCode{}
+	h := New(oc, fakeSupervisor{})
+
+	if _, err := h.Handle(context.Background(), "session.command",
+		json.RawMessage(`{"session_id":"ses_1","text":"hi"}`)); err == nil {
+		t.Fatal("expected missing name error")
+	}
+	if oc.commandCalls != 0 {
+		t.Fatalf("commandCalls = %d, want 0", oc.commandCalls)
+	}
+}
+
+func TestSessionCommandForwardsToOpenCode(t *testing.T) {
+	oc := &fakeOpenCode{}
+	h := New(oc, fakeSupervisor{})
+
+	if _, err := h.Handle(context.Background(), "session.command",
+		json.RawMessage(`{"session_id":"ses_1","name":"review","text":"HEAD~1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if oc.commandCalls != 1 || oc.commandSessionID != "ses_1" ||
+		oc.commandName != "review" || oc.commandText != "HEAD~1" {
+		t.Fatalf("command = %d %q %q %q", oc.commandCalls, oc.commandSessionID, oc.commandName, oc.commandText)
 	}
 }

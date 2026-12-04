@@ -47,6 +47,9 @@ type OpenCodeAPI interface {
 	RenameSession(ctx context.Context, sessionID, title string) error
 	DeleteSession(ctx context.Context, sessionID string) error
 	Prompt(ctx context.Context, sessionID, text string) (string, error)
+	Command(ctx context.Context, sessionID, name, text string) error
+	ListSkills(ctx context.Context, directory string) ([]opencode.Skill, error)
+	ListCommands(ctx context.Context, directory string) ([]opencode.Command, error)
 	Messages(ctx context.Context, sessionID string, limit int, cursor string) (opencode.MessagePage, error)
 	ReplyPermission(ctx context.Context, sessionID, permissionID, decision, message string) error
 	ListPermissions(ctx context.Context) ([]opencode.PermissionRequest, error)
@@ -119,6 +122,34 @@ type SessionMessagesParams struct {
 	SessionID string `json:"session_id"`
 	Limit     int    `json:"limit,omitempty"`
 	Cursor    string `json:"cursor,omitempty"`
+}
+
+// CatalogParams are the parameters for catalog.list. Directory is required:
+// skills and commands are Location-scoped and a missing directory would let the
+// caller see a different set than the session they are composing for.
+type CatalogParams struct {
+	Directory string `json:"directory"`
+}
+
+// Catalog is the picker payload. Skill bodies are intentionally absent: the
+// selector only needs metadata, and forwarding whole skill markdown to the
+// browser would be large and unnecessary.
+type Catalog struct {
+	Skills   []opencode.Skill   `json:"skills"`
+	Commands []opencode.Command `json:"commands"`
+}
+
+// SessionCommandParams are the parameters for session.command. Text is the
+// command argument string and may be empty.
+type SessionCommandParams struct {
+	SessionID string `json:"session_id"`
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+}
+
+// CommandRunner is implemented by engines that can execute slash commands.
+type CommandRunner interface {
+	Command(ctx context.Context, sessionID, name, text string) error
 }
 
 // PermissionReplyParams are the parameters for permission.reply.
@@ -521,6 +552,38 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 
 	case "session.prompt":
 		return h.prompt(ctx, params)
+
+	case "catalog.list":
+		var p CatalogParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.Directory) == "" {
+			return nil, errors.New("catalog.list: directory is required")
+		}
+		if err := h.confineDirectory(ctx, p.Directory); err != nil {
+			return nil, err
+		}
+		// 两个目录接口互不依赖：旧服务缺其中一个时仍让另一组可用。
+		skills, skillErr := h.opencode.ListSkills(ctx, p.Directory)
+		commands, commandErr := h.opencode.ListCommands(ctx, p.Directory)
+		if skillErr != nil && commandErr != nil {
+			return nil, fmt.Errorf("catalog.list: %w", commandErr)
+		}
+		return Catalog{Skills: skills, Commands: commands}, nil
+
+	case "session.command":
+		var p SessionCommandParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.SessionID) == "" || strings.TrimSpace(p.Name) == "" {
+			return nil, errors.New("session.command: session_id and name are required")
+		}
+		if runner, ok := h.sessionEngine(p.SessionID).(CommandRunner); ok {
+			return nil, runner.Command(ctx, p.SessionID, p.Name, p.Text)
+		}
+		return nil, errors.New("session.command: engine does not support commands")
 
 	case "session.messages":
 		var p SessionMessagesParams
