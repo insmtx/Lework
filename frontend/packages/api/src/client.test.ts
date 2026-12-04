@@ -638,3 +638,26 @@ describe("fileDownloadUrl", () => {
 		);
 	});
 });
+
+describe("技能与命令目录", () => {
+	it("listCatalog 带目录 query", async () => {
+		stubFetch(new Response(JSON.stringify({ skills: [], commands: [] }), { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.listCatalog("n1", "/work");
+		expect(fetchMock.mock.calls[0]?.[0]).toBe(
+			"https://cp.example/api/nodes/n1/catalog?directory=%2Fwork",
+		);
+	});
+
+	it("sendCommand 提交 name 与 text", async () => {
+		stubFetch(new Response("null", { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.sendCommand("n1", "s1", "review", "HEAD");
+		const [url, init] = fetchMock.mock.calls[0] ?? [];
+		expect(url).toBe("https://cp.example/api/sessions/n1/s1/command");
+		expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+			name: "review",
+			text: "HEAD",
+		});
+	});
+});

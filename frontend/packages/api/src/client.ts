@@ -2,6 +2,7 @@ import type {
 	AuthMethods,
 	AuthResponse,
 	AuthUser,
+	Catalog,
 	ClaimCode,
 	ClaimPreview,
 	Device,
@@ -102,6 +103,8 @@ export interface ApiClient {
 		limit?: number,
 	): Promise<MessagePage>;
 	sendPrompt(node: string, session: string, text: string, idempotencyKey: string): Promise<string>;
+	sendCommand(node: string, session: string, name: string, text: string): Promise<unknown>;
+	listCatalog(node: string, directory: string): Promise<Catalog>;
 	interruptSession(node: string, session: string): Promise<InterruptResult>;
 	replyPermission(
 		node: string,
@@ -354,6 +357,15 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 					body: JSON.stringify({ text, idempotency_key: idempotencyKey }),
 				},
 			),
+
+		sendCommand: (node, session, name, text) =>
+			request<unknown>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/command`,
+				{ method: "POST", body: JSON.stringify({ name, text }) },
+			),
+
+		listCatalog: (node, directory) =>
+			request<Catalog>(`/api/nodes/${encodeURIComponent(node)}/catalog${query({ directory })}`),
 
 		interruptSession: (node, session) =>
 			request<InterruptResult>(
