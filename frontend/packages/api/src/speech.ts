@@ -234,6 +234,18 @@ export interface SpeechTarget {
 	done: boolean;
 	/** 默认按 Markdown 处理；纯文本文件传 false。 */
 	markdown?: boolean;
+	/** 朗读来源；全局提示条据此跳回原文与判断是否离开原文。 */
+	source?: SpeechSource;
+}
+
+/** SpeechSource 描述“这段朗读来自哪里”，由宿主在开始朗读时提供。 */
+export interface SpeechSource {
+	/** 点提示条要跳回的地址。 */
+	href: string;
+	/** 提示条上的来源文案，如“会话回复”“plan.md”。 */
+	label: string;
+	/** 宿主判断“是否还在原文视图”的标识；网页端不需要。 */
+	view?: string;
 }
 
 export interface SpeechReader {
@@ -241,6 +253,7 @@ export interface SpeechReader {
 	sync(target: SpeechTarget): void;
 	stop(): void;
 	activeKey(): string | null;
+	activeSource(): SpeechSource | null;
 	subscribe(listener: (key: string | null) => void): () => void;
 }
 
@@ -256,6 +269,7 @@ export function createSpeechReader(
 	getSettings: () => SpeechSettings,
 ): SpeechReader {
 	let activeKey: string | null = null;
+	let activeSource: SpeechSource | null = null;
 	let feeder = createSpeechFeeder();
 	let queue: string[] = [];
 	let busy = false;
@@ -281,6 +295,7 @@ export function createSpeechReader(
 		clearTimer();
 		finalized = false;
 		activeKey = null;
+		activeSource = null;
 		emit();
 	}
 
@@ -339,6 +354,7 @@ export function createSpeechReader(
 	function start(target: SpeechTarget): void {
 		release();
 		activeKey = target.key;
+		activeSource = target.source ?? null;
 		feeder = createSpeechFeeder({ markdown: target.markdown ?? true });
 		emit();
 		feed(target);
@@ -348,6 +364,7 @@ export function createSpeechReader(
 		release();
 		if (activeKey !== null) {
 			activeKey = null;
+			activeSource = null;
 			emit();
 		}
 	}
@@ -372,6 +389,10 @@ export function createSpeechReader(
 
 		activeKey() {
 			return activeKey;
+		},
+
+		activeSource() {
+			return activeSource;
 		},
 
 		subscribe(listener) {

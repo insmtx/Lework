@@ -260,6 +260,26 @@ describe("createSpeechReader", () => {
 		expect(seen).toEqual(["a", null]);
 	});
 
+	it("保存朗读来源，停止后清空", () => {
+		const { engine } = fakeEngine();
+		const reader = createSpeechReader(engine, () => settings);
+		const source = { href: "/session/n/s", label: "会话回复" };
+		reader.toggle({ key: "a", text: "一。", done: true, source });
+		expect(reader.activeSource()).toEqual(source);
+		reader.stop();
+		expect(reader.activeSource()).toBeNull();
+	});
+
+	it("切换目标与读完后不保留旧来源", () => {
+		const { engine, calls } = fakeEngine();
+		const reader = createSpeechReader(engine, () => settings);
+		reader.toggle({ key: "a", text: "一。", done: true, source: { href: "/a", label: "A" } });
+		reader.toggle({ key: "b", text: "二。", done: true, source: { href: "/b", label: "B" } });
+		expect(reader.activeSource()).toEqual({ href: "/b", label: "B" });
+		calls[1]?.done();
+		expect(reader.activeSource()).toBeNull();
+	});
+
 	it("默认设置对象可直接使用", () => {
 		expect(DEFAULT_SPEECH_SETTINGS).toEqual({ voiceID: null, rate: 1 });
 	});
