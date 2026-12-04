@@ -144,6 +144,13 @@ export function saveServerBaseURL(value: string): string {
 	return normalized;
 }
 
+/** ClearServerBaseURL 删除渲染层保存的远程地址，切回本机模式时避免旧地址被重新上报。 */
+export function clearServerBaseURL(): void {
+	if (typeof window === "undefined") return;
+	window.localStorage.removeItem(SERVER_CONFIG_STORAGE_KEY);
+	window.localStorage.removeItem(LEGACY_PRIVATE_SERVER_CONFIG_STORAGE_KEY);
+}
+
 export function hasPrivateServerConfiguration(): boolean {
 	return readServerBaseURL() !== null;
 }

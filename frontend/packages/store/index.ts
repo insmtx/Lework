@@ -41,6 +41,7 @@ export type {
 export { CLIENT_UPGRADE_REQUIRED_EVENT, getClientVersionReport } from "./api/clientUpdatePolicy";
 export {
 	API_BASE_URL,
+	clearServerBaseURL,
 	hasPrivateServerConfiguration,
 	isPrivateDeployment,
 	normalizeAPIBaseURL,

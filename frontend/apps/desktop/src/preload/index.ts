@@ -15,8 +15,10 @@ import {
 import {
 	type DesktopConfigApi,
 	desktopGetServerAddressChannel,
+	desktopLocalBackendAvailableChannel,
 	desktopSetApiBaseURLChannel,
 	desktopTestServerConnectionChannel,
+	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
 
 const desktopApi: DesktopUpdateApi & DesktopConfigApi = {
@@ -30,6 +32,8 @@ const desktopApi: DesktopUpdateApi & DesktopConfigApi = {
 	setApiBaseURL: (url: string) => ipcRenderer.invoke(desktopSetApiBaseURLChannel, url),
 	testServerConnection: (url: string) =>
 		ipcRenderer.invoke(desktopTestServerConnectionChannel, url),
+	isLocalBackendAvailable: () => ipcRenderer.invoke(desktopLocalBackendAvailableChannel),
+	useLocalBackend: () => ipcRenderer.invoke(desktopUseLocalBackendChannel),
 	subscribe: (listener) => {
 		const handler = (_event: IpcRendererEvent, state: DesktopUpdateState) => {
 			listener(state);
