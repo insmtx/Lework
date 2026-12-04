@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { focusSpeechSource } from "../speech-focus";
 import type { Message, NodeView, PendingForm, PermissionRequest, Session } from "../types";
 import { SessionPanel } from "./session-panel";
 
@@ -107,12 +108,21 @@ describe("SessionPanel 引擎入口", () => {
 });
 
 describe("SessionPanel file links", () => {
+	it("提示条跳回原文后从文件 tab 切回对话 tab", () => {
+		renderPanel({ id: "s1", title: "会话", directory: "/repo" });
+
+		fireEvent.click(screen.getByRole("button", { name: /文件/ }));
+		expect(screen.getByTestId("file-browser")).toBeTruthy();
+
+		act(() => focusSpeechSource());
+
+		expect(screen.queryByTestId("file-browser")).toBeNull();
+	});
+
 	it("点击消息里的文件路径切到文件 tab 并带上路径", () => {
-		renderPanel(
-			{ id: "s1", title: "会话", directory: "/repo" },
-			false,
-			{ messages: [{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }] },
-		);
+		renderPanel({ id: "s1", title: "会话", directory: "/repo" }, false, {
+			messages: [{ id: "m1", role: "assistant", text: "见 src/a.ts 即可" }],
+		});
 
 		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
 

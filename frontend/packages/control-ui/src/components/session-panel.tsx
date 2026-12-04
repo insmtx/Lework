@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
 import { engineLabel, hasAlwaysApproval, hasTerminal, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
+import { useSpeechFocus } from "../speech-focus";
 import type {
 	FormAnswerValue,
 	Message,
@@ -91,12 +92,19 @@ export function SessionPanel({
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
 	const [fileRequest, setFileRequest] = useState<{ path: string; key: number } | null>(null);
+	const speechFocus = useSpeechFocus();
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset the tab when switching sessions
 	useEffect(() => {
 		setTab("conversation");
 		setFileRequest(null);
 	}, [session?.id]);
+
+	// 点提示条跳回的可能就是当前会话：地址不变，只能靠这个信号切回对话页签。
+	useEffect(() => {
+		if (speechFocus === 0) return;
+		setTab("conversation");
+	}, [speechFocus]);
 
 	if (!session) {
 		return (

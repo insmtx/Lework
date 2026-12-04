@@ -7,12 +7,14 @@ import { SpeechIndicator } from "./speech-indicator";
 const mocks = vi.hoisted(() => ({
 	useActiveSpeech: vi.fn(),
 	useSpeechSourceVisible: vi.fn(),
+	focusSpeechSource: vi.fn(),
 }));
 
 vi.mock("../use-speech", () => ({ useActiveSpeech: mocks.useActiveSpeech }));
 vi.mock("../speech-visibility", () => ({
 	useSpeechSourceVisible: mocks.useSpeechSourceVisible,
 }));
+vi.mock("../speech-focus", () => ({ focusSpeechSource: mocks.focusSpeechSource }));
 
 describe("SpeechIndicator", () => {
 	beforeEach(() => {
@@ -45,6 +47,7 @@ describe("SpeechIndicator", () => {
 
 		render(<SpeechIndicator onOpen={onOpen} />);
 		fireEvent.click(screen.getByText(/正在朗读 · 会话回复/));
+		expect(mocks.focusSpeechSource).toHaveBeenCalledTimes(1);
 		expect(onOpen).toHaveBeenCalledWith("/session/n/s");
 		fireEvent.click(screen.getByRole("button", { name: "停止" }));
 		expect(stop).toHaveBeenCalledTimes(1);

@@ -3,6 +3,7 @@
 import { Button } from "@lework/ui/components/ui/button";
 import { Volume2 } from "lucide-react";
 
+import { focusSpeechSource } from "../speech-focus";
 import { useSpeechSourceVisible } from "../speech-visibility";
 import { useActiveSpeech } from "../use-speech";
 
@@ -25,7 +26,10 @@ export function SpeechIndicator({ onOpen }: { onOpen: (href: string) => void }) 
 				<button
 					type="button"
 					className="flex min-w-0 items-center gap-1.5 rounded-full py-1 text-left"
-					onClick={() => onOpen(source.href)}
+					onClick={() => {
+						focusSpeechSource();
+						onOpen(source.href);
+					}}
 				>
 					<Volume2 className="size-4 shrink-0" />
 					<span className="truncate">正在朗读 · {source.label}</span>
