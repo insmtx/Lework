@@ -1,0 +1,46 @@
+"use client";
+
+import type { ApiClient, Catalog } from "@lework/api";
+import { useEffect, useState } from "react";
+
+/**
+ * useCatalog 拉取当前节点、当前目录的可用技能与命令。
+ *
+ * 选择器是增强能力：任何失败都只让 catalog 保持 undefined（组件据此隐藏），
+ * 不能把错误冒泡到会话页。
+ */
+export function useCatalog(
+	client: ApiClient | null | undefined,
+	nodeID: string,
+	directory: string | undefined,
+	enabled: boolean,
+): { catalog: Catalog | undefined; loading: boolean } {
+	const [catalog, setCatalog] = useState<Catalog>();
+	const [loading, setLoading] = useState(false);
+
+	useEffect(() => {
+		if (!client || !nodeID || !directory || !enabled) {
+			setCatalog(undefined);
+			setLoading(false);
+			return;
+		}
+		let cancelled = false;
+		setLoading(true);
+		client
+			.listCatalog(nodeID, directory)
+			.then((next) => {
+				if (!cancelled) setCatalog(next);
+			})
+			.catch(() => {
+				if (!cancelled) setCatalog(undefined);
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [client, nodeID, directory, enabled]);
+
+	return { catalog, loading };
+}
