@@ -533,11 +533,14 @@ const (
 	CodeUnavailable     = "unavailable"
 	CodeUnsupported     = "unsupported"
 	CodeInternal        = "internal"
+	CodeNodeUnclaimed   = "node_unclaimed"
 )
 
 type Envelope struct {
-	Data  json.RawMessage `json:"data,omitempty"`
-	Error *Error          `json:"error,omitempty"`
+	Schema string          `json:"schema"`
+	OK     bool            `json:"ok"`
+	Data   json.RawMessage `json:"data,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
 }
 
 type Error struct {
@@ -579,7 +582,7 @@ func (a *API) ctl(fn func(http.ResponseWriter, *http.Request, authz.Principal)) 
 		p, ok, err := authz.ResolveNodeCredential(r.Context(), a.store, raw)
 		switch {
 		case errors.Is(err, authz.ErrNodeUnclaimed):
-			writeCtlError(w, http.StatusUnauthorized, "node_unclaimed", "node has no owner")
+			writeCtlError(w, http.StatusUnauthorized, ctlapi.CodeNodeUnclaimed, "node has no owner")
 			return
 		case err != nil:
 			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
@@ -595,7 +598,7 @@ func (a *API) ctl(fn func(http.ResponseWriter, *http.Request, authz.Principal)) 
 
 `api/api.go` 的 `Register` 末尾加 `a.RegisterCtl(mux)`（测试装配与生产装配都走同一处）。
 
-`handleCtlMeta` 返回 `{"data": {api_version, server_version, node_id, owner, scopes, features, warnings}}`，`features` 为 `[schedules, projects, run]`，`scopes` 为 `["node.read","project.read","schedule.read","schedule.write","schedule.run"]`，`server_version` 取 `a.authCfg.ServerVersion`。
+`handleCtlMeta` 返回 `{"schema":"v1","ok":true,"data":{api_version, server_version, node_id, owner, scopes, features, warnings}}`——成功路径也必须走 `ctlapi.Envelope`（`Schema` 取 `ctlapi.APIVersion`，`OK` 为 true），不得手写裸 `{"data":...}`；`writeCtlError` 同样填 `schema` 与 `ok:false`。`features` 为 `[schedules, projects, run]`，`scopes` 为 `["node.read","project.read","schedule.read","schedule.write","schedule.run"]`，`server_version` 取 `a.authCfg.ServerVersion`。
 
 版本注入：`api.AuthConfig` 增加 `ServerVersion string`；`controlplaneconfig.Config` 增加 `ServerVersion string`（`Default()` 填 `"dev"`）；`controlplane.New` 组装 `api.AuthConfig` 时带上它；`serve.go` 与 `all.go` 在调用前执行 `cfg.ServerVersion = version`。
 
