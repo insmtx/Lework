@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/insmtx/lework/backend/internal/controlplane/bootstrap"
 	controlplaneconfig "github.com/insmtx/lework/backend/internal/controlplane/config"
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
 // TestOpenControlPlaneLocalServesHealthz 覆盖本地模式装配：不连 NATS/PostgreSQL，
@@ -29,6 +32,21 @@ func TestOpenControlPlaneLocalServesHealthz(t *testing.T) {
 	rt.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("healthz = %d", rec.Code)
+	}
+
+	// 本地模式也必须引导默认管理员：回环请求会落到这个账号，没有它，
+	// 认领节点、改密、注册设备等需要账号的接口都会 403 user_required。
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	admin, found, err := st.FirstAdminUser(context.Background())
+	if err != nil {
+		t.Fatalf("FirstAdminUser: %v", err)
+	}
+	if !found || admin.Email != bootstrap.DefaultAdminEmail {
+		t.Fatalf("admin = %+v, found = %v; want the bootstrapped %q", admin, found, bootstrap.DefaultAdminEmail)
 	}
 }
 

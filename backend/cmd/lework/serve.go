@@ -216,6 +216,16 @@ func openControlPlane(cfg controlplaneconfig.Config) (*controlPlaneRuntime, erro
 			return nil, fmt.Errorf("open control plane store: %w", err)
 		}
 
+		// 本地模式同样需要真实账号：回环请求会落到这个管理员，节点归属、
+		// 设备注册与改密都以它为准。
+		if user, created, err := bootstrap.EnsureAdmin(context.Background(), st); err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("bootstrap admin: %w", err)
+		} else if created {
+			logs.Warnf("control plane: created default admin %q with password %q; change it in the app or via POST /api/auth/password",
+				user.Email, bootstrap.DefaultAdminPassword)
+		}
+
 		mem := mq.NewMemory()
 		bus = mem
 		deps = controlplane.Deps{Bus: mem, Core: mem, CoreSub: mem, Request: mem, Pull: mem}
