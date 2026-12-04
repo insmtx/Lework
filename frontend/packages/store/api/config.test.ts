@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseAPIBaseURL, testServerConnection } from "./config";
+import {
+	chooseAPIBaseURL,
+	clearServerBaseURL,
+	readServerBaseURL,
+	SERVER_CONFIG_STORAGE_KEY,
+	testServerConnection,
+} from "./config";
 
 const STORAGE_KEY = "lework-server-base-url";
 
@@ -60,6 +66,19 @@ describe("desktop bridge", () => {
 		expect(saved).toBe("https://private.example.com/v1");
 		expect(window.localStorage.getItem(STORAGE_KEY)).toBe("https://private.example.com/v1");
 		expect(setApiBaseURL).toHaveBeenCalledWith("https://private.example.com/v1");
+	});
+});
+
+describe("clearServerBaseURL", () => {
+	it("removes both the current and legacy stored addresses", () => {
+		window.localStorage.setItem(SERVER_CONFIG_STORAGE_KEY, "https://private.example.com/v1");
+		window.localStorage.setItem("lework-private-server-base-url", "https://legacy.example.com/v1");
+
+		clearServerBaseURL();
+
+		expect(window.localStorage.getItem(SERVER_CONFIG_STORAGE_KEY)).toBeNull();
+		expect(window.localStorage.getItem("lework-private-server-base-url")).toBeNull();
+		expect(readServerBaseURL()).toBeNull();
 	});
 });
 

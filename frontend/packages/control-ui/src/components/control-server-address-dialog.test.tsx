@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const storeMocks = vi.hoisted(() => ({
+	clearServerBaseURL: vi.fn(),
 	readServerAddress: vi.fn(),
 	testServerConnection: vi.fn(),
 	saveServerBaseURL: vi.fn(),
@@ -23,6 +24,7 @@ describe("ControlServerAddressDialog", () => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.stubGlobal("location", { reload });
 		reload.mockClear();
+		storeMocks.clearServerBaseURL.mockReset();
 		storeMocks.readServerAddress.mockReset();
 		storeMocks.readServerAddress.mockResolvedValue(null);
 		storeMocks.testServerConnection.mockReset();
@@ -71,6 +73,7 @@ describe("ControlServerAddressDialog", () => {
 
 		expect(storeMocks.testServerConnection).toHaveBeenCalledWith("https://cp.example.com");
 		expect(storeMocks.saveServerBaseURL).toHaveBeenCalledWith("https://cp.example.com/v1");
+		expect(storeMocks.clearServerBaseURL).not.toHaveBeenCalled();
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 		expect(onSaved).toHaveBeenCalledTimes(1);
 		expect(reload).not.toHaveBeenCalled();
@@ -162,14 +165,15 @@ describe("ControlServerAddressDialog", () => {
 		expect(document.body.textContent).not.toContain("使用本机内置服务");
 	});
 
-	it("uses the local backend, closes the dialog and reloads", async () => {
+	it("uses the local backend, clears the stored address and calls onSaved", async () => {
 		const useLocalBackend = vi.fn().mockResolvedValue(undefined);
 		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
 			isLocalBackendAvailable: async () => true,
 			useLocalBackend,
 		};
 		const onOpenChange = vi.fn();
-		await openDialog(onOpenChange);
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
 
 		const button = [...document.querySelectorAll("button")].find((item) =>
 			item.textContent?.includes("使用本机内置服务"),
@@ -179,8 +183,10 @@ describe("ControlServerAddressDialog", () => {
 		});
 
 		expect(useLocalBackend).toHaveBeenCalledTimes(1);
+		expect(storeMocks.clearServerBaseURL).toHaveBeenCalledTimes(1);
 		expect(onOpenChange).toHaveBeenCalledWith(false);
-		expect(reload).toHaveBeenCalledTimes(1);
+		expect(onSaved).toHaveBeenCalledTimes(1);
+		expect(reload).not.toHaveBeenCalled();
 	});
 
 	it("keeps the dialog open and shows the error when the local backend fails", async () => {
@@ -201,6 +207,7 @@ describe("ControlServerAddressDialog", () => {
 
 		expect(document.body.textContent).toContain("端口被占用，无法启动本机服务");
 		expect(storeMocks.saveServerBaseURL).not.toHaveBeenCalled();
+		expect(storeMocks.clearServerBaseURL).not.toHaveBeenCalled();
 		expect(onOpenChange).not.toHaveBeenCalled();
 		expect(onSaved).not.toHaveBeenCalled();
 		expect(reload).not.toHaveBeenCalled();

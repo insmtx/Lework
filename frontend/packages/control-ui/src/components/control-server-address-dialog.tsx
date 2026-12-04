@@ -1,6 +1,11 @@
 "use client";
 
-import { readServerAddress, saveServerBaseURL, testServerConnection } from "@lework/store";
+import {
+	clearServerBaseURL,
+	readServerAddress,
+	saveServerBaseURL,
+	testServerConnection,
+} from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	Dialog,
@@ -116,6 +121,9 @@ export function ControlServerAddressDialog({
 			// 属性名以 use 开头，先取成局部变量，避免 lint 把它当成 React hook。
 			const startLocal = bridge?.useLocalBackend;
 			await startLocal?.();
+			// 清掉旧远程地址：onSaved 会触发 reloadDesktopRenderer，它从 localStorage
+			// 读地址并上报，残留的远程地址会让主进程又切回远程模式。
+			clearServerBaseURL();
 			onOpenChange(false);
 			if (onSaved) onSaved();
 			else window.location.reload();
