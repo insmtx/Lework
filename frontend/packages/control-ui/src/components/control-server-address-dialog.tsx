@@ -14,6 +14,11 @@ import { Input } from "@lework/ui/components/ui/input";
 import { Loader2, Server } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
+type DesktopBridge = {
+	isLocalBackendAvailable?: () => Promise<boolean>;
+	useLocalBackend?: () => Promise<void>;
+};
+
 /**
  * ControlServerAddressDialog 让用户在控制面连不上时改服务地址。
  *
@@ -34,10 +39,20 @@ export function ControlServerAddressDialog({
 	const [error, setError] = useState<string | null>(null);
 	const [currentURL, setCurrentURL] = useState<string | null>(null);
 	const [canSaveAnyway, setCanSaveAnyway] = useState(false);
+	const [localAvailable, setLocalAvailable] = useState(false);
+	// 桌面壳注入的 bridge；放进 effect 依赖，壳在运行中被替换/移除时重新判断可用性。
+	// 首屏可能在 Next.js 服务端渲染，那里没有 window。
+	const bridge =
+		typeof window === "undefined"
+			? undefined
+			: (window as Window & { leworkDesktop?: DesktopBridge }).leworkDesktop;
 
 	// 每次重新打开都从空白开始：上次失败的地址和错误不该留在输入框里。
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			setLocalAvailable(false);
+			return;
+		}
 		setServerURL("");
 		setError(null);
 		setCanSaveAnyway(false);
@@ -46,10 +61,19 @@ export function ControlServerAddressDialog({
 		void readServerAddress().then((url) => {
 			if (!cancelled) setCurrentURL(url);
 		});
+		// 只有桌面壳能判断本机服务是否可用；bridge 出错就当作没有，不能让弹窗跟着坏掉。
+		void (async () => {
+			try {
+				const available = (await bridge?.isLocalBackendAvailable?.()) ?? false;
+				if (!cancelled) setLocalAvailable(available);
+			} catch {
+				if (!cancelled) setLocalAvailable(false);
+			}
+		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [open]);
+	}, [open, bridge]);
 
 	const persist = (value: string) => {
 		saveServerBaseURL(value);
@@ -81,6 +105,24 @@ export function ControlServerAddressDialog({
 			persist(serverURL);
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "无法保存服务地址");
+		}
+	};
+
+	// 本机服务由桌面主进程拉起并写入生效地址，这里只等它成功，不碰 localStorage。
+	const switchToLocalBackend = async () => {
+		setBusy(true);
+		setError(null);
+		try {
+			// 属性名以 use 开头，先取成局部变量，避免 lint 把它当成 React hook。
+			const startLocal = bridge?.useLocalBackend;
+			await startLocal?.();
+			onOpenChange(false);
+			if (onSaved) onSaved();
+			else window.location.reload();
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : "无法启动本机服务");
+		} finally {
+			setBusy(false);
 		}
 	};
 
@@ -124,6 +166,11 @@ export function ControlServerAddressDialog({
 						</p>
 					) : null}
 					<DialogFooter>
+						{localAvailable && !busy ? (
+							<Button type="button" variant="ghost" onClick={() => void switchToLocalBackend()}>
+								使用本机内置服务
+							</Button>
+						) : null}
 						{canSaveAnyway ? (
 							<Button
 								type="button"

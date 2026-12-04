@@ -35,6 +35,7 @@ describe("ControlServerAddressDialog", () => {
 	afterEach(() => {
 		act(() => root.unmount());
 		container.remove();
+		delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
 		vi.unstubAllGlobals();
 	});
 
@@ -146,5 +147,62 @@ describe("ControlServerAddressDialog", () => {
 		const input = document.querySelector<HTMLInputElement>("#control-server-address");
 		expect(input?.value).toBe("");
 		expect(document.body.textContent).not.toContain("服务返回异常状态（HTTP 502）");
+	});
+
+	it("shows the local backend button only when the bridge reports availability", async () => {
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend: vi.fn(),
+		};
+		await openDialog(vi.fn());
+		expect(document.body.textContent).toContain("使用本机内置服务");
+
+		delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
+		await openDialog(vi.fn());
+		expect(document.body.textContent).not.toContain("使用本机内置服务");
+	});
+
+	it("uses the local backend, closes the dialog and reloads", async () => {
+		const useLocalBackend = vi.fn().mockResolvedValue(undefined);
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend,
+		};
+		const onOpenChange = vi.fn();
+		await openDialog(onOpenChange);
+
+		const button = [...document.querySelectorAll("button")].find((item) =>
+			item.textContent?.includes("使用本机内置服务"),
+		);
+		await act(async () => {
+			button?.click();
+		});
+
+		expect(useLocalBackend).toHaveBeenCalledTimes(1);
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the dialog open and shows the error when the local backend fails", async () => {
+		(window as Window & { leworkDesktop?: unknown }).leworkDesktop = {
+			isLocalBackendAvailable: async () => true,
+			useLocalBackend: vi.fn().mockRejectedValue(new Error("端口被占用，无法启动本机服务")),
+		};
+		const onOpenChange = vi.fn();
+		const onSaved = vi.fn();
+		await openDialog(onOpenChange, onSaved);
+
+		const button = [...document.querySelectorAll("button")].find((item) =>
+			item.textContent?.includes("使用本机内置服务"),
+		);
+		await act(async () => {
+			button?.click();
+		});
+
+		expect(document.body.textContent).toContain("端口被占用，无法启动本机服务");
+		expect(storeMocks.saveServerBaseURL).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalled();
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
 	});
 });
