@@ -320,6 +320,39 @@ func TestNodeMembershipRoundTripAndListings(t *testing.T) {
 	}
 }
 
+// TestNodeOwnerReturnsOwnerRow 固化「节点身份解析出的账号」：credential 属于
+// 节点，可操作的账号是 owner 行，不是 member 行。只有 member 的节点没有 owner。
+func TestNodeOwnerReturnsOwnerRow(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	n, err := s.UpsertLegacyNode(ctx, Node{Name: "n1"})
+	if err != nil {
+		t.Fatalf("upsert node: %v", err)
+	}
+	_ = s.AddNodeMember(ctx, NodeMember{NodeID: n.ID, UserID: "u_member", Role: NodeRoleMember})
+	_ = s.AddNodeMember(ctx, NodeMember{NodeID: n.ID, UserID: "u_owner", Role: NodeRoleOwner})
+
+	owner, ok, err := s.NodeOwner(ctx, n.ID)
+	if err != nil || !ok || owner != "u_owner" {
+		t.Fatalf("owner = %q, %v, %v; want u_owner", owner, ok, err)
+	}
+	if _, ok, _ := s.NodeOwner(ctx, "node_missing"); ok {
+		t.Fatal("missing node must report no owner")
+	}
+
+	// 只有 member 的节点未被认领，不能把 member 当成 owner 放行。
+	bare, err := s.UpsertLegacyNode(ctx, Node{Name: "n2"})
+	if err != nil {
+		t.Fatalf("upsert bare node: %v", err)
+	}
+	if err := s.AddNodeMember(ctx, NodeMember{NodeID: bare.ID, UserID: "u_member", Role: NodeRoleMember}); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	if owner, ok, err := s.NodeOwner(ctx, bare.ID); err != nil || ok || owner != "" {
+		t.Fatalf("member-only owner = %q, %v, %v; want none", owner, ok, err)
+	}
+}
+
 func TestAddNodeMemberValidatesInput(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

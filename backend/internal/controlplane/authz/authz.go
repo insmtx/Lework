@@ -63,6 +63,10 @@ const (
 type Principal struct {
 	Kind   string
 	UserID string
+	// NodeID 只在 Kind == KindNode 时非空，表示凭证所属节点。它与 UserID
+	// （节点 owner）一起限定 ctl 作用域：节点只能操作自己，不能靠 owner 账号
+	// 越权看到该账号下的其他节点。
+	NodeID string
 	Role   string
 	// SessionID 是本次请求所用会话的行 ID，只在 Kind == user 且凭证是会话
 	// 令牌时非空。登出要精确吊销「这一条」会话；只凭 UserID 清空全部会话会
@@ -76,6 +80,10 @@ type Principal struct {
 // 普通账号可以管理邀请码与成员，但节点可见范围仍由 VisibleNodeIDs 按归属
 // 计算，不会因此看到别人的节点。
 func (p Principal) IsAdmin() bool {
+	// 节点身份不是账号身份：即使有人误填 Role，也必须保持非管理员。
+	if p.Kind == KindNode {
+		return false
+	}
 	return p.Role == roleAdmin || p.Kind == KindAdminToken || p.Kind == KindLocal
 }
 

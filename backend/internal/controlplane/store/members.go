@@ -102,6 +102,31 @@ func (s *Store) NodeRole(ctx context.Context, nodeID, userID string) (string, bo
 	return rows[0].Role, true, nil
 }
 
+// NodeOwner 返回节点的 owner 账号；未认领或只有 member 时 ok 为 false。
+//
+// 多个 owner 行理论上不该存在（ClaimNodeToUser 与 AddNodeMember 保证唯一），
+// 这里仍按 created_at 取最早的一条，让结果稳定。用 Find 而非 First：未认领
+// 是正常分支，不应产生 record not found 日志。
+func (s *Store) NodeOwner(ctx context.Context, nodeID string) (string, bool, error) {
+	if strings.TrimSpace(nodeID) == "" {
+		return "", false, nil
+	}
+
+	var rows []NodeMember
+	err := s.db.WithContext(ctx).
+		Where("node_id = ? AND role = ?", nodeID, NodeRoleOwner).
+		Order("created_at ASC").
+		Limit(1).
+		Find(&rows).Error
+	if err != nil {
+		return "", false, fmt.Errorf("lookup owner of node %q: %w", nodeID, err)
+	}
+	if len(rows) == 0 {
+		return "", false, nil
+	}
+	return rows[0].UserID, true, nil
+}
+
 // ListNodesForUser 返回某账号有归属行的全部节点，按名称升序。
 //
 // 传入空 userID 时返回空列表而不是全表：把「没有用户」当成「所有用户」会让
