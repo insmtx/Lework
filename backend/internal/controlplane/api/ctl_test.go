@@ -108,6 +108,11 @@ func TestCtlMetaRejectsUnclaimedNode(t *testing.T) {
 func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	node, raw := env.claimNodeForUser("n1", "u1")
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
 	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
 		ID: "sch_mine", UserID: "u1", ProjectKey: "p1", Name: "mine", Instruction: "x",
 		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
@@ -116,17 +121,23 @@ func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
 		ID: "sch_other", UserID: "u2", ProjectKey: "p1", Name: "other", Instruction: "x",
 		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
 	})
+	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_other_node", UserID: "u1", ProjectKey: "p2", Name: "elsewhere", Instruction: "x",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
+	})
 	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules", "")
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d", resp.Code)
 	}
 	body := resp.Body.String()
-	if !strings.Contains(body, "sch_mine") || strings.Contains(body, "sch_other") {
-		t.Fatalf("list leaked other user's schedule: %s", body)
+	if !strings.Contains(body, "sch_mine") || strings.Contains(body, "sch_other") || strings.Contains(body, "sch_other_node") {
+		t.Fatalf("list leaked a schedule: %s", body)
 	}
 
-	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_other", ""); got.Code != http.StatusNotFound {
-		t.Fatalf("foreign get status = %d", got.Code)
+	for _, id := range []string{"sch_other", "sch_other_node"} {
+		if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/"+id, ""); got.Code != http.StatusNotFound {
+			t.Fatalf("foreign get %s status = %d", id, got.Code)
+		}
 	}
 
 	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/node", ""); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), node.ID) {

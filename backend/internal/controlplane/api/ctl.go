@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -148,6 +150,14 @@ func (a *API) handleCtlSchedules(w http.ResponseWriter, r *http.Request, p authz
 		if project != "" && sch.ProjectKey != project {
 			continue
 		}
+		onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, sch.ProjectKey)
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		if !onNode {
+			continue
+		}
 		visible = append(visible, sch)
 		ids = append(ids, sch.ID)
 	}
@@ -182,6 +192,15 @@ func (a *API) handleCtlScheduleGet(w http.ResponseWriter, r *http.Request, p aut
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
 		return
 	}
+	onNode, err := a.projectVisibleOnNode(r.Context(), p.NodeID, sch.ProjectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !onNode {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
 	runs, err := a.store.ListLastRunsFor(r.Context(), []string{sch.ID})
 	if err != nil {
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
@@ -192,6 +211,20 @@ func (a *API) handleCtlScheduleGet(w http.ResponseWriter, r *http.Request, p aut
 		run = &row
 	}
 	writeCtlData(w, ctlScheduleOf(sch, run))
+}
+
+// projectVisibleOnNode 判断项目是否出现在该节点的索引里；计划只对本节点可见。
+func (a *API) projectVisibleOnNode(ctx context.Context, nodeID, projectKey string) (bool, error) {
+	rows, err := a.store.ListProjectIndexByKey(ctx, projectKey)
+	if err != nil {
+		return false, fmt.Errorf("判断项目可见性: %w", err)
+	}
+	for _, row := range rows {
+		if row.NodeID == nodeID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ctlScheduleOf 把存储行映射成 ctl 视图；run 为 nil 时 last_run 输出 null。
