@@ -12,6 +12,7 @@ import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
 import { Archive, ArchiveRestore, ChevronDown, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -192,6 +193,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 	const engines = availableEngines(selectedNode);
 	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
+	const { catalog, loading: catalogLoading } = useCatalog(
+		client,
+		selectedNodeID ?? "",
+		directory || undefined,
+		(engineForSend ?? "opencode") === "opencode",
+	);
 	const usableNode = Boolean(selectedNode?.connected && nodeCanCreateSession(selectedNode));
 	const hasUsableNode = nodes.some((node) => node.connected && nodeCanCreateSession(node));
 	const canSend = usableNode && Boolean(directory);
@@ -299,7 +306,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		}
 	};
 
-	const send = async (text: string, files: File[]) => {
+	const send = async (text: string, files: File[], commandName?: string) => {
 		if (!selectedNodeID || !directory) throw new Error("这台电脑没有可写的工作目录");
 		const session = await createSessionAndSend(client, {
 			nodeID: selectedNodeID,
@@ -308,6 +315,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			files,
 			idempotencyKey: sendKey.current,
 			engine: engineForSend,
+			commandName,
 		});
 		sendKey.current = newIdempotencyKey();
 		setPendingProject(null);
@@ -479,6 +487,9 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 					<Composer
 						onSend={send}
+						onSendCommand={(name, text, files) => send(text, files, name)}
+						catalog={catalog}
+						catalogLoading={catalogLoading}
 						nodeConnected={canSend}
 						disabledReason={disabledReason}
 						placeholder="描述你想让它完成的任务…"

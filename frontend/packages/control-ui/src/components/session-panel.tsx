@@ -1,5 +1,6 @@
 "use client";
 
+import type { Catalog } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -44,6 +45,9 @@ interface SessionPanelProps {
 	loadingMessages: boolean;
 	interrupting: boolean;
 	onSend: (text: string, files: File[]) => Promise<void>;
+	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
+	catalog?: Catalog;
+	catalogLoading?: boolean;
 	onInterrupt: () => Promise<void>;
 	onSubmitForm: (form: PendingForm, answer: Record<string, FormAnswerValue>) => Promise<void>;
 	onCancelForm: (form: PendingForm) => Promise<void>;
@@ -79,6 +83,9 @@ export function SessionPanel({
 	loadingMessages,
 	interrupting,
 	onSend,
+	onSendCommand,
+	catalog,
+	catalogLoading,
 	onInterrupt,
 	onSubmitForm,
 	onCancelForm,
@@ -264,6 +271,9 @@ export function SessionPanel({
 					permissions={permissions}
 					forms={forms}
 					onSend={onSend}
+					onSendCommand={onSendCommand}
+					catalog={catalog}
+					catalogLoading={catalogLoading}
 					onInterrupt={onInterrupt}
 					onSubmitForm={onSubmitForm}
 					onCancelForm={onCancelForm}

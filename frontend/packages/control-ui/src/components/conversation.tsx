@@ -1,5 +1,6 @@
 "use client";
 
+import type { Catalog } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -23,6 +24,9 @@ interface ConversationProps {
 	permissions: PermissionRequest[];
 	forms: PendingForm[];
 	onSend: (text: string, files: File[]) => Promise<void>;
+	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
+	catalog?: Catalog;
+	catalogLoading?: boolean;
 	onInterrupt: () => Promise<void>;
 	onSubmitForm: (form: PendingForm, answer: Record<string, FormAnswerValue>) => Promise<void>;
 	onCancelForm: (form: PendingForm) => Promise<void>;
@@ -193,6 +197,9 @@ export function Conversation({
 	permissions,
 	forms,
 	onSend,
+	onSendCommand,
+	catalog,
+	catalogLoading,
 	onInterrupt,
 	onSubmitForm,
 	onCancelForm,
@@ -327,6 +334,9 @@ export function Conversation({
 					) : null}
 					<Composer
 						onSend={onSend}
+						onSendCommand={onSendCommand}
+						catalog={catalog}
+						catalogLoading={catalogLoading}
 						resetKey={sessionID}
 						onInterrupt={onInterrupt}
 						interrupting={interrupting}

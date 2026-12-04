@@ -8,6 +8,7 @@ export interface CreateAndSendInput {
 	files: File[];
 	idempotencyKey: string;
 	engine?: Engine;
+	commandName?: string;
 }
 
 /**
@@ -28,11 +29,11 @@ export async function createSessionAndSend(
 		paths.push(uploaded.path);
 	}
 	const session = await client.createSession(input.nodeID, input.directory, input.engine);
-	await client.sendPrompt(
-		input.nodeID,
-		session.id,
-		input.text + attachmentNote(paths),
-		input.idempotencyKey,
-	);
+	const body = input.text + attachmentNote(paths);
+	if (input.commandName) {
+		await client.sendCommand(input.nodeID, session.id, input.commandName, body);
+	} else {
+		await client.sendPrompt(input.nodeID, session.id, body, input.idempotencyKey);
+	}
 	return session;
 }

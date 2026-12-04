@@ -5,10 +5,12 @@ import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
+import { useCatalog } from "./catalog/use-catalog";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
 import { SessionPanel } from "./components/session-panel";
 import { SessionSidebar } from "./components/session-sidebar";
 import { useControlApi } from "./context";
+import { sessionEngine } from "./engines";
 import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import { markRead, readWatermarks } from "./read-state";
 import { affectsOverview, overviewStatesByNode } from "./session-state";
@@ -143,6 +145,12 @@ export function ControlConsole({
 	const selectedSession = useMemo(
 		() => sessions.find((session) => session.id === selectedSessionID) ?? null,
 		[sessions, selectedSessionID],
+	);
+	const { catalog, loading: catalogLoading } = useCatalog(
+		client,
+		selectedNodeID ?? "",
+		selectedSession?.directory,
+		selectedSession ? sessionEngine(selectedSession) === "opencode" : false,
 	);
 
 	const messagesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -554,6 +562,27 @@ export function ControlConsole({
 		setSessionsRefresh((value) => value + 1);
 	};
 
+	const sendCommand = async (name: string, text: string, files: File[]) => {
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
+		const directory = selectedSession?.directory;
+		if (!directory) throw new Error("会话没有工作目录");
+		await sendWithAttachments(
+			client,
+			selectedNodeID,
+			selectedSessionID,
+			directory,
+			text,
+			"",
+			files,
+			name,
+		);
+		if (isMarkedArchived(selectedNodeID, selectedSessionID)) {
+			await setArchived(selectedNodeID, selectedSessionID, false);
+		}
+		setMessagesRefresh((value) => value + 1);
+		setSessionsRefresh((value) => value + 1);
+	};
+
 	const interrupt = async () => {
 		if (!selectedNodeID || !selectedSessionID) return;
 		setInterrupting(true);
@@ -671,6 +700,9 @@ export function ControlConsole({
 			loadingMessages={messagesLoading}
 			interrupting={interrupting}
 			onSend={send}
+			onSendCommand={sendCommand}
+			catalog={catalog}
+			catalogLoading={catalogLoading}
 			onInterrupt={interrupt}
 			onSubmitForm={replyForm}
 			onCancelForm={cancelForm}

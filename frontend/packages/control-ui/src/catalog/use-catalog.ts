@@ -24,10 +24,16 @@ export function useCatalog(
 			setLoading(false);
 			return;
 		}
+		// 旧控制面客户端没有 listCatalog：按「不支持」处理，而不是让异常打断会话页。
+		const listCatalog = client.listCatalog as ApiClient["listCatalog"] | undefined;
+		if (typeof listCatalog !== "function") {
+			setCatalog(undefined);
+			setLoading(false);
+			return;
+		}
 		let cancelled = false;
 		setLoading(true);
-		client
-			.listCatalog(nodeID, directory)
+		listCatalog(nodeID, directory)
 			.then((next) => {
 				if (!cancelled) setCatalog(next);
 			})

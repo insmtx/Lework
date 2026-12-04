@@ -21,6 +21,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -130,6 +131,12 @@ export function ProjectView({
 		: null;
 	const engines = availableEngines(targetNode);
 	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
+	const { catalog, loading: catalogLoading } = useCatalog(
+		client,
+		resolved?.node.node_id ?? "",
+		resolved?.canonical,
+		(engineForSend ?? "opencode") === "opencode",
+	);
 	const onlineNodeIDs =
 		project?.nodes.filter((node) => node.online).map((node) => node.node_id) ?? [];
 	const {
@@ -182,7 +189,7 @@ export function ProjectView({
 		}
 	};
 
-	const send = async (text: string, files: File[]) => {
+	const send = async (text: string, files: File[], commandName?: string) => {
 		if (!resolved) throw new Error("没有可用的节点");
 		const session = await createSessionAndSend(client, {
 			nodeID: resolved.node.node_id,
@@ -191,6 +198,7 @@ export function ProjectView({
 			files,
 			idempotencyKey: sendKey.current,
 			engine: engineForSend,
+			commandName,
 		});
 		sendKey.current = newIdempotencyKey();
 		refresh();
@@ -351,6 +359,9 @@ export function ProjectView({
 					</div>
 					<Composer
 						onSend={send}
+						onSendCommand={(name, text, files) => send(text, files, name)}
+						catalog={catalog}
+						catalogLoading={catalogLoading}
 						nodeConnected={resolved?.online ?? false}
 						disabledReason={resolved?.online ? undefined : "节点离线，无法继续"}
 						placeholder="描述你想让它完成的任务…"
