@@ -113,7 +113,8 @@ export function ControlServerAddressDialog({
 		}
 	};
 
-	// 本机服务由桌面主进程拉起并写入生效地址，这里只等它成功，不碰 localStorage。
+	// 本机服务由桌面主进程拉起并写入生效地址；成功后还要清掉 localStorage，
+	// 否则 onSaved 触发的 reloadDesktopRenderer 会把旧远程地址重新上报成远程模式。
 	const switchToLocalBackend = async () => {
 		setBusy(true);
 		setError(null);

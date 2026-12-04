@@ -184,6 +184,10 @@ describe("ControlServerAddressDialog", () => {
 
 		expect(useLocalBackend).toHaveBeenCalledTimes(1);
 		expect(storeMocks.clearServerBaseURL).toHaveBeenCalledTimes(1);
+		// 必须先清地址再回调：onSaved 里的 reload 会读取 localStorage 并上报地址。
+		const clearOrder = storeMocks.clearServerBaseURL.mock.invocationCallOrder[0] ?? Number.NaN;
+		const savedOrder = onSaved.mock.invocationCallOrder[0] ?? Number.NaN;
+		expect(clearOrder).toBeLessThan(savedOrder);
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 		expect(onSaved).toHaveBeenCalledTimes(1);
 		expect(reload).not.toHaveBeenCalled();
