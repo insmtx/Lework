@@ -25,6 +25,12 @@ type promptRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// sessionCommandRequest 是 POST .../command 的请求体；text 允许为空。
+type sessionCommandRequest struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
 // permissionReplyRequest 是 POST .../permissions/{id}/reply 的请求体。
 type permissionReplyRequest struct {
 	Decision string `json:"decision"`
@@ -60,6 +66,13 @@ type sessionPromptParams struct {
 	SessionID      string `json:"session_id"`
 	Text           string `json:"text"`
 	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// sessionCommandParams 对应 agentd 的 session.command。
+type sessionCommandParams struct {
+	SessionID string `json:"session_id"`
+	Name      string `json:"name"`
+	Text      string `json:"text"`
 }
 
 type sessionMessagesParams struct {
@@ -287,6 +300,47 @@ func (a *API) handleSessionPrompt(w http.ResponseWriter, r *http.Request) {
 			SessionID:      r.PathValue("sessionID"),
 			Text:           req.Text,
 			IdempotencyKey: req.IdempotencyKey,
+		})
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// handleSessionCommand 校验命令名后转发 session.command；text 允许为空。
+func (a *API) handleSessionCommand(w http.ResponseWriter, r *http.Request) {
+	var req sessionCommandRequest
+	if err := decodeRequest(w, r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request body")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		return
+	}
+	nodeID := r.PathValue("nodeID")
+	view, ok, err := a.findNode(r.Context(), nodeID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+		return
+	}
+	if !supportsMethod(view, "session.command") {
+		writeAPIError(w, http.StatusConflict, "capability_unavailable",
+			"node agent does not support session.command")
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, "session.command",
+		sessionCommandParams{
+			SessionID: r.PathValue("sessionID"),
+			Name:      name,
+			Text:      req.Text,
 		})
 	if err != nil {
 		a.writeAgentError(w, err)
