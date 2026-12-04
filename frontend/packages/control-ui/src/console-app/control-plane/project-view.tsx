@@ -25,7 +25,7 @@ import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
-import { availableEngines, type Engine, engineLabel, sessionEngine } from "../../engines";
+import { availableEngines, type Engine, engineLabel } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
 import {
 	projectDisplayName,
@@ -400,77 +400,76 @@ export function ProjectView({
 									<div
 										key={sessionKey(ref.nodeID, ref.session.id)}
 										className={cn(
-											"flex items-center gap-1 border-b px-2 py-1.5 last:border-b-0 hover:bg-muted",
+											"group flex items-center gap-2 border-b px-3 py-2 last:border-b-0 transition-colors hover:bg-[var(--lework-surface-soft)]",
 											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 										)}
 									>
 										<button
 											type="button"
 											onClick={() => onOpenSession(ref.nodeID, ref.session.id)}
-											className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs"
+											className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 text-left"
 										>
 											<span
 												className={cn(
-													"min-w-0 flex-1 truncate font-medium",
+													"min-w-0 flex-1 truncate text-sm font-medium",
 													archived && "text-muted-foreground line-through",
 												)}
 											>
 												{ref.session.title?.trim() || "未命名会话"}
 											</span>
-											<span className="flex shrink-0 items-center gap-1 text-[var(--lework-text-muted)]">
-												<span className={cn("size-2 rounded-full bg-muted", dot)} />
-												<span className="max-w-24 truncate">{rowNode?.name ?? ref.nodeID}</span>
+											<span className="flex shrink-0 items-center gap-1.5 lework-text-caption">
+												<span className={cn("size-1.5 shrink-0 rounded-full bg-muted", dot)} />
+												<span className="max-w-28 truncate">{rowNode?.name ?? ref.nodeID}</span>
 											</span>
-											<span className="shrink-0 text-[var(--lework-text-subtle)]">
-												{engineLabel(sessionEngine(ref.session))}
-											</span>
-											<span className="shrink-0 text-[var(--lework-text-subtle)]">
+											<span className="shrink-0 lework-text-caption">
 												{formatRelativeTime(ref.session.updatedAt)}
 											</span>
-											{pendingCount > 0 ? (
-												<span className="lework-chip lework-chip-warn shrink-0">
-													{pendingCount} 待处理
-												</span>
-											) : null}
 										</button>
-										<Button
-											size="icon-xs"
-											variant="ghost"
-											aria-label={archived ? "取消归档" : "归档会话"}
-											aria-pressed={archived}
-											onClick={() => {
-												void setArchived(ref.nodeID, ref.session.id, !archived);
-											}}
-										>
-											{archived ? (
-												<ArchiveRestore className="size-3.5" />
-											) : (
-												<Archive className="size-3.5" />
-											)}
-										</Button>
-										<Button
-											size="icon-xs"
-											variant="ghost"
-											aria-label="重命名会话"
-											onClick={() => {
-												setRenameDraft(ref.session.title ?? "");
-												setActionError(null);
-												setDialog({ kind: "rename", ref });
-											}}
-										>
-											<Pencil className="size-3.5" />
-										</Button>
-										<Button
-											size="icon-xs"
-											variant="ghost"
-											aria-label="删除会话"
-											onClick={() => {
-												setActionError(null);
-												setDialog({ kind: "delete", ref });
-											}}
-										>
-											<Trash2 className="size-3.5" />
-										</Button>
+										{pendingCount > 0 ? (
+											<span className="lework-chip lework-chip-warn shrink-0">
+												{pendingCount} 待处理
+											</span>
+										) : null}
+										<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+											<Button
+												size="icon-xs"
+												variant="ghost"
+												aria-label={archived ? "取消归档" : "归档会话"}
+												aria-pressed={archived}
+												onClick={() => {
+													void setArchived(ref.nodeID, ref.session.id, !archived);
+												}}
+											>
+												{archived ? (
+													<ArchiveRestore className="size-3.5" />
+												) : (
+													<Archive className="size-3.5" />
+												)}
+											</Button>
+											<Button
+												size="icon-xs"
+												variant="ghost"
+												aria-label="重命名会话"
+												onClick={() => {
+													setRenameDraft(ref.session.title ?? "");
+													setActionError(null);
+													setDialog({ kind: "rename", ref });
+												}}
+											>
+												<Pencil className="size-3.5" />
+											</Button>
+											<Button
+												size="icon-xs"
+												variant="ghost"
+												aria-label="删除会话"
+												onClick={() => {
+													setActionError(null);
+													setDialog({ kind: "delete", ref });
+												}}
+											>
+												<Trash2 className="size-3.5" />
+											</Button>
+										</div>
 									</div>
 								);
 							})}
