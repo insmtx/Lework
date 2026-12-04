@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,10 @@ const (
 // dshFileName lives next to the OpenCode/Codex endpoints so `lework dsh` finds
 // it by the same rules.
 const dshFileName = "dsh-service.json"
+
+// controlPlaneFileName publishes the control plane base URL so a zero-argument
+// `lework ctl` can find the server this node registered with.
+const controlPlaneFileName = "control-plane.json"
 
 // Info is the published endpoint and credential of the agent-owned OpenCode
 // service. PID identifies the agent process that wrote it, so a second agent
@@ -420,4 +425,88 @@ func RemoveDsh() error {
 		return fmt.Errorf("remove dsh service file %s: %w", path, err)
 	}
 	return nil
+}
+
+// ControlPlaneInfo is the published control plane base URL.
+type ControlPlaneInfo struct {
+	URL string `json:"url"`
+}
+
+// NormalizeControlPlaneURL turns the agent's websocket endpoint into the HTTP(S)
+// base URL a CLI dials. The path and query identify the agent channel rather
+// than the server, so they are dropped.
+func NormalizeControlPlaneURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("servicefile: control plane url is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse control plane url %q: %w", raw, err)
+	}
+	switch u.Scheme {
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("servicefile: unsupported control plane url scheme %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("servicefile: control plane url %q has no host", raw)
+	}
+	u.Path = ""
+	u.RawPath = ""
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+// WriteControlPlane publishes the normalized control plane base URL atomically,
+// so a concurrent CLI never reads a half-written address.
+func WriteControlPlane(raw string) error {
+	normalized, err := NormalizeControlPlaneURL(raw)
+	if err != nil {
+		return err
+	}
+	path, err := statePath(controlPlaneFileName)
+	if err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(ControlPlaneInfo{URL: normalized}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode control plane file: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := writeAtomic(path, data); err != nil {
+		return fmt.Errorf("write control plane file %s: %w", path, err)
+	}
+	return nil
+}
+
+// ReadControlPlane returns the published control plane base URL. A missing file
+// is reported as fs.ErrNotExist so callers can tell "agent not running" from a
+// broken file.
+func ReadControlPlane() (string, error) {
+	path, err := statePath(controlPlaneFileName)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read control plane file %s: %w", path, err)
+	}
+
+	var info ControlPlaneInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return "", fmt.Errorf("decode control plane file %s: %w", path, err)
+	}
+	normalized, err := NormalizeControlPlaneURL(info.URL)
+	if err != nil {
+		return "", fmt.Errorf("decode control plane file %s: %w", path, err)
+	}
+	return normalized, nil
 }

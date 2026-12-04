@@ -424,6 +424,44 @@ func TestDshReadRejectsInvalidContent(t *testing.T) {
 	}
 }
 
+func TestWriteAndReadControlPlane(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := WriteControlPlane("ws://127.0.0.1:8787/api/agent/connect"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	got, err := ReadControlPlane()
+	if err != nil || got != "http://127.0.0.1:8787" {
+		t.Fatalf("read = %q, %v", got, err)
+	}
+}
+
+func TestNormalizeControlPlaneURL(t *testing.T) {
+	tests := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{raw: "ws://127.0.0.1:8787/api/agent/connect?x=1", want: "http://127.0.0.1:8787"},
+		{raw: "wss://cp.example.com/api/agent/connect", want: "https://cp.example.com"},
+		{raw: "https://cp.example.com/", want: "https://cp.example.com"},
+		{raw: "", wantErr: true},
+		{raw: "ftp://cp.example.com", wantErr: true},
+		{raw: "://missing-scheme", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := NormalizeControlPlaneURL(tt.raw)
+		if tt.wantErr {
+			if err == nil {
+				t.Fatalf("NormalizeControlPlaneURL(%q) = %q, want error", tt.raw, got)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Fatalf("NormalizeControlPlaneURL(%q) = %q, %v, want %q", tt.raw, got, err, tt.want)
+		}
+	}
+}
+
 func TestReadOpenCodeRejectsMissingURL(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

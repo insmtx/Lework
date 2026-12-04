@@ -491,6 +491,12 @@ func runAgent(ctx context.Context, configPath string, configExplicit bool, opts 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid agent config %s: %w", configPath, err)
 	}
+	// 发布控制面地址，让本机 `lework ctl` 无参数启动时能找到服务器；写失败
+	// 只记警告，不阻塞 agent 连接。
+	if err := servicefile.WriteControlPlane(cfg.ControlPlaneURL); err != nil {
+		logs.Warnf("lework-agent: publish control plane address: %s",
+			redact(err, cfg.EnrollmentToken))
+	}
 	// 凭证路径优先级：--credential-file > credential_file > 与配置文件同目录
 	// 的默认值。一次配置、一处运维；flag 让容器/Ansible 能显式指定挂载点。
 	opts.CredentialPath = resolveCredentialPath(opts.CredentialPath, configPath, cfg.CredentialFile)
