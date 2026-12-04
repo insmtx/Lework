@@ -637,7 +637,7 @@ git commit -m "feat(ctl): 新增节点凭证认证的 v1 路由与 meta"
 
 **Interfaces:**
 - Consumes: `a.store.ListProjectIndex`、`a.store.ListSchedulesFor`、`a.store.GetScheduleFor`、`a.store.ListLastRunsFor`、`a.store.NodeByID`、`normalizeSchedule`。
-- Produces: `GET /api/ctl/v1/node`、`GET /api/ctl/v1/projects`、`GET /api/ctl/v1/schedules[?project=]`、`GET /api/ctl/v1/schedules/{id}`。
+- Produces: `GET /api/ctl/v1/node`、`GET /api/ctl/v1/projects`、`GET /api/ctl/v1/schedules[?project=]`、`GET /api/ctl/v1/schedules/{id}`、`a.projectVisibleOnNode(ctx, nodeID, key) (bool, error)`。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -645,6 +645,11 @@ git commit -m "feat(ctl): 新增节点凭证认证的 v1 路由与 meta"
 func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	node, raw := env.claimNodeForUser("n1", "u1")
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
 	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
 		ID: "sch_mine", UserID: "u1", ProjectKey: "p1", Name: "mine", Instruction: "x",
 		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
@@ -653,17 +658,23 @@ func TestCtlSchedulesAreScopedToOwnerOnThatNode(t *testing.T) {
 		ID: "sch_other", UserID: "u2", ProjectKey: "p1", Name: "other", Instruction: "x",
 		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
 	})
+	_, _ = env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_other_node", UserID: "u1", ProjectKey: "p2", Name: "elsewhere", Instruction: "x",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai",
+	})
 	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules", "")
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d", resp.Code)
 	}
 	body := resp.Body.String()
-	if !strings.Contains(body, "sch_mine") || strings.Contains(body, "sch_other") {
-		t.Fatalf("list leaked other user's schedule: %s", body)
+	if !strings.Contains(body, "sch_mine") || strings.Contains(body, "sch_other") || strings.Contains(body, "sch_other_node") {
+		t.Fatalf("list leaked a schedule: %s", body)
 	}
 
-	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_other", ""); got.Code != http.StatusNotFound {
-		t.Fatalf("foreign get status = %d", got.Code)
+	for _, id := range []string{"sch_other", "sch_other_node"} {
+		if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/"+id, ""); got.Code != http.StatusNotFound {
+			t.Fatalf("foreign get %s status = %d", id, got.Code)
+		}
 	}
 
 	if got := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/node", ""); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), node.ID) {
@@ -683,8 +694,9 @@ Expected: FAIL，404。
 - 映射函数 `ctlScheduleOf(sch store.Schedule, run *store.ScheduleRun) ctlapi.Schedule`。
 - `/node`：`a.store.NodeByID(p.NodeID)`，`connected` 用 `a.nodeConnected(rec)`。
 - `/projects`：`ListProjectIndex(ctx)` 过滤 `row.NodeID == p.NodeID`，输出 `{key: row.ProjectKey, path: row.Canonical, vcs: row.VCS}`。
-- `/schedules`：`ListSchedulesFor(ctx, p.UserID)`；`?project=` 时再按 `ProjectKey` 过滤；`ListLastRunsFor` 填 `last_run`。
-- `/schedules/{id}`：`GetScheduleFor(ctx, p.UserID, id)`，未命中 404。
+- `/schedules`：`ListSchedulesFor(ctx, p.UserID)`；只保留 `projectVisibleOnNode(ctx, p.NodeID, sch.ProjectKey)` 为真的记录（design §6.2：计划按“本节点、owner 名下”可见）；`?project=` 时再按 `ProjectKey` 过滤；`ListLastRunsFor` 填 `last_run`。
+- `/schedules/{id}`：`GetScheduleFor(ctx, p.UserID, id)` 后再校验 `projectVisibleOnNode`，任一未命中 404。
+- `projectVisibleOnNode`：`ListProjectIndexByKey(ctx, key)` 中找 `row.NodeID == nodeID`；声明在本文件，供 Task 7 复用。
 - 每个 handler 开头用 `authz.CtlAllowed(p, op)` 守卫，拒绝时 403 `forbidden`。
 
 - [ ] **Step 4: 运行确认通过**
@@ -705,12 +717,11 @@ git commit -m "feat(ctl): 增加只读端点"
 
 **Files:**
 - Modify: `backend/internal/controlplane/api/ctl.go`
-- Modify: `backend/internal/controlplane/api/schedules.go`（抽出 `projectVisibleOnNode`）
 - Test: `backend/internal/controlplane/api/ctl_test.go`
 
 **Interfaces:**
-- Consumes: `normalizeSchedule`、`schedule.NextOccurrence`、`a.schedules.RunNow`、`a.store.CreateSchedule/UpdateScheduleFor/DeleteScheduleFor`。
-- Produces: `POST /api/ctl/v1/schedules`、`PATCH /api/ctl/v1/schedules/{id}`、`DELETE /api/ctl/v1/schedules/{id}`、`POST /api/ctl/v1/schedules/{id}/run`、`a.projectVisibleOnNode(ctx, nodeID, key) (bool, error)`。
+- Consumes: `normalizeSchedule`、`schedule.NextOccurrence`、`a.schedules.RunNow`、`a.store.CreateSchedule/UpdateScheduleFor/DeleteScheduleFor`、Task 6 的 `a.projectVisibleOnNode`。
+- Produces: `POST /api/ctl/v1/schedules`、`PATCH /api/ctl/v1/schedules/{id}`、`DELETE /api/ctl/v1/schedules/{id}`、`POST /api/ctl/v1/schedules/{id}/run`。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -761,11 +772,11 @@ Expected: FAIL，404。
 
 - [ ] **Step 3: 实现**
 
-- `projectVisibleOnNode`：`ListProjectIndex(ctx)` 中找 `row.NodeID == nodeID && row.ProjectKey == key`。
+- `projectVisibleOnNode` 已在 Task 6 落地，直接复用。
 - 创建：`UserID: p.UserID`、`ProjectKey` 必填 → 项目校验 → `normalizeSchedule` → `NextOccurrence(sch, time.Now())` → `CreateSchedule`。
-- 更新：`GetScheduleFor` → 按 patch 赋值（与浏览器 handler 同序）→ 时间字段变化时 `NextOccurrence` → `UpdateScheduleFor`。`project_key` 不可改。
-- 删除：`DeleteScheduleFor(ctx, p.UserID, id)`，未命中 404。
-- 运行：`a.schedules == nil` → 503 `unavailable`；`context.WithTimeout(context.WithoutCancel(r.Context()), scheduleRunTimeout)`；`RunNow(ctx, p.UserID, id)`；`ErrScheduleNotFound` → 404。
+- 更新：`GetScheduleFor` → 项目可见性校验（不可见 404）→ 按 patch 赋值（与浏览器 handler 同序）→ 时间字段变化时 `NextOccurrence` → `UpdateScheduleFor`。`project_key` 不可改。
+- 删除：`DeleteScheduleFor(ctx, p.UserID, id)`，未命中 404；先 `GetScheduleFor` 做可见性校验。
+- 运行：`a.schedules == nil` → 503 `unavailable`；先 `GetScheduleFor` 做可见性校验（不可见 404）；`context.WithTimeout(context.WithoutCancel(r.Context()), scheduleRunTimeout)`；`RunNow(ctx, p.UserID, id)`；`ErrScheduleNotFound` → 404。
 - 错误映射：校验失败 `invalid_argument`，未命中 `not_found`，作用域拒绝 `forbidden`。
 
 - [ ] **Step 4: 运行确认通过**
@@ -930,6 +941,7 @@ git commit -m "feat(agent): 发布控制面地址供本机 CLI 使用"
 - Create: `backend/cmd/lework/ctl.go`
 - Modify: `backend/cmd/lework/register.go`
 - Modify: `backend/cmd/lework/main.go`（按 `exitError` 决定退出码）
+- Modify: `backend/cmd/lework/all.go`（组合模式也调用 `servicefile.WriteControlPlane(agentCfg.ControlPlaneURL)`，失败只记 warning）
 - Test: `backend/cmd/lework/ctl_test.go`
 - Modify: `docs/operations/control-plane.md`
 
