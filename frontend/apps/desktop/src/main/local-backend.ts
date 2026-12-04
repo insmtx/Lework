@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import {
+	appendFileSync,
 	closeSync,
 	existsSync,
 	mkdirSync,
@@ -230,8 +231,17 @@ function defaultSleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function defaultSpawn(command: string, args: string[], options: SpawnOptions) {
-	return spawn(command, args, options);
+/** 生产 spawn 必须自己消费 'error'：ENOENT/EACCES 是异步触发的，否则会冒泡成主进程未捕获异常。 */
+function defaultSpawn(command: string, args: string[], options: SpawnOptions, logPath: string) {
+	const child = spawn(command, args, options);
+	child.once("error", (error) => {
+		try {
+			appendFileSync(logPath, `\n[spawn] ${error.message}\n`);
+		} catch {
+			// 日志写不进去也不能让 spawn 错误逃逸成未捕获异常。
+		}
+	});
+	return child;
 }
 
 /**
@@ -242,20 +252,20 @@ function defaultSpawn(command: string, args: string[], options: SpawnOptions) {
  */
 export async function startLocalBackend(options: StartLocalBackendOptions): Promise<LocalBackend> {
 	const platform = options.platform ?? process.platform;
-	const spawnProcess = options.spawnProcess ?? defaultSpawn;
+	const healthTimeoutMs = options.healthTimeoutMs ?? 10_000;
+	const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 200);
+	const pidPath = join(options.userDataDir, PID_FILE);
+	const logPath = join(options.userDataDir, LOG_FILE);
+	const spawnProcess = options.spawnProcess ?? ((c, a, o) => defaultSpawn(c, a, o, logPath));
 	const isAlive = options.isAlive ?? defaultIsAlive;
 	const probeHealth = options.probeHealth ?? defaultProbeHealth;
 	const sleep = options.sleep ?? defaultSleep;
 	const killTree = options.killTree ?? createKillTree(platform, isAlive, sleep);
-	const healthTimeoutMs = options.healthTimeoutMs ?? 10_000;
-	const pollIntervalMs = options.pollIntervalMs ?? 200;
 
 	ensureDesktopConfigFile(options.userDataDir, {
 		hostname: hostname(),
 		homeDir: homedir(),
 	});
-	const pidPath = join(options.userDataDir, PID_FILE);
-	const logPath = join(options.userDataDir, LOG_FILE);
 
 	const stopRecorded = (pid: number): LocalBackend => {
 		let stopped = false;

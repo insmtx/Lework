@@ -209,6 +209,23 @@ describe("startLocalBackend", () => {
 		expect(existsSync(join(dir, "sidecar.pid"))).toBe(false);
 	});
 
+	it("fails with the log path when spawn returns no pid", async () => {
+		const dir = tempDir();
+
+		await expect(
+			startLocalBackend({
+				binary: "/bin/lework",
+				userDataDir: dir,
+				isAlive: () => false,
+				probeHealth: async () => false,
+				spawnProcess: () => ({ pid: undefined }),
+				sleep: silence,
+			}),
+		).rejects.toThrow(join(dir, "lework-sidecar.log"));
+
+		expect(existsSync(join(dir, "sidecar.pid"))).toBe(false);
+	});
+
 	it("stop is idempotent", async () => {
 		const dir = tempDir();
 		writeFileSync(join(dir, "sidecar.pid"), "123");
