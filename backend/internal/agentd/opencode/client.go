@@ -752,6 +752,7 @@ func (c *Client) ListCommands(ctx context.Context, directory string) ([]Command,
 }
 
 // Command 执行一条斜杠命令；参数展开与 shell 块由 OpenCode 服务端完成。
+// shortcut: 命令接口没有幂等键，重试可能重复执行；OpenCode 支持幂等键后再补。
 func (c *Client) Command(ctx context.Context, sessionID, name, text string) error {
 	return c.doJSON(ctx, http.MethodPost, sessionPath(sessionID)+"/command",
 		commandRequest{Name: name, Text: text}, nil)
