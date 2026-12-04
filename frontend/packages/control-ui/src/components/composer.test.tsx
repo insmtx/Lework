@@ -76,3 +76,65 @@ describe("Composer", () => {
 		expect(screen.getByRole("textbox")).toHaveValue("x");
 	});
 });
+
+describe("Composer 技能与命令", () => {
+	const catalog = {
+		skills: [{ id: "brainstorming", name: "Brainstorming", description: "" }],
+		commands: [{ name: "review", description: "" }],
+	};
+
+	it("已知命令走 onSendCommand", async () => {
+		const onSend = vi.fn(async () => undefined);
+		const onSendCommand = vi.fn(async () => undefined);
+		render(
+			<Composer
+				onSend={onSend}
+				onSendCommand={onSendCommand}
+				catalog={catalog}
+				nodeConnected
+				streamConnected
+			/>,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "/review HEAD~1" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+		await waitFor(() => expect(onSendCommand).toHaveBeenCalledWith("review", "HEAD~1", []));
+		expect(onSend).not.toHaveBeenCalled();
+	});
+
+	it("未知斜杠文本仍走 onSend", async () => {
+		const onSend = vi.fn(async () => undefined);
+		const onSendCommand = vi.fn(async () => undefined);
+		render(
+			<Composer
+				onSend={onSend}
+				onSendCommand={onSendCommand}
+				catalog={catalog}
+				nodeConnected
+				streamConnected
+			/>,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "/etc/hosts" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+		await waitFor(() => expect(onSend).toHaveBeenCalledWith("/etc/hosts", []));
+		expect(onSendCommand).not.toHaveBeenCalled();
+	});
+
+	it("选技能在光标处插入 @id", () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		const textbox = screen.getByRole("textbox") as HTMLTextAreaElement;
+		fireEvent.change(textbox, { target: { value: "hi" } });
+		textbox.setSelectionRange(2, 2);
+		fireEvent.click(screen.getByLabelText("选择技能或命令"));
+		fireEvent.click(screen.getByText("@brainstorming"));
+		expect(screen.getByRole("textbox")).toHaveValue("hi @brainstorming ");
+	});
+
+	it("选命令把草稿规范为以命令开头", () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "解释这段" } });
+		fireEvent.click(screen.getByLabelText("选择技能或命令"));
+		fireEvent.click(screen.getByText("命令"));
+		fireEvent.click(screen.getByText("/review"));
+		expect(screen.getByRole("textbox")).toHaveValue("/review 解释这段");
+	});
+});
