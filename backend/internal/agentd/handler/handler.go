@@ -454,6 +454,8 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err != nil {
 			return nil, err
 		}
+		// 路由用临时目录也会被 OpenCode 记成项目，它不属于用户的项目列表。
+		projects = filterRouteCandidates(projects, h.routerDirectory())
 		h.rememberProjects(projects)
 		return projects, nil
 

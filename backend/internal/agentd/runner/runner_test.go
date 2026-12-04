@@ -417,6 +417,37 @@ func TestRunnerBoundsResponseFrames(t *testing.T) {
 	}
 }
 
+func TestRunnerSkipsRouterSessions(t *testing.T) {
+	r, transport, events := testRunner(t, 0)
+	r.handler = routerFilterHandler{RequestHandler: r.handler, sessions: map[string]bool{"ses_router": true}}
+	cancel, done := runAsync(t, r)
+
+	completeHandshake(t, transport)
+	events.events <- opencode.Event{Type: "session.text.delta", SessionID: "ses_router"}
+	events.events <- opencode.Event{Type: "session.text.delta", SessionID: "ses_user"}
+
+	frame := readFrame(t, transport)
+	if frame.Event == nil || frame.Event.SessionID != "ses_user" {
+		t.Fatalf("frame = %+v, want the user session event", frame)
+	}
+
+	cancel()
+	if err := waitRun(t, done); err != nil {
+		t.Fatalf("Run() = %v, want nil after cancel", err)
+	}
+}
+
+// routerFilterHandler marks internal routing sessions so forwardEvents can
+// drop them, mimicking *handler.Handler's optional interface.
+type routerFilterHandler struct {
+	RequestHandler
+	sessions map[string]bool
+}
+
+func (h routerFilterHandler) IsRouterSession(sessionID string) bool {
+	return h.sessions[sessionID]
+}
+
 func TestRunnerForwardsEvents(t *testing.T) {
 	r, transport, events := testRunner(t, 0)
 	cancel, done := runAsync(t, r)
@@ -800,6 +831,7 @@ func TestHelloCapabilitiesIncludeI1BMethods(t *testing.T) {
 	want := []string{
 		"project.list",
 		"project.create",
+		"task.route",
 		"session.diff", "session.interrupt",
 		"session.children",
 		"catalog.list", "session.command",

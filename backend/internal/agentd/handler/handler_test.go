@@ -1453,6 +1453,43 @@ func TestHandleProjectList(t *testing.T) {
 	}
 }
 
+func TestHandleProjectListHidesRouterDirectory(t *testing.T) {
+	root := t.TempDir()
+	oc := &fakeOpenCode{projects: []opencode.Project{
+		{ID: "app", Canonical: root + "/app"},
+		{ID: "router", Canonical: filepath.Join(root, ".lework", "route")},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	result, err := h.Handle(context.Background(), "project.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects := result.([]opencode.Project)
+	if len(projects) != 1 || projects[0].ID != "app" {
+		t.Fatalf("projects = %#v", projects)
+	}
+}
+
+func TestSessionListHidesRouterDirectory(t *testing.T) {
+	root := t.TempDir()
+	routerDir := filepath.Join(root, ".lework", "route")
+	oc := &fakeOpenCode{sessions: []opencode.Session{
+		{ID: "tmp", Directory: routerDir},
+		{ID: "real", Directory: root},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	result, err := h.Handle(context.Background(), "session.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := result.([]opencode.Session)
+	if len(sessions) != 1 || sessions[0].ID != "real" {
+		t.Fatalf("sessions = %#v", sessions)
+	}
+}
+
 func TestHandleProjectListPropagatesError(t *testing.T) {
 	oc := &fakeOpenCode{projectsErr: errors.New("boom")}
 	if _, err := New(oc, fakeSupervisor{}).Handle(context.Background(), "project.list", nil); err == nil {
