@@ -95,7 +95,7 @@ func TestRouteTaskRunsInRouterDirectoryAndDeletesSession(t *testing.T) {
 			{Role: "idle", Outcome: "succeeded"},
 		},
 	}
-	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(t.TempDir()))
 	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
 	if got.Target != "project" || got.Directory != "/w/billing" {
 		t.Fatalf("got %+v", got)
@@ -113,7 +113,7 @@ func TestRouteTaskRunsInRouterDirectoryAndDeletesSession(t *testing.T) {
 
 func TestRouteTaskFallsBackWhenNoProjects(t *testing.T) {
 	oc := &fakeOpenCode{}
-	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(t.TempDir()))
 	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "随便问问"})
 	if got.Target != "inbox" {
 		t.Fatalf("got %+v", got)
@@ -132,7 +132,7 @@ func TestRouteTaskFallsBackOnFailedIdle(t *testing.T) {
 			{Role: "idle", Outcome: "failed"},
 		},
 	}
-	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(t.TempDir()))
 	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
 	if got.Target != "inbox" {
 		t.Fatalf("got %+v", got)
@@ -148,7 +148,7 @@ func TestRouteTaskDeletesSessionOnPromptError(t *testing.T) {
 		createSession: opencode.Session{ID: "tmp"},
 		promptErr:     context.DeadlineExceeded,
 	}
-	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(t.TempDir()))
 	got := h.routeTask(context.Background(), TaskRouteParams{Directory: "/w", Text: "补退款接口"})
 	if got.Target != "inbox" {
 		t.Fatalf("got %+v", got)
@@ -167,7 +167,7 @@ func TestHandleDispatchesTaskRoute(t *testing.T) {
 			{Role: "idle", Outcome: "succeeded"},
 		},
 	}
-	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots("/w"))
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(t.TempDir()))
 	params, err := json.Marshal(TaskRouteParams{Directory: "/w", Text: "今天天气"})
 	if err != nil {
 		t.Fatal(err)
