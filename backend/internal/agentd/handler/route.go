@@ -97,9 +97,12 @@ func (h *Handler) routeTask(ctx context.Context, p TaskRouteParams) TaskRouteRes
 	}
 	h.trackRouterSession(session.ID)
 	defer func() {
+		// 删除失败不影响已经给出的答案；清理用独立的短超时，避免超时后
+		// WithoutCancel 丢掉全部时限而卡住返回。
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cleanupCancel()
+		_ = h.opencode.DeleteSession(cleanupCtx, session.ID)
 		h.untrackRouterSession(session.ID)
-		// 删除失败不影响已经给出的答案；用 WithoutCancel 保证清理不被超时打断。
-		_ = h.opencode.DeleteSession(context.WithoutCancel(ctx), session.ID)
 	}()
 
 	if _, err := h.opencode.Prompt(ctx, session.ID, routePrompt(p.Text, p.Directory, candidates)); err != nil {
