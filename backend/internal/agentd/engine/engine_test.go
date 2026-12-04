@@ -75,16 +75,34 @@ func TestMergerToleratesSourceError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	bad := &fakeSource{err: errors.New("boom")}
 	good := &fakeSource{ch: make(chan opencode.Event, 1)}
 	good.ch <- opencode.Event{Type: "ok"}
+	bad := &fakeSource{err: errors.New("boom")}
 
-	out, err := NewMerger(bad, good).SubscribeEvents(ctx)
+	out, err := NewMerger(good, bad).SubscribeEvents(ctx)
 	if err != nil {
-		t.Fatalf("单个源失败不应导致整体失败: %v", err)
+		t.Fatalf("次要源失败不应导致整体失败: %v", err)
 	}
 	if ev := receive(t, out); ev.Type != "ok" {
 		t.Fatalf("事件 = %q，期望 ok", ev.Type)
+	}
+}
+
+// TestMergerPrimaryFailureReturnsError 固化 OpenCode 重启后的恢复路径：主源
+// 订阅失败必须让 runner 重连重试，不能被次要引擎的事件流长期顶替。
+func TestMergerPrimaryFailureReturnsError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	out, err := NewMerger(
+		&fakeSource{err: errors.New("opencode down")},
+		&fakeSource{ch: make(chan opencode.Event)},
+	).SubscribeEvents(ctx)
+	if err == nil {
+		t.Fatal("主事件源失败时应返回错误")
+	}
+	if out != nil {
+		t.Fatal("主事件源失败时不应返回通道")
 	}
 }
 

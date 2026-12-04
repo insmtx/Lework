@@ -49,31 +49,29 @@ func NewMerger(sources ...EventSource) *Merger {
 
 // SubscribeEvents 同步订阅所有源，合并成功订阅的事件流。
 //
-// 单个源失败时忽略（引擎可能未启动）；全部失败才返回错误。成功订阅的顺序即
-// 优先级：第 0 个是主事件源（OpenCode）。只有主事件源关闭时才关闭合并通道；
+// 第 0 个是主事件源（OpenCode），必须订阅成功：它失败时返回错误，让 runner
+// 重连并重试。忽略主源会让合并器退化成只有次要引擎，而次要引擎的流不会关闭，
+// OpenCode 重启后就再也没人重新订阅它，控制面从此收不到会话状态。
+//
+// 其余源失败时忽略（引擎可能未启动）。只有主事件源关闭时才关闭合并通道；
 // 其他源关闭只结束它自己的转发 goroutine，因为单个引擎的故障不应触发整节点
 // resync 并清空控制面状态。ctx 取消时所有 goroutine 退出并关闭合并通道。
 func (m *Merger) SubscribeEvents(ctx context.Context) (<-chan opencode.Event, error) {
-	var (
-		chans []<-chan opencode.Event
-		errs  []error
-	)
-	for _, src := range m.sources {
+	var chans []<-chan opencode.Event
+	for i, src := range m.sources {
 		ch, err := src.SubscribeEvents(ctx)
-		if err != nil {
-			errs = append(errs, err)
-			continue
+		if err == nil && ch == nil {
+			err = errors.New("nil event channel")
 		}
-		if ch == nil {
-			errs = append(errs, errors.New("nil event channel"))
+		if err != nil {
+			if i == 0 {
+				return nil, fmt.Errorf("engine: primary event source unavailable: %w", err)
+			}
 			continue
 		}
 		chans = append(chans, ch)
 	}
 	if len(chans) == 0 {
-		if joined := errors.Join(errs...); joined != nil {
-			return nil, fmt.Errorf("engine: no event source available: %w", joined)
-		}
 		return nil, errors.New("engine: no event source available")
 	}
 
