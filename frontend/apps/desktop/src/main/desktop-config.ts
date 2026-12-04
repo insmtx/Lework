@@ -28,6 +28,9 @@ export function readDesktopConfig(dir: string): DesktopConfig {
 	if (typeof record.controlPlaneBaseURL === "string") {
 		config.controlPlaneBaseURL = record.controlPlaneBaseURL;
 	}
+	if (record.backend === "local" || record.backend === "remote") {
+		config.backend = record.backend;
+	}
 	if (typeof record.migratedFromFileOrigin === "boolean") {
 		config.migratedFromFileOrigin = record.migratedFromFileOrigin;
 	}
@@ -75,4 +78,34 @@ export function migrateControlPlaneBaseURL(config: DesktopConfig): Partial<Deskt
 	}
 	if (url.protocol !== "http:" && url.protocol !== "https:") return null;
 	return { controlPlaneBaseURL: toControlPlaneBaseURL(config.apiBaseURL) };
+}
+
+/**
+ * migrateBackendMode 给旧安装补上 backend 字段；已经显式配置过则返回 null。
+ *
+ * 旧安装只要存过任一远程地址就仍是远程；首次安装则在 sidecar 存在时默认本机，
+ * 这样新用户不用先配服务器。环境变量覆盖（LEWORK_CONTROL_PLANE_URL）也按远程处理。
+ */
+export function migrateBackendMode(
+	config: DesktopConfig,
+	localAvailable: boolean,
+	hasRemoteOverride = false,
+): Partial<DesktopConfig> | null {
+	if (config.backend) return null;
+	if (config.apiBaseURL || config.controlPlaneBaseURL || hasRemoteOverride) {
+		return { backend: "remote" };
+	}
+	return { backend: localAvailable ? "local" : "remote" };
+}
+
+/**
+ * resolveBackendMode 决定实际使用的后端；配置为本机但 sidecar 不可用时退回远程。
+ *
+ * 只影响本次运行，不回写配置，否则临时缺失的 sidecar 会永久改掉用户的选择。
+ */
+export function resolveBackendMode(
+	config: DesktopConfig,
+	localAvailable: boolean,
+): "local" | "remote" {
+	return config.backend === "local" && localAvailable ? "local" : "remote";
 }
