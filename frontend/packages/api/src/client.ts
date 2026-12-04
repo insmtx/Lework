@@ -26,6 +26,7 @@ import type {
 	PersistentTerminal,
 	ProjectCreateResult,
 	ProjectSummary,
+	TaskRouteDecision,
 	Schedule,
 	ScheduleInput,
 	SchedulePatch,
@@ -152,6 +153,7 @@ export interface ApiClient {
 	getOverview(): Promise<OverviewNode[]>;
 	listProjects(): Promise<ProjectSummary[]>;
 	createProject(node: string, name: string): Promise<ProjectCreateResult>;
+	routeTask(node: string, directory: string, text: string): Promise<TaskRouteDecision>;
 	setProjectPrimaryNode(projectKey: string, node: string): Promise<unknown>;
 	listSchedules(): Promise<Schedule[]>;
 	createSchedule(input: ScheduleInput): Promise<Schedule>;
@@ -439,6 +441,12 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			request<ProjectCreateResult>(`/api/nodes/${encodeURIComponent(node)}/projects`, {
 				method: "POST",
 				body: JSON.stringify({ name }),
+			}),
+
+		routeTask: (node, directory, text) =>
+			request<TaskRouteDecision>("/api/tasks/route", {
+				method: "POST",
+				body: JSON.stringify({ node_id: node, directory, text }),
 			}),
 
 		setProjectPrimaryNode: (projectKey, node) =>

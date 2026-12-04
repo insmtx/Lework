@@ -248,6 +248,28 @@ describe("project aggregation", () => {
 		expect(JSON.parse(String(init.body))).toEqual({ name: "新项目" });
 	});
 
+	it("routeTask 提交 node_id/directory/text 并返回判断", async () => {
+		stubFetch(
+			new Response(JSON.stringify({ target: "project", directory: "/w/billing", name: "billing" }), {
+				status: 200,
+			}),
+		);
+		const api = createApiClient();
+		await expect(api.routeTask("node 1", "/w", "补退款接口")).resolves.toEqual({
+			target: "project",
+			directory: "/w/billing",
+			name: "billing",
+		});
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/tasks/route");
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(init.method).toBe("POST");
+		expect(JSON.parse(String(init.body))).toEqual({
+			node_id: "node 1",
+			directory: "/w",
+			text: "补退款接口",
+		});
+	});
+
 	it("setProjectPrimaryNode 编码含冒号与斜杠的 key", async () => {
 		stubFetch(new Response(null, { status: 204 }));
 		const api = createApiClient();
