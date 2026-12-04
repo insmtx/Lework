@@ -419,6 +419,44 @@ lework opencode /home/me/projects
 路径，文件读取和 PTY 都会在 Agent 侧做边界校验。节点掉线后，控制面的请求
 返回 `409 node_offline`，浏览器可稍后重试。
 
+## 节点上的 CLI（lework ctl）
+
+`lework ctl` 让节点上的脚本与 OpenCode 以**节点身份**调用控制面
+`/api/ctl/v1/**`，不需要浏览器登录，也不需要 SSH。它复用 agent 配对时写下的
+`node.credential`，服务端只接受这类凭证访问 `/api/ctl/v1/**`；浏览器
+`/api/**` 的认证顺序不变。
+
+作用域固定为「本节点 + owner 名下」：可以读节点、项目与计划，可以增删改本节点
+上的计划并立即执行；不能认领/删除节点、不能管理设备或偏好、不能看其他节点的
+计划。节点未归属账号时返回 `unauthenticated`（退出码 3）。
+
+服务端地址解析顺序 `--server` > `LEWORK_SERVER` > agent 发布的
+`$XDG_STATE_HOME/lework/control-plane.json`（裸 `lework` 组合启动也会发布）。
+凭证解析顺序 `--credential PATH` > agent 默认路径。控制面默认只监听回环；
+**远端节点必须用 TLS**（`--listen` 配 HTTPS 入口），节点凭证是长期 bearer
+secret，不能走明文 HTTP。
+
+```bash
+lework ctl meta                       # API 版本、节点、owner、能力
+lework ctl node
+lework ctl project list
+lework ctl schedule list --project demo
+lework ctl schedule get sch_1
+lework ctl schedule create --project demo --name 巡检 --instruction 检查 --every 2h
+lework ctl schedule create --project demo --name 日报 --instruction 汇总 --daily 21:00
+lework ctl schedule create --project demo --name 周报 --instruction 汇总 --weekly "mon,wed 09:00"
+lework ctl schedule update sch_1 --every 90m --disable
+lework ctl schedule run sch_1 --json
+lework ctl schedule delete sch_1
+```
+
+`--every` 只接受整数加 `m`/`h`/`d`（最小 5 分钟、最大 7 天）；`--every`、
+`--daily`、`--weekly` 互斥。`--dry-run` 只打印请求行与 JSON body，不发任何请求。
+`--json` 输出 `{"schema":"v1","ok":true,"data":...}` 或
+`{"schema":"v1","ok":false,"error":{"code","message"}}`；人类可读输出不承诺稳定。
+退出码：`0` 成功、`2` 用法、`3` 未认证、`4` 禁止、`5` 不存在、`6` 冲突、
+`1` 其他。`schedule run` 的默认超时是 2 分钟，其余命令 15 秒。
+
 ## 浏览器协议
 
 所有浏览器请求走同源相对路径，不使用旧版 `/v1`。除 `/api/auth/methods`、

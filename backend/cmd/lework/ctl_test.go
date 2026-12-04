@@ -1,0 +1,131 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeTempCredential(t *testing.T, raw string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "node.credential")
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatalf("write credential: %v", err)
+	}
+	return path
+}
+
+func TestCtlScheduleCreateSendsInterval(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","node_id":"n1","features":["schedules","projects","run"]}}`))
+		case "/api/ctl/v1/schedules":
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &got)
+			_, _ = w.Write([]byte(`{"data":{"id":"sch_1","cadence":"interval","interval_minutes":120}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"schedule", "create", "--server", srv.URL, "--credential", writeTempCredential(t, "secret"), "--json",
+		"--project", "p1", "--name", "巡检", "--instruction", "检查", "--every", "2h"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if got["cadence"] != "interval" || got["interval_minutes"].(float64) != 120 {
+		t.Fatalf("payload = %v", got)
+	}
+	if !strings.Contains(out.String(), `"ok":true`) {
+		t.Fatalf("output = %s", out.String())
+	}
+}
+
+func TestCtlRejectsMissingCredential(t *testing.T) {
+	cmd := newCtlCommand()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"schedule", "list", "--server", "http://127.0.0.1:1", "--credential", filepath.Join(t.TempDir(), "nope")})
+	if err := cmd.Execute(); exitCode(err) != 3 {
+		t.Fatalf("exit = %d, err = %v", exitCode(err), err)
+	}
+}
+
+func TestCtlDryRunSendsNothing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("dry-run must not call %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"schedule", "create", "--server", srv.URL, "--credential", writeTempCredential(t, "secret"), "--dry-run",
+		"--project", "p1", "--name", "n", "--instruction", "i", "--every", "2h"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(out.String(), `"interval_minutes":120`) {
+		t.Fatalf("dry-run output = %s", out.String())
+	}
+}
+
+func TestCtlEveryParsing(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int
+		ok   bool
+	}{
+		{"5m", 5, true},
+		{"90m", 90, true},
+		{"2h", 120, true},
+		{"1d", 1440, true},
+		{"4m", 0, false},
+		{"2x", 0, false},
+		{"", 0, false},
+	} {
+		got, err := parseEveryMinutes(tc.raw)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Fatalf("parseEveryMinutes(%q) = %d, %v", tc.raw, got, err)
+		}
+	}
+}
+
+func TestCtlUpdateIntervalClearsClock(t *testing.T) {
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"schedule", "update", "sch_1", "--dry-run", "--every", "90m"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, want := range []string{`"cadence":"interval"`, `"interval_minutes":90`, `"hour":0`, `"days_of_week":[]`} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("dry-run output missing %s:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestCtlRejectsConflictingCadence(t *testing.T) {
+	cmd := newCtlCommand()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"schedule", "create", "--project", "p", "--name", "n", "--instruction", "i",
+		"--every", "2h", "--daily", "09:00"})
+	if err := cmd.Execute(); exitCode(err) != 2 {
+		t.Fatalf("exit = %d, err = %v", exitCode(err), err)
+	}
+}

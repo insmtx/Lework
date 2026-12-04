@@ -10,7 +10,7 @@ func main() {
 	waitFlush := redirectLogsToStderr()
 	if err := newRootCommand().Execute(); err != nil {
 		waitFlush()
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 	waitFlush()
 }

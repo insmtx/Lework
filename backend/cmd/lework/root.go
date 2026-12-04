@@ -31,6 +31,7 @@ Core commands:
   opencode   Start an OpenCode TUI on the agent-managed service
   codex      Start a Codex TUI on the agent-managed service
   serve      Start the local control plane
+  ctl        Call the control plane as this node
 
 Run without a subcommand and lework starts the control plane and the node
 agent in one process, so a single local install is usable end to end.
@@ -44,6 +45,7 @@ Examples:
   lework codex ~/src/project            # Codex TUI on the agent-managed app-server
   lework serve --enrollment-token <token>
   lework serve token
+  lework ctl meta
 
 Use "lework [command] --help" for more information about a command.`,
 		Args: cobra.ArbitraryArgs,

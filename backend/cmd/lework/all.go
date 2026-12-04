@@ -10,6 +10,7 @@ import (
 	"github.com/ygpkg/yg-go/logs"
 
 	"github.com/insmtx/lework/backend/internal/agentd/credential"
+	"github.com/insmtx/lework/backend/internal/agentd/servicefile"
 	controlplaneconfig "github.com/insmtx/lework/backend/internal/controlplane/config"
 )
 
@@ -44,6 +45,12 @@ func runAll(parent context.Context, opts allOptions) error {
 	// 默认值，配置包本身无从得知入口参数。
 	if agentCfg.CredentialFile == "" {
 		agentCfg.CredentialFile = credential.DefaultPath("")
+	}
+
+	// 组合模式同样发布控制面地址，让本机 `lework ctl` 无参数可用；写失败
+	// 只记警告，不阻塞服务启动。
+	if err := servicefile.WriteControlPlane(agentCfg.ControlPlaneURL); err != nil {
+		logs.Warnf("lework: publish control plane address: %s", redact(err, token))
 	}
 
 	cp, err := openControlPlane(opts.serve)
