@@ -146,6 +146,43 @@ func TestNextOccurrenceRejectsBadDaysOfWeek(t *testing.T) {
 	}
 }
 
+func TestNextOccurrenceIntervalAnchorsOnNextRunAt(t *testing.T) {
+	anchor := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 120, Timezone: "Asia/Shanghai", NextRunAt: &anchor}
+
+	cases := []struct {
+		name  string
+		after time.Time
+		want  time.Time
+	}{
+		{"within window", anchor.Add(30 * time.Minute), anchor.Add(120 * time.Minute)},
+		{"exactly on boundary", anchor.Add(120 * time.Minute), anchor.Add(240 * time.Minute)},
+		{"missed many windows", anchor.Add(5 * time.Hour), anchor.Add(6 * time.Hour)},
+	}
+	for _, tc := range cases {
+		got, err := schedule.NextOccurrence(sch, tc.after)
+		if err != nil || !got.Equal(tc.want) {
+			t.Fatalf("%s: got %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+}
+
+func TestNextOccurrenceIntervalWithoutAnchorStartsAfter(t *testing.T) {
+	sch := store.Schedule{Cadence: store.ScheduleCadenceInterval, IntervalMinutes: 90, Timezone: "Asia/Shanghai"}
+	after := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	got, err := schedule.NextOccurrence(sch, after)
+	if err != nil || !got.Equal(after.Add(90*time.Minute)) {
+		t.Fatalf("got %v, %v; want %v", got, err, after.Add(90*time.Minute))
+	}
+}
+
+func TestNextOccurrenceIntervalRejectsNonPositive(t *testing.T) {
+	_, err := schedule.NextOccurrence(store.Schedule{Cadence: store.ScheduleCadenceInterval, Timezone: "Asia/Shanghai"}, time.Now())
+	if err == nil {
+		t.Fatal("zero interval must fail")
+	}
+}
+
 func TestNextOccurrenceRejectsBadTimezone(t *testing.T) {
 	for _, tz := range []string{"", "Mars/Olympus"} {
 		_, err := schedule.NextOccurrence(store.Schedule{

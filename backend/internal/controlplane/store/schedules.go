@@ -18,6 +18,8 @@ const (
 	ScheduleCadenceDaily = "daily"
 	// ScheduleCadenceWeekly 表示每周指定星期几触发。
 	ScheduleCadenceWeekly = "weekly"
+	// ScheduleCadenceInterval 表示从锚点起按固定分钟数触发。
+	ScheduleCadenceInterval = "interval"
 
 	// ScheduleNotifyAlways 表示每次执行都推送。
 	ScheduleNotifyAlways = "always"
@@ -54,6 +56,8 @@ type Schedule struct {
 	DaysOfWeek []int `gorm:"serializer:json"`
 	Hour       int
 	Minute     int
+
+	IntervalMinutes int
 
 	Enabled bool `gorm:"index:idx_schedules_due,priority:1"`
 

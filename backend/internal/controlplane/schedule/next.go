@@ -38,9 +38,31 @@ func NextOccurrence(sch store.Schedule, after time.Time) (time.Time, error) {
 			return time.Time{}, err
 		}
 		return nextWeekly(days, sch.Hour, sch.Minute, after, loc)
+	case store.ScheduleCadenceInterval:
+		return nextInterval(sch.IntervalMinutes, sch.NextRunAt, after)
 	default:
 		return time.Time{}, fmt.Errorf("schedule cadence %q: unsupported", sch.Cadence)
 	}
+}
+
+// nextInterval 以 NextRunAt 为锚点每 minutes 分钟返回下一个时刻。
+//
+// 锚点在 after 之后时直接用锚点，让「刚改过频率」的计划等到用户指定的时刻；
+// 错过多个窗口时按整倍数跳到 after 之后，不补跑中间错过的次数。
+func nextInterval(minutes int, anchor *time.Time, after time.Time) (time.Time, error) {
+	if minutes <= 0 {
+		return time.Time{}, fmt.Errorf("interval cadence: interval_minutes must be positive")
+	}
+	step := time.Duration(minutes) * time.Minute
+	base := after
+	if anchor != nil {
+		base = *anchor
+	}
+	if base.After(after) {
+		return base.UTC(), nil
+	}
+	k := after.Sub(base)/step + 1
+	return base.Add(k * step).UTC(), nil
 }
 
 // nextDaily 从 after 当天开始找第一个 hour:minute。
