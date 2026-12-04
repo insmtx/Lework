@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { createClient } from "../../src/api/client";
+import { fileRoute } from "../../src/config";
 import { downloadFile, fileDownloadUrl, previewCachePath } from "../../src/files/download";
 import {
 	formatFileSize,
@@ -87,6 +88,10 @@ export default function FilePreviewScreen() {
 		text: previewText,
 		done: true,
 		markdown: preview?.kind === "markdown",
+		source:
+			previewText !== ""
+				? { href: fileRoute(nodeID, directory, path), label: fileName(path) }
+				: undefined,
 	});
 
 	useEffect(() => {

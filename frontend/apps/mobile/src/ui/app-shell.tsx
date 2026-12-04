@@ -1,14 +1,13 @@
 import type { ControlEvent, OverviewNode, SessionState } from "@lework/api";
+import { isUnread as computeUnread, watermarkKey } from "@lework/api";
 import { router } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-
 import { createClient } from "../api/client";
 import { derivedState } from "../events/merge";
 import { useOverview } from "../overview/use-overview";
 import { useProjects } from "../projects/use-projects";
 import { completionAlertFrom } from "../push/completion-alert";
 import { ensureNotificationPermission, notifyCompletion } from "../push/register";
-import { isUnread as computeUnread, watermarkKey } from "@lework/api";
 import { useReadState } from "../read/use-read-state";
 import { sortSessionsByActivity } from "../sessions/select";
 import { createSecureSettingsStore } from "../settings/secure-store";
@@ -17,6 +16,7 @@ import { setSessionExpiredHandler } from "../settings/session-events";
 import { useSettings } from "../settings/use-settings";
 import { buildSidebarGroups } from "../sidebar/model";
 import { useSidebarSessions } from "../sidebar/use-sidebar-sessions";
+import { SpeechIndicator } from "../speech/speech-indicator";
 import { useThemePreference } from "../theme/theme-context";
 import { AppDrawer } from "./app-drawer";
 import { AppShellContext, type AppShellValue } from "./app-shell-context";
@@ -267,6 +267,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	return (
 		<AppShellContext.Provider value={value}>
 			{children}
+			<SpeechIndicator />
 			<AppDrawer />
 		</AppShellContext.Provider>
 	);

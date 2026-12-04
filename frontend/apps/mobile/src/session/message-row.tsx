@@ -3,6 +3,7 @@ import { reasoningText, visibleReasoning } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { sessionRoute } from "../config";
 import { useSpeech } from "../speech/use-speech";
 import type { Theme } from "../theme/theme";
 import { useThemePreference } from "../theme/theme-context";
@@ -71,7 +72,13 @@ export const MessageRow = memo(function MessageRow({
 	const styles = useThemedStyles(createStyles);
 	const { preferences } = useThemePreference();
 	const text = messageText(message);
-	const speech = useSpeech({ key: message.id, text, done: Boolean(message.finish) });
+	const showSpeech = message.role !== "user" && text !== "";
+	const speech = useSpeech({
+		key: message.id,
+		text,
+		done: Boolean(message.finish),
+		source: showSpeech ? { href: sessionRoute(nodeID, sessionID), label: "会话回复" } : undefined,
+	});
 	const [copied, setCopied] = useState(false);
 
 	const copyMarkdown = async () => {
@@ -97,7 +104,6 @@ export const MessageRow = memo(function MessageRow({
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
-	const showSpeech = !isUser && text !== "";
 
 	const body = markdown ? (
 		<MarkdownBody content={text} scheme={theme.scheme} nodeID={nodeID} directory={directory} />

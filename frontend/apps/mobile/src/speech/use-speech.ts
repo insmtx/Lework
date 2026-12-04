@@ -2,9 +2,11 @@ import {
 	createSpeechReader,
 	DEFAULT_SPEECH_SETTINGS,
 	type SpeechSettings,
+	type SpeechSource,
 	type SpeechTarget,
 } from "@lework/api";
-import { useEffect, useState } from "react";
+import { usePathname } from "expo-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useThemePreference } from "../theme/theme-context";
 import { createMobileSpeechEngine } from "./engine";
@@ -20,6 +22,7 @@ const reader = createSpeechReader(createMobileSpeechEngine(), () => currentSetti
  * 停止后不重启（再点一次才从头读），所以这里只同步、不自动开始。
  */
 export function useSpeech(target: SpeechTarget): { speaking: boolean; toggle: () => void } {
+	const pathname = usePathname();
 	const { preferences } = useThemePreference();
 	const [activeKey, setActiveKey] = useState<string | null>(reader.activeKey());
 
@@ -37,6 +40,17 @@ export function useSpeech(target: SpeechTarget): { speaking: boolean; toggle: ()
 
 	return {
 		speaking: activeKey === target.key,
-		toggle: () => reader.toggle(target),
+		toggle: () =>
+			reader.toggle({
+				...target,
+				// 记录开始朗读时所在路由：离开它才显示全局提示条。
+				source: target.source ? { ...target.source, view: pathname } : undefined,
+			}),
 	};
+}
+
+/** useActiveSpeech 给全局提示条读取当前朗读目标；与 useSpeech 共用同一个播放器。 */
+export function useActiveSpeech(): { source: SpeechSource | null; stop: () => void } {
+	const key = useSyncExternalStore(reader.subscribe, reader.activeKey, () => null);
+	return { source: key === null ? null : reader.activeSource(), stop: () => reader.stop() };
 }
