@@ -94,18 +94,16 @@ func (h *Handler) modelDefaultSet(ctx context.Context, params json.RawMessage) (
 		return nil, err
 	}
 
-	previous := old.Model
 	ok := func() bool {
+		if model == "" {
+			// Dropping the overlay key deterministically falls back to the other
+			// config layers; there is no single "cleared" value to observe, so
+			// a successful reload is the acceptance criterion.
+			return true
+		}
 		current, err := h.opencode.DefaultModel(ctx, directory)
 		if err != nil {
 			return false
-		}
-		if model == "" {
-			if previous == "" {
-				return true
-			}
-			previousProviderID, previousModelID, _ := strings.Cut(previous, "/")
-			return current == nil || current.ProviderID != previousProviderID || current.ModelID != previousModelID
 		}
 		providerID, modelID, _ := strings.Cut(model, "/")
 		return current != nil && current.ProviderID == providerID && current.ModelID == modelID
@@ -392,7 +390,12 @@ func (h *Handler) credentialDelete(ctx context.Context, params json.RawMessage) 
 	if integrationID != "" {
 		targets = targets[:0]
 		for _, credential := range credentials {
-			if credential.IntegrationID == integrationID {
+			if credential.IntegrationID != integrationID {
+				continue
+			}
+			// Only API keys are removed here; OAuth/external entries are not the
+			// "密钥" the page shows and may back the user's own login.
+			if credential.Method == "key" || credential.ID == in.CredentialID {
 				targets = append(targets, credential.ID)
 			}
 		}
@@ -409,13 +412,13 @@ func (h *Handler) credentialDelete(ctx context.Context, params json.RawMessage) 
 			return false
 		}
 		for _, credential := range credentials {
-			if integrationID != "" && credential.IntegrationID == integrationID {
-				return false
-			}
 			for _, id := range targets {
 				if credential.ID == id {
 					return false
 				}
+			}
+			if integrationID != "" && credential.IntegrationID == integrationID && credential.Method == "key" {
+				return false
 			}
 		}
 		return true

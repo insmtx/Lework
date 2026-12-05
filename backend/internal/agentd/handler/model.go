@@ -227,6 +227,9 @@ func mergeProviders(
 func toModelOptions(models []opencode.Model) []ModelOption {
 	options := make([]ModelOption, 0, len(models))
 	for _, model := range models {
+		if model.Enabled != nil && !*model.Enabled {
+			continue
+		}
 		modelID := model.ModelID
 		if modelID == "" {
 			modelID = model.ID

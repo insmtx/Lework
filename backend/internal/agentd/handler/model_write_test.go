@@ -312,17 +312,22 @@ func strPtr(value string) *string { return &value }
 
 func TestCredentialDeleteRemovesAllKeysForIntegration(t *testing.T) {
 	openCode := &fakeOpenCode{credentials: []opencode.Credential{
-		{ID: "old", IntegrationID: "p", Active: false},
-		{ID: "new", IntegrationID: "p", Active: true},
-		{ID: "other", IntegrationID: "q", Active: true},
+		{ID: "old", IntegrationID: "p", Active: false, Method: "key"},
+		{ID: "new", IntegrationID: "p", Active: true, Method: "key"},
+		{ID: "oauth", IntegrationID: "p", Active: true, Method: "oauth"},
+		{ID: "other", IntegrationID: "q", Active: true, Method: "key"},
 	}}
 	h, _ := newModelWriteHandler(t, openCode, modelconfig.Config{}, false)
 
 	if _, err := h.Handle(context.Background(), "credential.delete", mustJSON(t, CredentialDeleteParams{CredentialID: "new"})); err != nil {
 		t.Fatalf("credential.delete error = %v", err)
 	}
-	if len(openCode.credentials) != 1 || openCode.credentials[0].ID != "other" {
-		t.Fatalf("remaining credentials = %+v, want only other", openCode.credentials)
+	remaining := map[string]bool{}
+	for _, credential := range openCode.credentials {
+		remaining[credential.ID] = true
+	}
+	if len(remaining) != 2 || !remaining["oauth"] || !remaining["other"] {
+		t.Fatalf("remaining credentials = %+v, want oauth and other", openCode.credentials)
 	}
 }
 

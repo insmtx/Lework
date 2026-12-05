@@ -193,11 +193,20 @@ func TestModelSnapshotMarksManagedKeysAndOverlay(t *testing.T) {
 func TestModelOptionsUseProviderQualifiedID(t *testing.T) {
 	// Real OpenCode reports the provider-local model id in both id and modelID;
 	// the option value must be the "provider/model" string the write RPC takes.
+	enabled, disabled := true, false
 	got := toModelOptions([]opencode.Model{
-		{ID: "m", ModelID: "m", ProviderID: "p", Name: "M"},
+		{ID: "m", ModelID: "m", ProviderID: "p", Name: "M", Enabled: &enabled},
+		{ID: "off", ModelID: "off", ProviderID: "p", Name: "Off", Enabled: &disabled},
+		{ID: "legacy", ModelID: "legacy", ProviderID: "p", Name: "Legacy"},
 	})
-	if len(got) != 1 || got[0].ID != "p/m" || got[0].ProviderID != "p" {
+	if len(got) != 2 {
+		t.Fatalf("options = %+v, want disabled models filtered", got)
+	}
+	if got[0].ID != "p/m" || got[0].ProviderID != "p" {
 		t.Fatalf("options = %+v, want id p/m", got)
+	}
+	if got[1].ID != "p/legacy" {
+		t.Fatalf("missing enabled flag should keep the model: %+v", got[1])
 	}
 }
 
