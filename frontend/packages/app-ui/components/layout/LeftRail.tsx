@@ -1,6 +1,11 @@
 "use client";
 
-import { LEFT_RAIL_MAX_WIDTH, LEFT_RAIL_MIN_WIDTH, useLayoutStore } from "@lework/store";
+import {
+	LEFT_RAIL_DEFAULT_WIDTH,
+	LEFT_RAIL_MAX_WIDTH,
+	LEFT_RAIL_MIN_WIDTH,
+	useLayoutStore,
+} from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import {
@@ -234,6 +239,7 @@ export function LeftRail({
 			className="lework-sidebar relative"
 			data-collapsed={leftRailCollapsed}
 			aria-hidden={leftRailCollapsed}
+			inert={leftRailCollapsed}
 			style={{ width: `${sidebarWidth}px` }}
 		>
 			<div className="lework-brand">
@@ -344,6 +350,7 @@ export function LeftRail({
 				aria-valuemax={LEFT_RAIL_MAX_WIDTH}
 				aria-valuenow={leftRailWidth}
 				onPointerDown={handleResizePointerDown}
+				onDoubleClick={() => setLeftRailWidth(LEFT_RAIL_DEFAULT_WIDTH)}
 				onKeyDown={(event) => {
 					if (event.key === "ArrowLeft") setLeftRailWidth(leftRailWidth - 8);
 					if (event.key === "ArrowRight") setLeftRailWidth(leftRailWidth + 8);

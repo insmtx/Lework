@@ -2,9 +2,13 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { goToRoute } = vi.hoisted(() => ({ goToRoute: vi.fn() }));
+const { goToRoute, setLeftRailWidth } = vi.hoisted(() => ({
+	goToRoute: vi.fn(),
+	setLeftRailWidth: vi.fn(),
+}));
 
 vi.mock("@lework/store", () => ({
+	LEFT_RAIL_DEFAULT_WIDTH: 320,
 	LEFT_RAIL_MAX_WIDTH: 360,
 	LEFT_RAIL_MIN_WIDTH: 220,
 	useLayoutStore: (selector: (state: Record<string, unknown>) => unknown) =>
@@ -12,7 +16,7 @@ vi.mock("@lework/store", () => ({
 			leftRailCollapsed: false,
 			leftRailWidth: 240,
 			setLeftRailCollapsed: vi.fn(),
-			setLeftRailWidth: vi.fn(),
+			setLeftRailWidth,
 		}),
 }));
 
@@ -67,5 +71,13 @@ describe("LeftRail", () => {
 		render(<LeftRail navigation={{ currentPath: "/workspaces/console", goToRoute }} slotRef={slotRef} />);
 
 		expect(slotRef).toHaveBeenCalledWith(expect.any(HTMLElement));
+	});
+
+	it("双击拖拽手柄恢复默认宽度", () => {
+		renderRail();
+
+		fireEvent.doubleClick(screen.getByRole("separator", { name: "调整侧边栏宽度" }));
+
+		expect(setLeftRailWidth).toHaveBeenCalledWith(320);
 	});
 });
