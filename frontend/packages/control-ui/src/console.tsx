@@ -1,8 +1,10 @@
 "use client";
 
 import { isUnread, type Watermarks, watermarkKey } from "@lework/api";
+import { useSidebarSlot } from "@lework/app-ui";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { useCatalog } from "./catalog/use-catalog";
@@ -117,6 +119,8 @@ export function ControlConsole({
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
+	// Shell 的侧栏提供列表挂载点；没有宿主（测试、独立嵌入）时退回内联栏。
+	const sidebarSlot = useSidebarSlot();
 
 	// 宿主地址变化（例如点朗读提示条跳回原文）要同步选中项：侧栏点击只改内部状态。
 	const lastInitialNodeID = useRef(initialNodeID);
@@ -651,7 +655,7 @@ export function ControlConsole({
 
 	const topError = nodesError || projectsError || sessionsError || messagesError || workspaceError;
 
-	const sidebar = (
+	const renderSidebar = (embedded: boolean) => (
 		<SessionSidebar
 			projects={projects}
 			sessions={workspaceSessions}
@@ -686,6 +690,7 @@ export function ControlConsole({
 				void setArchived(nodeID, sessionID, !isMarkedArchived(nodeID, sessionID))
 			}
 			onRefresh={refresh}
+			embedded={embedded}
 		/>
 	);
 
@@ -725,14 +730,18 @@ export function ControlConsole({
 						{topError}
 					</div>
 				) : null}
-				{mobilePane === "session" && selectedSession ? panel : sidebar}
+				{mobilePane === "session" && selectedSession ? panel : renderSidebar(false)}
 			</div>
 		);
 	}
 
+	const portaledSidebar = sidebarSlot.element
+		? createPortal(renderSidebar(true), sidebarSlot.element)
+		: null;
+
 	return (
 		<div className="flex h-dvh overflow-hidden">
-			{sidebar}
+			{sidebarSlot.available ? portaledSidebar : renderSidebar(false)}
 			<main className="flex min-w-0 flex-1 flex-col">
 				{nodesLoading ? (
 					<div className="flex h-14 items-center border-b px-4 text-sm text-muted-foreground">

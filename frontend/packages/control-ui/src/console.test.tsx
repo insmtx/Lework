@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { SidebarSlotProvider } from "@lework/app-ui";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlConsole } from "./console";
 
@@ -70,6 +72,28 @@ afterEach(() => {
 });
 
 describe("ControlConsole", () => {
+	it("有侧栏挂载点时把会话列表挂进去，只渲染一份", async () => {
+		function SlotHost({ children }: { children: ReactNode }) {
+			const [element, setElement] = useState<HTMLDivElement | null>(null);
+			return (
+				<SidebarSlotProvider element={element}>
+					<div data-testid="sidebar-slot" ref={setElement} />
+					{children}
+				</SidebarSlotProvider>
+			);
+		}
+
+		render(
+			<SlotHost>
+				<ControlConsole onNewTask={vi.fn()} />
+			</SlotHost>,
+		);
+
+		await screen.findByText("演示");
+		expect(within(screen.getByTestId("sidebar-slot")).getByText("演示")).toBeTruthy();
+		expect(screen.getAllByText("演示")).toHaveLength(1);
+	});
+
 	it("侧栏显示项目与会话，不显示节点列表", async () => {
 		render(<ControlConsole onNewTask={vi.fn()} onOpenProject={vi.fn()} />);
 		expect(await screen.findByText("演示")).toBeTruthy();
