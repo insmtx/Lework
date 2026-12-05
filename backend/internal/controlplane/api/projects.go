@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
@@ -39,6 +42,27 @@ type projectView struct {
 	Alias         string            `json:"alias,omitempty"`
 	Nodes         []projectNodeView `json:"nodes"`
 	LastSeen      time.Time         `json:"last_seen"`
+	// Activity 是该项目的最近动态，取不到时为 nil；客户端据此决定是否渲染。
+	Activity *projectActivity `json:"activity,omitempty"`
+}
+
+// projectActivity 是项目最近动态的展示提示，不是事实来源。
+//
+// SessionCount 是各在线节点上属于该项目的顶层会话数之和；RecentTitle 取最近
+// 一条有标题的会话，避免刚创建的空标题会话把已有标题顶掉。
+type projectActivity struct {
+	SessionCount int        `json:"session_count"`
+	RecentTitle  string     `json:"recent_title,omitempty"`
+	RecentAt     *time.Time `json:"recent_at,omitempty"`
+}
+
+// sessionRecord 是 agent 的 session.list 返回项；只投影聚合动态需要的字段。
+type sessionRecord struct {
+	ID        string    `json:"id"`
+	Directory string    `json:"directory,omitempty"`
+	ProjectID string    `json:"projectID,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 
 // projectRecord 是 agent 的 project.list 返回项；只投影控制面需要的字段。
@@ -102,6 +126,150 @@ func projectPreferred(candidate, current projectRecord) bool {
 		return candidate.ID != "global"
 	}
 	return candidate.ID > current.ID
+}
+
+// projectActivityTimeout 限制会话列表拉取；项目列表本身不能被它拖到默认的
+// 30 秒请求超时。
+const projectActivityTimeout = 5 * time.Second
+
+// projectActivityTTL 是每个节点动态的缓存时长。手机端每个控制面事件都会触发
+// 项目刷新，没有这层缓存会把 session.list 打成高频调用。
+const projectActivityTTL = 15 * time.Second
+
+type activityEntry struct {
+	expires time.Time
+	byKey   map[string]projectActivity
+}
+
+// activityCache 按节点缓存最近动态；失败结果也缓存，避免不支持的旧 agent
+// 每 300ms 被重试一次。
+type activityCache struct {
+	ttl     time.Duration
+	mu      sync.Mutex
+	entries map[string]activityEntry
+	flight  singleflight.Group
+}
+
+func newActivityCache(ttl time.Duration) *activityCache {
+	return &activityCache{ttl: ttl, entries: make(map[string]activityEntry)}
+}
+
+func (c *activityCache) get(nodeID string, now time.Time) (map[string]projectActivity, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[nodeID]
+	if !ok || now.After(entry.expires) {
+		return nil, false
+	}
+	return entry.byKey, true
+}
+
+func (c *activityCache) put(nodeID string, byKey map[string]projectActivity, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.entries[nodeID] = activityEntry{expires: now.Add(c.ttl), byKey: byKey}
+}
+
+// canonicalContains 判断 dir 是否在 root 之内；按 / 分段，避免 /w/repo 匹配
+// 到 /w/repository。
+func canonicalContains(root, dir string) bool {
+	root = strings.TrimRight(root, "/")
+	dir = strings.TrimRight(dir, "/")
+	if root == "" || dir == "" {
+		return false
+	}
+	return dir == root || strings.HasPrefix(dir, root+"/")
+}
+
+// sessionProjectKey 返回会话在本次 project.list 结果里对应的聚合键。
+//
+// 有真实 projectID 时按 ID 匹配；global 与没有 projectID 的引擎（dsh）只能
+// 按目录前缀匹配，取最长的 canonical 避免落到父目录项目。
+func sessionProjectKey(session sessionRecord, projects []projectRecord) (string, bool) {
+	if session.ProjectID != "" && session.ProjectID != "global" {
+		for _, project := range projects {
+			if project.ID == session.ProjectID {
+				return projectkey.Key(project.ID, project.Canonical), true
+			}
+		}
+		return "", false
+	}
+
+	best := projectRecord{}
+	for _, project := range projects {
+		if project.Canonical == "" || !canonicalContains(project.Canonical, session.Directory) {
+			continue
+		}
+		if len(project.Canonical) > len(best.Canonical) {
+			best = project
+		}
+	}
+	if best.Canonical == "" {
+		return "", false
+	}
+	return projectkey.Key(best.ID, best.Canonical), true
+}
+
+// aggregateProjectActivity 把一个节点上的会话聚合成按项目键索引的动态。
+func aggregateProjectActivity(projects []projectRecord, sessions []sessionRecord) map[string]projectActivity {
+	out := make(map[string]projectActivity)
+	for _, session := range sessions {
+		key, ok := sessionProjectKey(session, projects)
+		if !ok {
+			continue
+		}
+		activity := out[key]
+		activity.SessionCount++
+		if session.Title != "" && (activity.RecentAt == nil || session.UpdatedAt.After(*activity.RecentAt)) {
+			at := session.UpdatedAt
+			activity.RecentTitle = session.Title
+			activity.RecentAt = &at
+		}
+		out[key] = activity
+	}
+	return out
+}
+
+// listProjectActivity 返回一个节点的项目动态，优先读缓存。
+//
+// 同一节点的并发请求用 singleflight 合并；失败也写缓存，避免旧 agent 不支持
+// session.list 时每个项目刷新都重试。
+func (a *API) listProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
+	if len(projects) == 0 || a.projectActivity == nil {
+		return nil
+	}
+	if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+		return cached
+	}
+
+	value, _, _ := a.projectActivity.flight.Do(nodeID, func() (any, error) {
+		if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+			return cached, nil
+		}
+		byKey := a.fetchProjectActivity(ctx, nodeID, projects)
+		a.projectActivity.put(nodeID, byKey, time.Now())
+		return byKey, nil
+	})
+	byKey, _ := value.(map[string]projectActivity)
+	return byKey
+}
+
+// fetchProjectActivity 拉取一个节点的会话并聚合成项目动态；失败只丢动态。
+func (a *API) fetchProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
+	// 单个客户端断开不应取消共享拉取并把空结果缓存 15 秒。
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), projectActivityTimeout)
+	defer cancel()
+	raw, err := a.callAgent(callCtx, nodeID, "session.list", sessionListParams{})
+	if err != nil || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var sessions []sessionRecord
+	if err := json.Unmarshal(raw, &sessions); err != nil {
+		return nil
+	}
+	return aggregateProjectActivity(projects, sessions)
 }
 
 type projectListResponse struct {
@@ -235,6 +403,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	type nodeResult struct {
 		node     nodeView
 		projects []projectRecord
+		activity map[string]projectActivity
 		ok       bool
 	}
 	results := make([]nodeResult, len(nodes))
@@ -257,8 +426,9 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			results[i].projects = projects
+			results[i].projects = dedupeNodeProjects(projects)
 			results[i].ok = true
+			results[i].activity = a.listProjectActivity(ctx, nodeID, results[i].projects)
 		}(i, view.ID)
 	}
 	wg.Wait()
@@ -279,7 +449,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seenNode[result.node.ID] = true
-		for _, project := range dedupeNodeProjects(result.projects) {
+		for _, project := range result.projects {
 			key := projectKeyOf(project.ID, project.Canonical)
 			addProjectNode(aggregated, key, project, result.node.ID, true, result.node.LastSeen)
 			indexRows = append(indexRows, store.ProjectIndex{
@@ -290,6 +460,11 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 				VCS:        project.VCS,
 				LastSeen:   now,
 			})
+		}
+		for key, activity := range result.activity {
+			if view, ok := aggregated[key]; ok {
+				addProjectActivity(view, activity)
+			}
 		}
 	}
 
@@ -379,6 +554,19 @@ func addProjectNode(
 		LastSeen:  lastSeen,
 		Canonical: project.Canonical,
 	})
+}
+
+// addProjectActivity 把一个节点的动态合并进项目视图：数量相加，标题取更晚的。
+func addProjectActivity(view *projectView, activity projectActivity) {
+	if view.Activity == nil {
+		view.Activity = &projectActivity{}
+	}
+	view.Activity.SessionCount += activity.SessionCount
+	if activity.RecentAt != nil &&
+		(view.Activity.RecentAt == nil || activity.RecentAt.After(*view.Activity.RecentAt)) {
+		view.Activity.RecentTitle = activity.RecentTitle
+		view.Activity.RecentAt = activity.RecentAt
+	}
 }
 
 // handleSetProjectPrimaryNode 设置项目主节点（写进调用方自己的偏好命名空间）。

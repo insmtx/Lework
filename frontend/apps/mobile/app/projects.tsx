@@ -26,6 +26,14 @@ function ProjectCard({
 }) {
 	const styles = useThemedStyles(createStyles);
 	const online = project.nodes.some((node) => node.online);
+	const activity = project.activity;
+	const activitySummary = [
+		activity?.recent_title?.trim(),
+		activity ? `${activity.session_count} 个会话` : "",
+		formatRelativeTime(activity?.recent_at),
+	]
+		.filter(Boolean)
+		.join(" · ");
 
 	return (
 		<Pressable
@@ -38,6 +46,11 @@ function ProjectCard({
 			<Text style={styles.meta} numberOfLines={1}>
 				{project.canonical}
 			</Text>
+			{activitySummary ? (
+				<Text style={styles.recent} numberOfLines={2}>
+					{activitySummary}
+				</Text>
+			) : null}
 			<Text style={[styles.status, !online && styles.statusOffline]}>
 				{!online ? "节点离线" : lastActivityAt ? formatRelativeTime(lastActivityAt) : "暂无会话"}
 			</Text>
@@ -121,6 +134,7 @@ function createStyles(theme: Theme) {
 		cardOffline: { opacity: 0.6 },
 		name: { fontSize: 16, fontWeight: "600", color: colors.text },
 		meta: { fontSize: 12, color: colors.textSecondary },
+		recent: { fontSize: 13, color: colors.text },
 		status: { fontSize: 12, color: colors.success },
 		statusOffline: { color: colors.offline },
 		button: {
