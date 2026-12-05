@@ -88,7 +88,9 @@ export function OptionSheet(props: OptionSheetProps) {
 						/>
 					) : null}
 					{items.length === 0 ? (
-						<Text style={styles.empty}>{props.emptyText ?? "暂无选项"}</Text>
+						<Text style={styles.empty}>
+							{needle ? "没有匹配项" : (props.emptyText ?? "暂无选项")}
+						</Text>
 					) : (
 						<ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
 							{items.map((item) => (
