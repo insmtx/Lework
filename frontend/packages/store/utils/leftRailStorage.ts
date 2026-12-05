@@ -2,9 +2,9 @@ export const LEFT_RAIL_WIDTH_STORAGE_KEY = "lework-left-rail-width";
 export const LEFT_RAIL_COLLAPSED_STORAGE_KEY = "lework-left-rail-collapsed";
 
 // 左侧栏可拖动宽度的上下限与默认值（px）
-export const LEFT_RAIL_MIN_WIDTH = 236;
-export const LEFT_RAIL_MAX_WIDTH = 320;
-export const LEFT_RAIL_DEFAULT_WIDTH = 240;
+export const LEFT_RAIL_MIN_WIDTH = 280;
+export const LEFT_RAIL_MAX_WIDTH = 400;
+export const LEFT_RAIL_DEFAULT_WIDTH = 320;
 
 export type StoredLeftRailPreferences = {
 	width: number;

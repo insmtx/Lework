@@ -4,6 +4,8 @@ import {
 	clampLeftRailWidth,
 	LEFT_RAIL_COLLAPSED_STORAGE_KEY,
 	LEFT_RAIL_DEFAULT_WIDTH,
+	LEFT_RAIL_MAX_WIDTH,
+	LEFT_RAIL_MIN_WIDTH,
 	LEFT_RAIL_WIDTH_STORAGE_KEY,
 	readStoredLeftRailPreferences,
 	writeStoredLeftRailCollapsed,
@@ -39,5 +41,11 @@ describe("leftRailStorage", () => {
 
 		expect(window.localStorage.getItem(LEFT_RAIL_WIDTH_STORAGE_KEY)).toBe("280");
 		expect(window.localStorage.getItem(LEFT_RAIL_COLLAPSED_STORAGE_KEY)).toBe("true");
+	});
+
+	it("宽度限制在可读范围内", () => {
+		expect(clampLeftRailWidth(100)).toBe(LEFT_RAIL_MIN_WIDTH);
+		expect(clampLeftRailWidth(9999)).toBe(LEFT_RAIL_MAX_WIDTH);
+		expect(LEFT_RAIL_DEFAULT_WIDTH).toBe(320);
 	});
 });
