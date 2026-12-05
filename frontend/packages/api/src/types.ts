@@ -143,6 +143,18 @@ export interface ProjectNode {
 }
 
 /**
+ * ProjectActivity 是项目最近动态的展示提示；控制面取不到时不返回。
+ *
+ * session_count 是在线节点上的顶层会话总数，recent_title 取最近一条有标题的
+ * 会话，避免空标题的新会话把已有标题顶掉。
+ */
+export interface ProjectActivity {
+	session_count: number;
+	recent_title?: string;
+	recent_at?: string;
+}
+
+/**
  * ProjectSummary 是控制面聚合后的项目视图。
  *
  * key 是聚合键（通常等于 id，无提交仓库为 "global:<canonical>"）；
@@ -157,6 +169,7 @@ export interface ProjectSummary {
 	alias?: string;
 	nodes: ProjectNode[];
 	last_seen: string;
+	activity?: ProjectActivity;
 }
 
 /** ProjectCreateResult 是 agent 在 workspace root 下建好空目录后的返回值。 */
