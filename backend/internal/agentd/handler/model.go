@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/insmtx/lework/backend/internal/agentd/modelconfig"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
@@ -41,13 +42,18 @@ type ModelRef struct {
 }
 
 // ProviderView is one selectable provider. Managed means the overlay declares
-// it; HasKey means an active credential exists for it.
+// it; HasKey means an active credential exists for it. The endpoint and model
+// fields are filled for managed providers only, so the edit form can prefill
+// without asking the user to retype them.
 type ProviderView struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Activation string `json:"activation"`
 	Managed    bool   `json:"managed"`
 	HasKey     bool   `json:"hasKey"`
+	BaseURL    string `json:"baseURL,omitempty"`
+	ModelID    string `json:"modelID,omitempty"`
+	ModelName  string `json:"modelName,omitempty"`
 }
 
 // ModelOption is one selectable model.
@@ -122,7 +128,7 @@ func (h *Handler) modelSnapshot(ctx context.Context) (ModelSnapshot, error) {
 
 	snapshot := ModelSnapshot{
 		Service:      state,
-		Providers:    mergeProviders(providers, credentials, h.overlayProviderNames()),
+		Providers:    mergeProviders(providers, credentials, h.overlayProviders()),
 		Models:       toModelOptions(models),
 		Credentials:  toCredentialViews(credentials),
 		Integrations: keyIntegrations(integrations),
@@ -133,10 +139,10 @@ func (h *Handler) modelSnapshot(ctx context.Context) (ModelSnapshot, error) {
 	return snapshot, nil
 }
 
-// overlayProviderNames returns the managed providers, or nil when the overlay
-// is unreadable. A corrupt overlay still lets the page show built-in providers
+// overlayProviders returns the managed providers, or nil when the overlay is
+// unreadable. A corrupt overlay still lets the page show built-in providers
 // and keys; the config writes will report the decode error instead.
-func (h *Handler) overlayProviderNames() map[string]string {
+func (h *Handler) overlayProviders() map[string]modelconfig.Provider {
 	if h.modelStore == nil {
 		return nil
 	}
@@ -144,11 +150,7 @@ func (h *Handler) overlayProviderNames() map[string]string {
 	if err != nil {
 		return nil
 	}
-	names := make(map[string]string, len(cfg.Providers))
-	for id, provider := range cfg.Providers {
-		names[id] = provider.Name
-	}
-	return names
+	return cfg.Providers
 }
 
 // mergeProviders unions the server's providers with managed ids and credential
@@ -157,7 +159,7 @@ func (h *Handler) overlayProviderNames() map[string]string {
 func mergeProviders(
 	providers []opencode.Provider,
 	credentials []opencode.Credential,
-	managed map[string]string,
+	managed map[string]modelconfig.Provider,
 ) []ProviderView {
 	views := make(map[string]ProviderView, len(providers)+len(managed)+len(credentials))
 	for _, provider := range providers {
@@ -167,14 +169,27 @@ func mergeProviders(
 			Activation: provider.Activation,
 		}
 	}
-	for id, name := range managed {
+	for id, provider := range managed {
 		view, ok := views[id]
 		if !ok {
-			view = ProviderView{ID: id, Name: name}
-		} else if name != "" {
-			view.Name = name
+			view = ProviderView{ID: id, Name: provider.Name}
+		} else if provider.Name != "" {
+			view.Name = provider.Name
 		}
 		view.Managed = true
+		view.BaseURL = provider.Settings.BaseURL
+		// The form manages exactly one model per custom provider; a hand-edited
+		// overlay with several picks the smallest id so the view stays stable.
+		var modelIDs []string
+		for modelID := range provider.Models {
+			modelIDs = append(modelIDs, modelID)
+		}
+		sort.Strings(modelIDs)
+		if len(modelIDs) > 0 {
+			model := provider.Models[modelIDs[0]]
+			view.ModelID = model.ModelID
+			view.ModelName = model.Name
+		}
 		views[id] = view
 	}
 	for _, credential := range credentials {

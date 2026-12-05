@@ -162,9 +162,15 @@ func TestModelSnapshotMarksManagedKeysAndOverlay(t *testing.T) {
 	if !proxy.Managed || !proxy.HasKey {
 		t.Fatalf("overlay provider flags = %+v", proxy)
 	}
+	if proxy.BaseURL != "https://x/v1" || proxy.ModelID != "m" || proxy.ModelName != "M" {
+		t.Fatalf("overlay provider prefill = %+v", proxy)
+	}
 	deepseek := providerViewByID(t, snapshot.Providers, "deepseek")
 	if !deepseek.HasKey || deepseek.Managed {
 		t.Fatalf("builtin provider flags = %+v", deepseek)
+	}
+	if deepseek.BaseURL != "" || deepseek.ModelID != "" {
+		t.Fatalf("builtin provider prefill should stay empty: %+v", deepseek)
 	}
 	if snapshot.Default == nil || snapshot.Default.ProviderID != "proxy" || snapshot.Default.ModelID != "m" {
 		t.Fatalf("default = %+v", snapshot.Default)

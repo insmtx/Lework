@@ -43,6 +43,10 @@ export interface NodeModelProvider {
 	managed: boolean;
 	/** 已有 active 凭据。 */
 	hasKey: boolean;
+	/** 仅自定义 Provider 有：用于编辑表单预填。 */
+	baseURL?: string;
+	modelID?: string;
+	modelName?: string;
 }
 
 export interface NodeModelOption {
