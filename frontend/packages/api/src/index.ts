@@ -5,6 +5,7 @@ export { ApiError, createApiClient } from "./client";
 export * from "./file-links";
 export * from "./file-paths";
 export * from "./forms";
+export * from "./models";
 export * from "./preferences";
 export * from "./read-state";
 export * from "./reasoning";

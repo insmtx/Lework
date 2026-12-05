@@ -1,4 +1,4 @@
-import { type ApiClient, attachmentNote, type Session } from "@lework/api";
+import { type ApiClient, attachmentNote, type ModelRef, type Session } from "@lework/api";
 import { type PickedAttachment, uploadAttachments } from "./attachments";
 
 /** newIdempotencyKey 每次发送生成一个键，重试时由调用方复用同一个键。 */
@@ -21,9 +21,10 @@ export async function sendToProject(
 	files: PickedAttachment[] = [],
 	engine?: "opencode" | "dsh" | "codex",
 	commandName?: string,
+	model?: ModelRef | null,
 ): Promise<Session> {
 	const paths = await uploadAttachments(client, nodeID, directory, files);
-	const session = await client.createSession(nodeID, directory, engine);
+	const session = await client.createSession(nodeID, directory, engine, model);
 	const body = text + attachmentNote(paths);
 	if (commandName) await client.sendCommand(nodeID, session.id, commandName, body);
 	else await client.sendPrompt(nodeID, session.id, body, idempotencyKey);

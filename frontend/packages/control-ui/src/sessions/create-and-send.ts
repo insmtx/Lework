@@ -1,4 +1,4 @@
-import { type ApiClient, attachmentNote, type Session } from "@lework/api";
+import { type ApiClient, attachmentNote, type ModelRef, type Session } from "@lework/api";
 import type { Engine } from "../engines";
 
 export interface CreateAndSendInput {
@@ -9,6 +9,7 @@ export interface CreateAndSendInput {
 	idempotencyKey: string;
 	engine?: Engine;
 	commandName?: string;
+	model?: ModelRef;
 }
 
 /**
@@ -28,7 +29,12 @@ export async function createSessionAndSend(
 		const uploaded = await client.uploadFile(input.nodeID, input.directory, form);
 		paths.push(uploaded.path);
 	}
-	const session = await client.createSession(input.nodeID, input.directory, input.engine);
+	const session = await client.createSession(
+		input.nodeID,
+		input.directory,
+		input.engine,
+		input.model,
+	);
 	const body = input.text + attachmentNote(paths);
 	if (input.commandName) {
 		await client.sendCommand(input.nodeID, session.id, input.commandName, body);
