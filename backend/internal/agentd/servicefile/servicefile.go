@@ -43,6 +43,11 @@ const (
 // it by the same rules.
 const dshFileName = "dsh-service.json"
 
+// managedConfigFileName is the OpenCode overlay the agent injects through
+// OPENCODE_CONFIG. It sits beside the published endpoint so both follow the
+// same per-user state rules.
+const managedConfigFileName = "opencode-managed.json"
+
 // controlPlaneFileName publishes the control plane base URL so a zero-argument
 // `lework ctl` can find the server this node registered with.
 const controlPlaneFileName = "control-plane.json"
@@ -63,6 +68,13 @@ type Info struct {
 // resolvable home directory cannot publish or read the endpoint.
 func Path() (string, error) {
 	return statePath(fileName)
+}
+
+// ManagedConfigPath returns the overlay file the agent passes to OpenCode via
+// OPENCODE_CONFIG. It sits next to the published endpoint so both follow the
+// same per-user state rules.
+func ManagedConfigPath() (string, error) {
+	return statePath(managedConfigFileName)
 }
 
 // statePath resolves a file under the per-user lework state directory. XDG

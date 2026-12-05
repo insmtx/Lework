@@ -182,6 +182,20 @@ func TestPathFallsBackToHome(t *testing.T) {
 	}
 }
 
+func TestManagedConfigPathUsesXDGState(t *testing.T) {
+	stateHome := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateHome)
+
+	path, err := ManagedConfigPath()
+	if err != nil {
+		t.Fatalf("ManagedConfigPath() error = %v", err)
+	}
+	want := filepath.Join(stateHome, "lework", "opencode-managed.json")
+	if path != want {
+		t.Fatalf("ManagedConfigPath() = %q, want %q", path, want)
+	}
+}
+
 func TestCodexWriteReadRoundTrip(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

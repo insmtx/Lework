@@ -1080,3 +1080,99 @@ func TestBackendTwoSubscribersSeeEachEventOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestListSessionModelsMapsDefaultAndSkipsHidden(t *testing.T) {
+	backend, ctx, _ := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method != "model/list" {
+			return struct{}{}, nil
+		}
+		return ModelListResponse{Data: []Model{
+			{ID: "x", Model: "gpt-x", DisplayName: "GPT X", IsDefault: true},
+			{ID: "h", Model: "hidden", DisplayName: "Hidden", Hidden: true},
+		}}, nil
+	})
+
+	catalog, err := backend.ListSessionModels(ctx, "/work")
+	if err != nil {
+		t.Fatalf("list models: %v", err)
+	}
+	if len(catalog.Models) != 1 {
+		t.Fatalf("Models = %+v, want one entry", catalog.Models)
+	}
+	if catalog.Models[0].ID != "gpt-x" || catalog.Models[0].Name != "GPT X" || catalog.Models[0].ProviderID != "" {
+		t.Fatalf("Models[0] = %+v", catalog.Models[0])
+	}
+	if catalog.Default == nil || catalog.Default.ID != "gpt-x" {
+		t.Fatalf("Default = %+v", catalog.Default)
+	}
+}
+
+func TestSelectSessionModelMakesNextTurnUseModel(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "turn/start" {
+			return TurnStartResponse{Turn: Turn{ID: "turn_1"}}, nil
+		}
+		return struct{}{}, nil
+	})
+
+	if err := backend.SelectSessionModel(ctx, "th-1", "", "gpt-x"); err != nil {
+		t.Fatalf("select model: %v", err)
+	}
+	if _, err := backend.Prompt(ctx, "th-1", "hi"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+
+	calls := fs.callsFor("turn/start")
+	if len(calls) != 1 {
+		t.Fatalf("turn/start calls = %d, want 1", len(calls))
+	}
+	var params struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(calls[0], &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	if params.Model != "gpt-x" {
+		t.Fatalf("model = %q, want gpt-x", params.Model)
+	}
+}
+
+func TestListSessionsShowsPendingCodexModel(t *testing.T) {
+	backend, ctx, _ := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "thread/list" {
+			return ThreadListResponse{Data: []Thread{{ID: "th-1"}}}, nil
+		}
+		return struct{}{}, nil
+	})
+
+	if err := backend.SelectSessionModel(ctx, "th-1", "", "gpt-x"); err != nil {
+		t.Fatalf("select model: %v", err)
+	}
+	sessions, err := backend.ListSessions(ctx, "")
+	if err != nil {
+		t.Fatalf("list sessions: %v", err)
+	}
+	if len(sessions) != 1 || sessions[0].Model == nil || sessions[0].Model.ID != "gpt-x" {
+		t.Fatalf("sessions = %+v, want pending model gpt-x", sessions)
+	}
+}
+
+func TestThreadModelProjectsCurrentModel(t *testing.T) {
+	backend, ctx, _ := newBackendForTest(t, func(method string, _ json.RawMessage) (any, error) {
+		if method == "thread/list" {
+			return ThreadListResponse{Data: []Thread{{ID: "th-1", Model: "gpt-y", ModelProvider: "openai"}}}, nil
+		}
+		return struct{}{}, nil
+	})
+
+	sessions, err := backend.ListSessions(ctx, "")
+	if err != nil {
+		t.Fatalf("list sessions: %v", err)
+	}
+	if len(sessions) != 1 || sessions[0].Model == nil {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	if sessions[0].Model.ID != "gpt-y" || sessions[0].Model.ProviderID != "" {
+		t.Fatalf("Model = %+v, want id gpt-y and empty provider", sessions[0].Model)
+	}
+}

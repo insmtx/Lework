@@ -17,9 +17,11 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
+	"github.com/insmtx/lework/backend/internal/agentd/modelconfig"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
@@ -68,6 +70,17 @@ type OpenCodeAPI interface {
 	ConnectPersistentTerminal(ctx context.Context, ptyID string) (*opencode.TerminalConn, error)
 	ResizePersistentTerminal(ctx context.Context, ptyID string, size opencode.TerminalSize) error
 	ClosePersistentTerminal(ctx context.Context, ptyID string) error
+
+	Health(ctx context.Context) error
+	ListProviders(ctx context.Context, directory string) ([]opencode.Provider, error)
+	ListModels(ctx context.Context, directory string) ([]opencode.Model, error)
+	DefaultModel(ctx context.Context, directory string) (*opencode.Model, error)
+	ListCredentials(ctx context.Context) ([]opencode.Credential, error)
+	CreateCredential(ctx context.Context, in opencode.CredentialInput) (opencode.Credential, error)
+	DeleteCredential(ctx context.Context, id string) error
+	ListIntegrations(ctx context.Context, directory string) ([]opencode.Integration, error)
+	ConfigEntries(ctx context.Context, directory string) ([]opencode.ConfigEntry, error)
+	Reload(ctx context.Context) error
 }
 
 // SupervisorAPI is the subset of supervisor.Supervisor the handler drives.
@@ -345,6 +358,18 @@ type Handler struct {
 	// events and listings never reach the control plane.
 	routerMu       sync.Mutex
 	routerSessions map[string]struct{}
+	// modelStore is the lework-managed OpenCode overlay. managedConfig and
+	// attachOnly describe how the agent launched OpenCode: whether it injected
+	// OPENCODE_CONFIG, and whether it is borrowing an external instance.
+	modelStore        *modelconfig.Store
+	managedConfig     bool
+	attachOnly        bool
+	modelPollInterval time.Duration
+	modelPollTimeout  time.Duration
+	// modelMu serializes read-modify-write of the overlay. The runner already
+	// dispatches one request at a time; the lock keeps a future concurrent
+	// caller from interleaving two writes.
+	modelMu sync.Mutex
 }
 
 // Option customizes a Handler. It exists so workspace confinement could be
@@ -357,6 +382,17 @@ type Option func(*Handler)
 func WithWorkspaceRoots(roots ...string) Option {
 	return func(h *Handler) {
 		h.workspaceRoots = append([]string(nil), roots...)
+	}
+}
+
+// WithModelConfig attaches the overlay the agent injected via OPENCODE_CONFIG.
+// managedConfig and attachOnly tell the settings page whether config writes can
+// work at all.
+func WithModelConfig(path string, managedConfig, attachOnly bool) Option {
+	return func(h *Handler) {
+		h.modelStore = modelconfig.New(path)
+		h.managedConfig = managedConfig
+		h.attachOnly = attachOnly
 	}
 }
 
@@ -373,6 +409,8 @@ func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 		engineSupers:      map[string]SupervisorAPI{engine.OpenCode: service},
 		owners:            newOwnerCache(maxOwnerEntries),
 		routerSessions:    make(map[string]struct{}),
+		modelPollInterval: 400 * time.Millisecond,
+		modelPollTimeout:  5 * time.Second,
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -412,6 +450,24 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 	switch method {
 	case "node.info":
 		return h.nodeInfo(), nil
+
+	case "model.snapshot":
+		return h.modelSnapshot(ctx)
+
+	case "model.default.set":
+		return h.modelDefaultSet(ctx, params)
+
+	case "provider.save":
+		return h.providerSave(ctx, params)
+
+	case "provider.delete":
+		return h.providerDelete(ctx, params)
+
+	case "credential.save":
+		return h.credentialSave(ctx, params)
+
+	case "credential.delete":
+		return h.credentialDelete(ctx, params)
 
 	case "opencode.status":
 		return h.supervisor.Status(), nil

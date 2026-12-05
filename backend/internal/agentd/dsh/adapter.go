@@ -357,6 +357,7 @@ func SessionItemToSession(item SessionListItem) opencode.Session {
 		Title:     item.Title,
 		ParentID:  item.ParentID,
 		UpdatedAt: item.UpdatedAt,
+		Model:     item.Model,
 	}
 }
 

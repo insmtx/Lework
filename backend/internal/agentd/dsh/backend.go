@@ -106,6 +106,8 @@ type rpcClient interface {
 	OpenStream(ctx context.Context, endpoint string, args any) (EventStream, error)
 	PostEventsResult(ctx context.Context, clientID, eventID string, outcome any) error
 	CallKey(ctx context.Context, method, argKey string, args any) (json.RawMessage, error)
+	ModelCatalog(ctx context.Context) (ModelCatalog, error)
+	SelectModel(ctx context.Context, sessionID, provider, model string) error
 }
 
 // followState 是常驻 follow 的读游标与流；lastUsed 供 LRU 淘汰。
@@ -232,6 +234,41 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 	b.mu.Unlock()
 	_ = b.ensureFollow(item.ID)
 	return session, nil
+}
+
+// ListSessionModels 返回 DSH 模型目录并映射成跨引擎条目。
+func (b *Backend) ListSessionModels(ctx context.Context, _ string) (opencode.ModelCatalog, error) {
+	catalog, err := b.client.ModelCatalog(ctx)
+	if err != nil {
+		return opencode.ModelCatalog{}, err
+	}
+	models := make([]opencode.ModelOption, 0)
+	for _, group := range catalog.Groups {
+		for _, model := range group.Models {
+			name := model.Name
+			if name == "" {
+				name = model.ID
+			}
+			models = append(models, opencode.ModelOption{
+				ProviderID: group.ID,
+				ID:         model.ID,
+				Name:       name,
+			})
+		}
+	}
+	result := opencode.ModelCatalog{Models: models}
+	if catalog.Default.Model != "" {
+		result.Default = &opencode.ModelRef{ProviderID: catalog.Default.Provider, ID: catalog.Default.Model}
+	}
+	return result, nil
+}
+
+// SelectSessionModel 切换会话下一轮使用的模型；模型 id 为空时直接报错。
+func (b *Backend) SelectSessionModel(ctx context.Context, sessionID, providerID, modelID string) error {
+	if modelID == "" {
+		return fmt.Errorf("dsh: select session model: model id is required")
+	}
+	return b.client.SelectModel(ctx, sessionID, providerID, modelID)
 }
 
 // RenameSession 修改标题并同步缓存，列表接口的标题可能滞后。

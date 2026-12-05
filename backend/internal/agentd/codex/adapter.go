@@ -74,6 +74,10 @@ func toSession(thread Thread) opencode.Session {
 	if thread.UpdatedAt > 0 {
 		session.UpdatedAt = time.Unix(thread.UpdatedAt, 0).UTC()
 	}
+	// ProviderID 固定为空：Codex 的模型选项也没有 provider，选择器按 id 匹配。
+	if thread.Model != "" {
+		session.Model = &opencode.ModelRef{ID: thread.Model}
+	}
 	return session
 }
 

@@ -250,9 +250,12 @@ describe("project aggregation", () => {
 
 	it("routeTask 提交 node_id/directory/text 并返回判断", async () => {
 		stubFetch(
-			new Response(JSON.stringify({ target: "project", directory: "/w/billing", name: "billing" }), {
-				status: 200,
-			}),
+			new Response(
+				JSON.stringify({ target: "project", directory: "/w/billing", name: "billing" }),
+				{
+					status: 200,
+				},
+			),
 		);
 		const api = createApiClient();
 		await expect(api.routeTask("node 1", "/w", "补退款接口")).resolves.toEqual({
@@ -682,5 +685,95 @@ describe("技能与命令目录", () => {
 			name: "review",
 			text: "HEAD",
 		});
+	});
+});
+
+describe("节点模型配置", () => {
+	const snapshot = {
+		service: {
+			running: true,
+			mode: "managed",
+			overlayActive: true,
+			managedConfig: true,
+			attachOnly: false,
+		},
+		default: { providerID: "p", modelID: "m" },
+		providers: [{ id: "p", name: "P", activation: "auto", managed: true, hasKey: true }],
+		models: [{ id: "p/m", providerID: "p", name: "M" }],
+		credentials: [{ id: "c1", integrationID: "p", label: "lework", active: true }],
+		integrations: [{ id: "deepseek", name: "DeepSeek" }],
+	};
+
+	it("getNodeModelConfig 读取快照", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		const got = await createApiClient({ baseUrl: "http://box:8787" }).getNodeModelConfig("n 1");
+
+		expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+			"http://box:8787/api/nodes/n%201/model-config",
+		);
+		expect(got.providers[0]?.id).toBe("p");
+	});
+
+	it("setNodeDefaultModel 支持清除默认模型", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		await createApiClient().setNodeDefaultModel("n1", null);
+
+		const [url, init] = fetchMock.mock.calls[0]!;
+		expect(url).toBe("/api/nodes/n1/model-config/default");
+		expect((init as RequestInit).method).toBe("PUT");
+		expect(JSON.parse(String((init as RequestInit).body))).toEqual({ model: null });
+	});
+
+	it("saveNodeProvider 编码路径并提交 snake_case", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		await createApiClient().saveNodeProvider("n1", "my proxy", {
+			name: "Proxy",
+			baseURL: "https://x/v1",
+			modelID: "m",
+			modelName: "M",
+			key: "sk-x",
+		});
+
+		const [url, init] = fetchMock.mock.calls[0]!;
+		expect(url).toBe("/api/nodes/n1/model-config/providers/my%20proxy");
+		expect((init as RequestInit).method).toBe("PUT");
+		expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+			name: "Proxy",
+			base_url: "https://x/v1",
+			model_id: "m",
+			model_name: "M",
+			key: "sk-x",
+		});
+	});
+
+	it("deleteNodeProvider 用 DELETE", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		await createApiClient().deleteNodeProvider("n1", "p");
+
+		const [url, init] = fetchMock.mock.calls[0]!;
+		expect(url).toBe("/api/nodes/n1/model-config/providers/p");
+		expect((init as RequestInit).method).toBe("DELETE");
+	});
+
+	it("saveNodeCredential 提交 provider_id 与 key", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		await createApiClient().saveNodeCredential("n1", "deepseek", "sk-x");
+
+		const [url, init] = fetchMock.mock.calls[0]!;
+		expect(url).toBe("/api/nodes/n1/model-config/credentials");
+		expect((init as RequestInit).method).toBe("POST");
+		expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+			provider_id: "deepseek",
+			key: "sk-x",
+		});
+	});
+
+	it("deleteNodeCredential 对 credential id 编码", async () => {
+		stubFetch(new Response(JSON.stringify(snapshot), { status: 200 }));
+		await createApiClient().deleteNodeCredential("n1", "cred/1");
+
+		const [url, init] = fetchMock.mock.calls[0]!;
+		expect(url).toBe("/api/nodes/n1/model-config/credentials/cred%2F1");
+		expect((init as RequestInit).method).toBe("DELETE");
 	});
 });

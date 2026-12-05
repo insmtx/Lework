@@ -73,6 +73,15 @@ function NodeCard({
 			</Text>
 			<Text style={styles.meta}>最后在线 {lastSeen}</Text>
 
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={`设置 ${node.name}`}
+				onPress={() => router.push(`/node/${node.id}`)}
+				style={styles.settingsButton}
+			>
+				<Text style={styles.settingsText}>设置 ›</Text>
+			</Pressable>
+
 			{roots.length > 0 ? (
 				<View style={styles.roots}>
 					<Text style={styles.rootsLabel}>工作目录</Text>
@@ -284,6 +293,8 @@ function createStyles(theme: Theme) {
 		moreButton: { paddingHorizontal: 8, paddingVertical: 2 },
 		moreText: { fontSize: 20, lineHeight: 22, color: colors.textMuted },
 		meta: { fontSize: 12, color: colors.textSecondary },
+		settingsButton: { alignSelf: "flex-start", paddingVertical: 6, paddingRight: 8 },
+		settingsText: { fontSize: 13, fontWeight: "600", color: colors.textStrong },
 		roots: { marginTop: 8, gap: 2 },
 		rootsLabel: { fontSize: 13, fontWeight: "600", color: colors.textStrong },
 		root: { fontSize: 12, color: colors.textSecondary },

@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"sync"
@@ -121,13 +122,14 @@ type Backend struct {
 	pumpMu  sync.Mutex
 	pumping bool
 
-	mu           sync.Mutex
-	activeTurns  map[string]string
-	pending      map[string]ServerRequest
-	diffs        map[string]string
-	knownThreads map[string]struct{}
-	subs         map[uint64]*eventSub
-	nextSub      uint64
+	mu             sync.Mutex
+	activeTurns    map[string]string
+	pending        map[string]ServerRequest
+	diffs          map[string]string
+	knownThreads   map[string]struct{}
+	selectedModels map[string]string
+	subs           map[uint64]*eventSub
+	nextSub        uint64
 }
 
 // NewBackend wraps a connected client. The client must already have completed
@@ -136,12 +138,13 @@ type Backend struct {
 // pending cards.
 func NewBackend(c *Client) *Backend {
 	b := &Backend{
-		client:       c,
-		activeTurns:  make(map[string]string),
-		pending:      make(map[string]ServerRequest),
-		diffs:        make(map[string]string),
-		knownThreads: make(map[string]struct{}),
-		subs:         make(map[uint64]*eventSub),
+		client:         c,
+		activeTurns:    make(map[string]string),
+		pending:        make(map[string]ServerRequest),
+		diffs:          make(map[string]string),
+		knownThreads:   make(map[string]struct{}),
+		selectedModels: make(map[string]string),
+		subs:           make(map[uint64]*eventSub),
 	}
 	c.OnServerRequest(b.handleServerRequest)
 	c.OnReconnect(b.replayAfterReconnect)
@@ -173,7 +176,12 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 	sessions := make([]opencode.Session, 0, len(threads))
 	b.mu.Lock()
 	for _, thread := range threads {
-		sessions = append(sessions, toSession(thread))
+		session := toSession(thread)
+		// 尚未在下一轮生效的选择也要显示出来，否则刷新后模型会跳回旧值。
+		if model, ok := b.selectedModels[thread.ID]; ok {
+			session.Model = &opencode.ModelRef{ID: model}
+		}
+		sessions = append(sessions, session)
 		b.knownThreads[thread.ID] = struct{}{}
 	}
 	b.mu.Unlock()
@@ -190,8 +198,59 @@ func (b *Backend) CreateSession(ctx context.Context, directory string) (opencode
 	}
 	b.mu.Lock()
 	b.knownThreads[resp.Thread.ID] = struct{}{}
+	session := toSession(resp.Thread)
+	if model, ok := b.selectedModels[resp.Thread.ID]; ok {
+		session.Model = &opencode.ModelRef{ID: model}
+	}
 	b.mu.Unlock()
-	return toSession(resp.Thread), nil
+	return session, nil
+}
+
+// ListSessionModels returns model/list entries, skipping hidden ones. The
+// displayed name falls back to the model id when displayName is empty.
+func (b *Backend) ListSessionModels(ctx context.Context, _ string) (opencode.ModelCatalog, error) {
+	const method = "model/list"
+	var resp ModelListResponse
+	if err := b.client.Call(ctx, method, struct{}{}, &resp); err != nil {
+		return opencode.ModelCatalog{}, err
+	}
+	models := make([]opencode.ModelOption, 0, len(resp.Data))
+	defaultModel := ""
+	for _, model := range resp.Data {
+		if model.Hidden {
+			continue
+		}
+		id := model.Model
+		if id == "" {
+			id = model.ID
+		}
+		name := model.DisplayName
+		if name == "" {
+			name = id
+		}
+		models = append(models, opencode.ModelOption{ID: id, Name: name})
+		if model.IsDefault && defaultModel == "" {
+			defaultModel = id
+		}
+	}
+	catalog := opencode.ModelCatalog{Models: models}
+	if defaultModel != "" {
+		catalog.Default = &opencode.ModelRef{ID: defaultModel}
+	}
+	return catalog, nil
+}
+
+// SelectSessionModel records the model for the next turn; Codex applies it when
+// the turn starts, so the switch is not immediate.
+func (b *Backend) SelectSessionModel(_ context.Context, sessionID, providerID, modelID string) error {
+	_ = providerID
+	if modelID == "" {
+		return fmt.Errorf("codex: select session model: model id is required")
+	}
+	b.mu.Lock()
+	b.selectedModels[sessionID] = modelID
+	b.mu.Unlock()
+	return nil
 }
 
 // RenameSession sets the thread title the control plane displays.
@@ -213,9 +272,13 @@ func (b *Backend) DeleteSession(ctx context.Context, sessionID string) error {
 // Interrupt to target.
 func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, error) {
 	const method = "turn/start"
+	b.mu.Lock()
+	model := b.selectedModels[sessionID]
+	b.mu.Unlock()
 	params := TurnStartParams{
 		ThreadID: sessionID,
 		Input:    []UserInput{{Type: "text", Text: text}},
+		Model:    model,
 	}
 	var resp TurnStartResponse
 	if err := b.client.Call(ctx, method, params, &resp); err != nil {

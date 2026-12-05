@@ -42,15 +42,18 @@ type Notification struct {
 
 // Thread is a Codex conversation. Timestamps are Unix seconds.
 type Thread struct {
-	ID             string       `json:"id"`
-	Cwd            string       `json:"cwd"`
-	Name           string       `json:"name"`
-	Preview        string       `json:"preview"`
-	ParentThreadID string       `json:"parentThreadId"`
-	ProjectID      string       `json:"projectId"`
-	UpdatedAt      int64        `json:"updatedAt"`
-	Status         ThreadStatus `json:"status"`
-	Turns          []Turn       `json:"turns"`
+	ID             string `json:"id"`
+	Cwd            string `json:"cwd"`
+	Name           string `json:"name"`
+	Preview        string `json:"preview"`
+	ParentThreadID string `json:"parentThreadId"`
+	ProjectID      string `json:"projectId"`
+	// Model 与 ModelProvider 是线程当前使用的模型；未上报时为空。
+	Model         string       `json:"model"`
+	ModelProvider string       `json:"modelProvider"`
+	UpdatedAt     int64        `json:"updatedAt"`
+	Status        ThreadStatus `json:"status"`
+	Turns         []Turn       `json:"turns"`
 }
 
 // ThreadStatus is the tagged union of notLoaded, idle, systemError and active.
@@ -199,6 +202,21 @@ type ThreadListResponse struct {
 	NextCursor *string  `json:"nextCursor"`
 }
 
+// Model is one entry from model/list; Model is the value turn/start accepts.
+type Model struct {
+	ID          string `json:"id"`
+	Model       string `json:"model"`
+	DisplayName string `json:"displayName"`
+	IsDefault   bool   `json:"isDefault"`
+	Hidden      bool   `json:"hidden"`
+}
+
+// ModelListResponse is the model/list result.
+type ModelListResponse struct {
+	Data       []Model `json:"data"`
+	NextCursor *string `json:"nextCursor"`
+}
+
 // ThreadReadResponse is the thread/read result.
 type ThreadReadResponse struct {
 	Thread Thread `json:"thread"`
@@ -213,6 +231,8 @@ type ThreadStartResponse struct {
 type TurnStartParams struct {
 	ThreadID string      `json:"threadId"`
 	Input    []UserInput `json:"input"`
+	// Model 为空表示沿用线程当前模型。
+	Model string `json:"model,omitempty"`
 }
 
 // TurnStartResponse is the turn/start result.

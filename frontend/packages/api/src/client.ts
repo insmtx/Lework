@@ -17,7 +17,9 @@ import type {
 	MessagePage,
 	NodeEngineStatus,
 	NodeHealth,
+	NodeModelConfig,
 	NodeProject,
+	NodeProviderInput,
 	NodeView,
 	OverviewNode,
 	PendingForm,
@@ -26,12 +28,12 @@ import type {
 	PersistentTerminal,
 	ProjectCreateResult,
 	ProjectSummary,
-	TaskRouteDecision,
 	Schedule,
 	ScheduleInput,
 	SchedulePatch,
 	ScheduleRun,
 	Session,
+	TaskRouteDecision,
 	UploadedFile,
 } from "./types";
 
@@ -88,6 +90,16 @@ export interface ApiClient {
 	startOpenCode(node: string): Promise<unknown>;
 	restartOpenCode(node: string): Promise<unknown>;
 	stopOpenCode(node: string): Promise<unknown>;
+	getNodeModelConfig(node: string): Promise<NodeModelConfig>;
+	setNodeDefaultModel(node: string, model: string | null): Promise<NodeModelConfig>;
+	saveNodeProvider(
+		node: string,
+		providerID: string,
+		input: NodeProviderInput,
+	): Promise<NodeModelConfig>;
+	deleteNodeProvider(node: string, providerID: string): Promise<NodeModelConfig>;
+	saveNodeCredential(node: string, providerID: string, key: string): Promise<NodeModelConfig>;
+	deleteNodeCredential(node: string, credentialID: string): Promise<NodeModelConfig>;
 	listSessions(node: string, directory?: string): Promise<Session[]>;
 	listChildSessions(node: string, session: string, directory?: string): Promise<Session[]>;
 	createSession(
@@ -316,6 +328,48 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			request<unknown>(`/api/nodes/${encodeURIComponent(node)}/opencode/stop`, {
 				method: "POST",
 			}),
+
+		getNodeModelConfig: (node) =>
+			request<NodeModelConfig>(`/api/nodes/${encodeURIComponent(node)}/model-config`),
+
+		setNodeDefaultModel: (node, model) =>
+			request<NodeModelConfig>(`/api/nodes/${encodeURIComponent(node)}/model-config/default`, {
+				method: "PUT",
+				body: JSON.stringify({ model }),
+			}),
+
+		saveNodeProvider: (node, providerID, input) =>
+			request<NodeModelConfig>(
+				`/api/nodes/${encodeURIComponent(node)}/model-config/providers/${encodeURIComponent(providerID)}`,
+				{
+					method: "PUT",
+					body: JSON.stringify({
+						name: input.name,
+						base_url: input.baseURL,
+						model_id: input.modelID,
+						model_name: input.modelName,
+						key: input.key ?? "",
+					}),
+				},
+			),
+
+		deleteNodeProvider: (node, providerID) =>
+			request<NodeModelConfig>(
+				`/api/nodes/${encodeURIComponent(node)}/model-config/providers/${encodeURIComponent(providerID)}`,
+				{ method: "DELETE" },
+			),
+
+		saveNodeCredential: (node, providerID, key) =>
+			request<NodeModelConfig>(`/api/nodes/${encodeURIComponent(node)}/model-config/credentials`, {
+				method: "POST",
+				body: JSON.stringify({ provider_id: providerID, key }),
+			}),
+
+		deleteNodeCredential: (node, credentialID) =>
+			request<NodeModelConfig>(
+				`/api/nodes/${encodeURIComponent(node)}/model-config/credentials/${encodeURIComponent(credentialID)}`,
+				{ method: "DELETE" },
+			),
 
 		listSessions: (node, directory) =>
 			request<Session[]>(`/api/sessions${query({ node, directory })}`),

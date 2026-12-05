@@ -174,6 +174,40 @@ func (stubOpenCode) ClosePersistentTerminal(context.Context, string) error {
 	return nil
 }
 
+func (stubOpenCode) Health(context.Context) error { return nil }
+
+func (stubOpenCode) ListProviders(context.Context, string) ([]opencode.Provider, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) ListModels(context.Context, string) ([]opencode.Model, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) DefaultModel(context.Context, string) (*opencode.Model, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) ListCredentials(context.Context) ([]opencode.Credential, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) CreateCredential(context.Context, opencode.CredentialInput) (opencode.Credential, error) {
+	return opencode.Credential{}, nil
+}
+
+func (stubOpenCode) DeleteCredential(context.Context, string) error { return nil }
+
+func (stubOpenCode) ListIntegrations(context.Context, string) ([]opencode.Integration, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) ConfigEntries(context.Context, string) ([]opencode.ConfigEntry, error) {
+	return nil, nil
+}
+
+func (stubOpenCode) Reload(context.Context) error { return nil }
+
 // fakeRequestHandler is a deterministic RequestHandler for PTY forwarding and
 // shutdown tests. The production handler is exercised separately.
 //
@@ -838,6 +872,12 @@ func TestHelloCapabilitiesIncludeI1BMethods(t *testing.T) {
 		"form.list", "form.global_list", "form.reply", "form.cancel",
 		"file.list", "file.read",
 		"pty.create", "pty.attach", "pty.write", "pty.resize", "pty.close",
+		"model.snapshot",
+		"model.default.set",
+		"provider.save",
+		"provider.delete",
+		"credential.save",
+		"credential.delete",
 	}
 	for _, method := range want {
 		if !contains(params.Capabilities, method) {

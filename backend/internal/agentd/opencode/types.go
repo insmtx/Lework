@@ -42,6 +42,29 @@ type Session struct {
 	// Engine 标记会话由哪个执行引擎提供（engine.OpenCode / engine.Codex），
 	// 由上层填充，OpenCode 响应里没有这个字段。
 	Engine string `json:"engine,omitempty"`
+	// Model 是会话当前使用的模型；引擎未上报时为空，前端显示「默认」。
+	Model *ModelRef `json:"model,omitempty"`
+}
+
+// ModelRef 是会话实际使用的模型。ProviderID 表示模型来自哪个 provider，
+// ID 是 provider 内的模型 id（不是 provider/model 复合串）。
+type ModelRef struct {
+	ProviderID string `json:"providerID,omitempty"`
+	ID         string `json:"id"`
+}
+
+// ModelOption 是模型选择器里的一项，Name 供界面显示。
+type ModelOption struct {
+	ProviderID string `json:"providerID,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+}
+
+// ModelCatalog 是某目录下某引擎可选的模型列表；Default 为引擎默认模型，
+// 引擎未上报时为空。
+type ModelCatalog struct {
+	Models  []ModelOption `json:"models"`
+	Default *ModelRef     `json:"default,omitempty"`
 }
 
 // Project is one OpenCode project: a git repository root or a plain working
@@ -176,6 +199,7 @@ type sessionWire struct {
 		Busy    float64 `json:"busy"`
 		Idle    float64 `json:"idle"`
 	} `json:"time"`
+	Model *ModelRef `json:"model"`
 }
 
 // UnmarshalJSON accepts the nested v2 shape and flattens it for callers.
@@ -190,6 +214,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.ProjectID = wire.ProjectID
 	s.Subpath = wire.Subpath
 	s.Title = wire.Title
+	s.Model = wire.Model
 	if wire.Time.Updated > 0 {
 		s.UpdatedAt = time.UnixMilli(int64(wire.Time.Updated)).UTC()
 	}
