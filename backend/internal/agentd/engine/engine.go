@@ -30,6 +30,9 @@ type SessionBackend interface {
 	Interrupt(ctx context.Context, sessionID string, resume bool) (opencode.InterruptResult, error)
 	ReplyPermission(ctx context.Context, sessionID, permissionID, decision, message string) error
 	ListPermissions(ctx context.Context) ([]opencode.PermissionRequest, error)
+	// 模型选择是跨引擎必选能力：目录实时读引擎配置，切换只影响后续回合。
+	ListSessionModels(ctx context.Context, directory string) (opencode.ModelCatalog, error)
+	SelectSessionModel(ctx context.Context, sessionID, providerID, modelID string) error
 }
 
 // EventSource 暴露单个引擎的事件流。

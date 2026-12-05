@@ -171,6 +171,13 @@ type fakeOpenCode struct {
 	defaultModel          *opencode.Model
 	defaultModelErr       error
 
+	modelCatalog         opencode.ModelCatalog
+	selectModelCalls     int
+	selectModelSessionID string
+	selectModelProvider  string
+	selectModelID        string
+	selectModelErr       error
+
 	credentialsCalls int
 	credentials      []opencode.Credential
 	credentialsErr   error

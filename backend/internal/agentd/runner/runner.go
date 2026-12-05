@@ -253,6 +253,8 @@ func Capabilities() []string {
 		"session.prompt",
 		"session.command",
 		"catalog.list",
+		"model.list",
+		"session.model",
 		"session.messages",
 		"session.diff",
 		"session.interrupt",

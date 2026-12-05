@@ -188,6 +188,12 @@ func (stubOpenCode) DefaultModel(context.Context, string) (*opencode.Model, erro
 	return nil, nil
 }
 
+func (stubOpenCode) ListSessionModels(context.Context, string) (opencode.ModelCatalog, error) {
+	return opencode.ModelCatalog{}, nil
+}
+
+func (stubOpenCode) SelectSessionModel(context.Context, string, string, string) error { return nil }
+
 func (stubOpenCode) ListCredentials(context.Context) ([]opencode.Credential, error) {
 	return nil, nil
 }

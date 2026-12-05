@@ -75,6 +75,8 @@ type OpenCodeAPI interface {
 	ListProviders(ctx context.Context, directory string) ([]opencode.Provider, error)
 	ListModels(ctx context.Context, directory string) ([]opencode.Model, error)
 	DefaultModel(ctx context.Context, directory string) (*opencode.Model, error)
+	ListSessionModels(ctx context.Context, directory string) (opencode.ModelCatalog, error)
+	SelectSessionModel(ctx context.Context, sessionID, providerID, modelID string) error
 	ListCredentials(ctx context.Context) ([]opencode.Credential, error)
 	CreateCredential(ctx context.Context, in opencode.CredentialInput) (opencode.Credential, error)
 	DeleteCredential(ctx context.Context, id string) error
@@ -109,6 +111,28 @@ type SessionChildrenParams struct {
 type SessionCreateParams struct {
 	Directory string `json:"directory"`
 	Engine    string `json:"engine,omitempty"`
+	// Model 指定新会话的初始模型；为空时沿用引擎默认。
+	Model *ModelRefParams `json:"model,omitempty"`
+}
+
+// ModelRefParams addresses one model by provider and id.
+type ModelRefParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	ModelID    string `json:"model_id"`
+}
+
+// ModelListParams are the parameters for model.list. Directory is required so
+// the catalog matches the project the new session will run in.
+type ModelListParams struct {
+	Engine    string `json:"engine,omitempty"`
+	Directory string `json:"directory"`
+}
+
+// SessionModelParams are the parameters for session.model. The model ref is
+// embedded so the wire fields stay flat.
+type SessionModelParams struct {
+	SessionID string `json:"session_id"`
+	ModelRefParams
 }
 
 // SessionRenameParams are the parameters for session.rename.
@@ -595,7 +619,29 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 			session.Engine = name
 		}
 		h.owners.put(session.ID, name)
+		if p.Model != nil && p.Model.ModelID != "" {
+			if err := backend.SelectSessionModel(ctx, session.ID, p.Model.ProviderID, p.Model.ModelID); err != nil {
+				return nil, fmt.Errorf("session.create: select model: %w", err)
+			}
+			session.Model = &opencode.ModelRef{ProviderID: p.Model.ProviderID, ID: p.Model.ModelID}
+		}
 		return session, nil
+
+	case "session.model":
+		var p SessionModelParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		if p.SessionID == "" {
+			return nil, errors.New("session.model: session_id is required")
+		}
+		if p.ModelID == "" {
+			return nil, errors.New("session.model: model_id is required")
+		}
+		if err := h.sessionEngine(p.SessionID).SelectSessionModel(ctx, p.SessionID, p.ProviderID, p.ModelID); err != nil {
+			return nil, err
+		}
+		return opencode.ModelRef{ProviderID: p.ProviderID, ID: p.ModelID}, nil
 
 	case "session.rename":
 		var p SessionRenameParams
@@ -649,6 +695,30 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 			commands = []opencode.Command{}
 		}
 		return Catalog{Skills: skills, Commands: commands}, nil
+
+	case "model.list":
+		var p ModelListParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.Directory) == "" {
+			return nil, errors.New("model.list: directory is required")
+		}
+		name := p.Engine
+		if name == "" {
+			name = engine.OpenCode
+		}
+		backend, ok := h.engines[name]
+		if !ok {
+			return nil, fmt.Errorf("model.list: engine %q is not available", name)
+		}
+		if name != engine.OpenCode && !h.engineRunning(name) {
+			return nil, fmt.Errorf("model.list: engine %q is not running: %w", name, ErrEngineNotRunning)
+		}
+		if err := h.confineDirectory(ctx, p.Directory); err != nil {
+			return nil, err
+		}
+		return backend.ListSessionModels(ctx, p.Directory)
 
 	case "session.command":
 		var p SessionCommandParams
