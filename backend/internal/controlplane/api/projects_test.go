@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/node"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -17,8 +19,8 @@ func TestListProjectsMergesSameIDAcrossNodes(t *testing.T) {
 	_, agent1, conn1 := env.addNode("node-a")
 	_, agent2, conn2 := env.addNode("node-b")
 
-	first := replyOK(t, agent1, conn1, `[{"id":"abc","canonical":"/w/repo","vcs":"git"}]`)
-	second := replyOK(t, agent2, conn2, `[{"id":"abc","canonical":"/w/repo","vcs":"git"}]`)
+	first := replyProjectListAndSessions(t, agent1, conn1, `[{"id":"abc","canonical":"/w/repo","vcs":"git"}]`, `[]`)
+	second := replyProjectListAndSessions(t, agent2, conn2, `[{"id":"abc","canonical":"/w/repo","vcs":"git"}]`, `[]`)
 
 	rec := env.do(http.MethodGet, "/api/projects", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -52,10 +54,10 @@ func TestListProjectsSeparatesGlobalSentinel(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	_, agent, conn := env.addNode("node-a")
 
-	replyOK(t, agent, conn, `[
+	replyProjectListAndSessions(t, agent, conn, `[
 		{"id":"global","canonical":"/w/one"},
 		{"id":"global","canonical":"/w/two"}
-	]`)
+	]`, `[]`)
 
 	rec := env.do(http.MethodGet, "/api/projects", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -80,10 +82,10 @@ func TestListProjectsDedupesSameDirectoryOnNode(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	_, agent, conn := env.addNode("node-a")
 
-	replyOK(t, agent, conn, `[
+	replyProjectListAndSessions(t, agent, conn, `[
 		{"id":"new","canonical":"/w/repo","vcs":"git","time":{"active":200}},
 		{"id":"old","canonical":"/w/repo","vcs":"git","time":{"active":100}}
-	]`)
+	]`, `[]`)
 
 	rec := env.do(http.MethodGet, "/api/projects", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -128,8 +130,8 @@ func TestListProjectsKeepsCanonicalPerNode(t *testing.T) {
 	recA, agentA, connA := env.addNode("node-a")
 	recB, agentB, connB := env.addNode("node-b")
 
-	first := replyOK(t, agentA, connA, `[{"id":"abc","canonical":"/home/me/repo","vcs":"git"}]`)
-	second := replyOK(t, agentB, connB, `[{"id":"abc","canonical":"/srv/repo","vcs":"git"}]`)
+	first := replyProjectListAndSessions(t, agentA, connA, `[{"id":"abc","canonical":"/home/me/repo","vcs":"git"}]`, `[]`)
+	second := replyProjectListAndSessions(t, agentB, connB, `[{"id":"abc","canonical":"/srv/repo","vcs":"git"}]`, `[]`)
 
 	rec := env.do(http.MethodGet, "/api/projects", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -216,6 +218,9 @@ func TestListProjectsKeepsOfflineFromIndex(t *testing.T) {
 	if project.Nodes[0].Canonical != "/w/repo" {
 		t.Fatalf("canonical = %q, want the indexed path", project.Nodes[0].Canonical)
 	}
+	if project.Activity != nil {
+		t.Fatalf("activity = %#v, want none for an offline node", project.Activity)
+	}
 }
 
 func TestListProjectsSurvivesOneNodeFailure(t *testing.T) {
@@ -224,7 +229,7 @@ func TestListProjectsSurvivesOneNodeFailure(t *testing.T) {
 	_, agent2, conn2 := env.addNode("node-b")
 
 	replyErr(t, agent1, conn1, "internal", "boom")
-	replyOK(t, agent2, conn2, `[{"id":"abc","canonical":"/w/repo"}]`)
+	replyProjectListAndSessions(t, agent2, conn2, `[{"id":"abc","canonical":"/w/repo"}]`, `[]`)
 
 	rec := env.do(http.MethodGet, "/api/projects", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -238,7 +243,7 @@ func TestListProjectsSurvivesOneNodeFailure(t *testing.T) {
 func TestSetPrimaryNodeRejectsUnknownNode(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	rec, agent, conn := env.addNode("node-a")
-	replyOK(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`)
+	replyProjectListAndSessions(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`, `[]`)
 
 	// 先做一次聚合，让项目进入索引。
 	if httpRec := env.do(http.MethodGet, "/api/projects", ""); httpRec.Code != http.StatusOK {
@@ -522,5 +527,164 @@ func TestCreateProjectMapsAgentError(t *testing.T) {
 	body := decodeBody[apiError](t, rec)
 	if body.Code != "agent_error" || body.Message != "project.create: directory already exists" {
 		t.Fatalf("error = %#v", body)
+	}
+}
+
+// replyProjectListAndSessions 先回复项目列表，再回复会话列表。
+//
+// 控制面顺序发出这两个请求；只回第一个会让用例等到请求超时。
+func replyProjectListAndSessions(
+	t *testing.T,
+	agent *fakeAgent,
+	conn *node.Connection,
+	projects string,
+	sessions string,
+) <-chan protocol.Frame {
+	t.Helper()
+
+	got := make(chan protocol.Frame, 1)
+	go func() {
+		select {
+		case frame := <-agent.frames:
+			got <- frame
+			conn.Deliver(protocol.Frame{
+				Type:   protocol.FrameResponse,
+				ID:     frame.ID,
+				Result: json.RawMessage(projects),
+			})
+		case <-time.After(5 * time.Second):
+			return
+		}
+		select {
+		case frame := <-agent.frames:
+			conn.Deliver(protocol.Frame{
+				Type:   protocol.FrameResponse,
+				ID:     frame.ID,
+				Result: json.RawMessage(sessions),
+			})
+		case <-time.After(5 * time.Second):
+		}
+	}()
+	return got
+}
+
+func TestListProjectsIncludesActivity(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn,
+		`[{"id":"abc","canonical":"/w/repo","vcs":"git"}]`,
+		`[
+			{"id":"s1","projectID":"abc","directory":"/w/repo","title":"修复登录鉴权","updatedAt":"2026-12-05T08:00:00Z"},
+			{"id":"s2","projectID":"abc","directory":"/w/repo/sub","title":"补测试","updatedAt":"2026-12-04T08:00:00Z"}
+		]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 || body.Projects[0].Activity == nil {
+		t.Fatalf("projects = %#v, want activity", body.Projects)
+	}
+	activity := body.Projects[0].Activity
+	if activity.SessionCount != 2 || activity.RecentTitle != "修复登录鉴权" {
+		t.Fatalf("activity = %#v", activity)
+	}
+	if activity.RecentAt == nil || !activity.RecentAt.Equal(time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("recent_at = %#v", activity.RecentAt)
+	}
+}
+
+func TestListProjectsMapsGlobalSessionsByDirectory(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn,
+		`[{"id":"global","canonical":"/w/repo"},{"id":"global","canonical":"/w/repository"}]`,
+		`[{"id":"s1","directory":"/w/repository/app","title":"仓库任务","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	byKey := map[string]*projectView{}
+	for i := range body.Projects {
+		byKey[body.Projects[i].Key] = &body.Projects[i]
+	}
+	if repo := byKey["global:/w/repo"]; repo == nil || repo.Activity != nil {
+		t.Fatalf("short prefix project = %#v, want no activity", repo)
+	}
+	nested := byKey["global:/w/repository"]
+	if nested == nil || nested.Activity == nil || nested.Activity.SessionCount != 1 {
+		t.Fatalf("repository project = %#v, want one session", nested)
+	}
+}
+
+func TestListProjectsMatchesSessionsWithoutProjectID(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn,
+		`[{"id":"abc","canonical":"/w/repo"}]`,
+		`[{"id":"s1","directory":"/w/repo/app","title":"目录匹配","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 || body.Projects[0].Activity == nil {
+		t.Fatalf("projects = %#v, want directory-matched activity", body.Projects)
+	}
+	if got := body.Projects[0].Activity.SessionCount; got != 1 {
+		t.Fatalf("session_count = %d, want 1", got)
+	}
+}
+
+func TestListProjectsKeepsLatestTitledSession(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn,
+		`[{"id":"abc","canonical":"/w/repo"}]`,
+		`[
+			{"id":"s1","projectID":"abc","directory":"/w/repo","title":"旧任务","updatedAt":"2026-12-05T08:00:00Z"},
+			{"id":"s2","projectID":"abc","directory":"/w/repo","title":"","updatedAt":"2026-12-05T09:00:00Z"}
+		]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	activity := body.Projects[0].Activity
+	if activity == nil || activity.RecentTitle != "旧任务" {
+		t.Fatalf("activity = %#v, want the titled session kept", activity)
+	}
+	if activity.RecentAt == nil || !activity.RecentAt.Equal(time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("recent_at = %#v, want the titled session time", activity.RecentAt)
+	}
+}
+
+func TestListProjectsAggregatesActivityAcrossNodes(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agentA, connA := env.addNode("node-a")
+	_, agentB, connB := env.addNode("node-b")
+	replyProjectListAndSessions(t, agentA, connA,
+		`[{"id":"abc","canonical":"/w/a"}]`,
+		`[
+			{"id":"s1","projectID":"abc","directory":"/w/a","title":"旧","updatedAt":"2026-12-05T07:00:00Z"},
+			{"id":"s2","projectID":"abc","directory":"/w/a","title":"","updatedAt":"2026-12-05T08:00:00Z"}
+		]`)
+	replyProjectListAndSessions(t, agentB, connB,
+		`[{"id":"abc","canonical":"/w/b"}]`,
+		`[
+			{"id":"s3","projectID":"abc","directory":"/w/b","title":"新","updatedAt":"2026-12-05T09:00:00Z"},
+			{"id":"s4","projectID":"abc","directory":"/w/b","title":"","updatedAt":"2026-12-05T06:00:00Z"},
+			{"id":"s5","projectID":"abc","directory":"/w/b","title":"","updatedAt":"2026-12-05T05:00:00Z"}
+		]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 || body.Projects[0].Activity == nil {
+		t.Fatalf("projects = %#v, want merged activity", body.Projects)
+	}
+	activity := body.Projects[0].Activity
+	if activity.SessionCount != 5 || activity.RecentTitle != "新" {
+		t.Fatalf("activity = %#v", activity)
+	}
+	if activity.RecentAt == nil || !activity.RecentAt.Equal(time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("recent_at = %#v", activity.RecentAt)
 	}
 }
