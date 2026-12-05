@@ -205,6 +205,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/forms/{formID}/reply", a.handleReplySessionForm)
 	a.nodeRoute(mux, "DELETE /api/sessions/{nodeID}/{sessionID}/forms/{formID}", a.handleCancelSessionForm)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/catalog", a.handleNodeCatalog)
+	a.nodeRoute(mux, "GET /api/nodes/{id}/models", a.handleNodeModels)
+	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/model", a.handleSessionModel)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/model-config", a.handleNodeModelConfig)
 	a.nodeRoute(mux, "PUT /api/nodes/{id}/model-config/default", a.handleNodeModelDefault)
 	a.nodeRoute(mux, "PUT /api/nodes/{id}/model-config/providers/{providerID}", a.handleNodeModelProviderSave)

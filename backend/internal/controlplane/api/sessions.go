@@ -12,6 +12,14 @@ type createSessionRequest struct {
 	NodeID    string `json:"node_id"`
 	Directory string `json:"directory"`
 	Engine    string `json:"engine,omitempty"`
+	// Model 指定新会话的初始模型；只在节点支持 session.model 时透传。
+	Model *sessionModelRequest `json:"model,omitempty"`
+}
+
+// sessionModelRequest 是会话模型相关请求的模型引用。
+type sessionModelRequest struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	ModelID    string `json:"model_id"`
 }
 
 // sessionRenameRequest 是 PATCH /api/sessions/{nodeID}/{sessionID} 的请求体。
@@ -49,8 +57,22 @@ type sessionChildrenParams struct {
 }
 
 type sessionCreateParams struct {
+	Directory string               `json:"directory"`
+	Engine    string               `json:"engine,omitempty"`
+	Model     *sessionModelRequest `json:"model,omitempty"`
+}
+
+// modelListParams 对应 agentd 的 model.list：目录决定读取哪套引擎配置。
+type modelListParams struct {
+	Engine    string `json:"engine"`
 	Directory string `json:"directory"`
-	Engine    string `json:"engine,omitempty"`
+}
+
+// sessionModelParams 对应 agentd 的 session.model。
+type sessionModelParams struct {
+	SessionID  string `json:"session_id"`
+	ProviderID string `json:"provider_id"`
+	ModelID    string `json:"model_id"`
 }
 
 type sessionRenameParams struct {
@@ -206,9 +228,111 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			"node agent does not support session.create")
 		return
 	}
+	// 带模型的新建必须确认节点能切换模型：旧节点只会创建会话后静默丢弃
+	// 模型，用户会以为选择生效。宁可 409 暴露能力缺口。
+	if req.Model != nil {
+		if strings.TrimSpace(req.Model.ModelID) == "" {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "model_id is required")
+			return
+		}
+		if !supportsMethod(view, "session.model") {
+			writeAPIError(w, http.StatusConflict, "capability_unavailable",
+				"node agent does not support session.model")
+			return
+		}
+	}
 
 	result, err := a.callAgent(r.Context(), req.NodeID, "session.create",
-		sessionCreateParams{Directory: req.Directory, Engine: req.Engine})
+		sessionCreateParams{Directory: req.Directory, Engine: req.Engine, Model: req.Model})
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// handleNodeModels 读取指定引擎与目录下的实时模型目录。
+//
+// 模型来自引擎配置而非控制面缓存，因此目录必填：同一节点不同项目可见的
+// 模型可能不同。旧 agent 没有该能力时返回稳定的 409。
+func (a *API) handleNodeModels(w http.ResponseWriter, r *http.Request) {
+	nodeID := r.PathValue("id")
+	engine := strings.TrimSpace(r.URL.Query().Get("engine"))
+	switch engine {
+	case "":
+		engine = "opencode"
+	case "opencode", "dsh", "codex":
+	default:
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh or codex")
+		return
+	}
+	directory := strings.TrimSpace(r.URL.Query().Get("directory"))
+	if directory == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
+		return
+	}
+	if !filepath.IsAbs(directory) {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
+		return
+	}
+
+	view, ok, err := a.findNode(r.Context(), nodeID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+		return
+	}
+	if !supportsMethod(view, "model.list") {
+		writeAPIError(w, http.StatusConflict, "capability_unavailable",
+			"node agent does not support model.list")
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, "model.list",
+		modelListParams{Engine: engine, Directory: directory})
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// handleSessionModel 切换已有会话后续回合使用的模型。
+func (a *API) handleSessionModel(w http.ResponseWriter, r *http.Request) {
+	nodeID := r.PathValue("nodeID")
+	var req sessionModelRequest
+	if err := decodeRequest(w, r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request body")
+		return
+	}
+	if strings.TrimSpace(req.ModelID) == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "model_id is required")
+		return
+	}
+
+	view, ok, err := a.findNode(r.Context(), nodeID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+		return
+	}
+	if !supportsMethod(view, "session.model") {
+		writeAPIError(w, http.StatusConflict, "capability_unavailable",
+			"node agent does not support session.model")
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, "session.model", sessionModelParams{
+		SessionID:  r.PathValue("sessionID"),
+		ProviderID: req.ProviderID,
+		ModelID:    req.ModelID,
+	})
 	if err != nil {
 		a.writeAgentError(w, err)
 		return
