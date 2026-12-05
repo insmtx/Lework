@@ -1,4 +1,4 @@
-import { parseCommand } from "@lework/api";
+import { type ModelOption, type ModelRef, parseCommand } from "@lework/api";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -22,7 +22,13 @@ import {
 	resolveTarget,
 } from "../../src/projects/model";
 import { useProjectSchedules } from "../../src/schedules/use-project-schedules";
-import { availableEngines, type Engine, engineLabel } from "../../src/session/engine";
+import {
+	availableEngines,
+	type Engine,
+	engineLabel,
+	hasModelSelection,
+} from "../../src/session/engine";
+import { groupModels, isCurrentModel } from "../../src/session/model";
 import { useProjectSessions } from "../../src/sessions/use-project-sessions";
 import { useCatalog } from "../../src/skills/use-catalog";
 import type { Theme } from "../../src/theme/theme";
@@ -30,7 +36,7 @@ import { useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
 import { GlobalComposer } from "../../src/ui/global-composer";
 import { LoadingScreen } from "../../src/ui/loading";
-import { OptionSheet } from "../../src/ui/option-sheet";
+import { OptionSheet, type OptionSheetItem } from "../../src/ui/option-sheet";
 import { SchedulePanel } from "../../src/ui/schedule-panel";
 import { SessionRow } from "../../src/ui/session-row";
 
@@ -97,6 +103,11 @@ export default function ProjectScreen() {
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [engine, setEngine] = useState<Engine>("opencode");
 	const [engineSheetOpen, setEngineSheetOpen] = useState(false);
+	const [model, setModel] = useState<ModelRef | null>(null);
+	const [modelSheetOpen, setModelSheetOpen] = useState(false);
+	const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+	const [modelLoading, setModelLoading] = useState(false);
+	const [modelError, setModelError] = useState<string | null>(null);
 
 	const targetNode = useMemo(
 		() => nodes.find((node) => node.id === nodeID) ?? null,
@@ -112,6 +123,63 @@ export default function ProjectScreen() {
 		nodeID ?? "",
 		projectDirectory || undefined,
 		effectiveEngine === "opencode",
+	);
+
+	const modelLabel = useMemo(() => {
+		if (!model) return "默认";
+		return modelOptions.find((option) => isCurrentModel(option, model))?.name ?? model.id;
+	}, [model, modelOptions]);
+	const modelItems = useMemo<OptionSheetItem[]>(() => {
+		const items: OptionSheetItem[] = [];
+		for (const grouped of groupModels({ models: modelOptions })) {
+			for (const option of grouped.models) {
+				items.push({
+					key: `${option.providerID ?? ""}:${option.id}`,
+					label: option.name || option.id,
+					detail: option.providerID,
+					group: grouped.group,
+					selected: isCurrentModel(option, model),
+				});
+			}
+		}
+		return items;
+	}, [modelOptions, model]);
+
+	// 引擎或项目变化后旧模型可能不属于新目录；清空回落到引擎默认。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 任一发送目标变化都应恢复默认模型
+	useEffect(() => {
+		setModel(null);
+	}, [effectiveEngine, nodeID, projectKey, projectDirectory]);
+
+	const openModelSheet = useCallback(async () => {
+		if (!settings?.sessionToken || !nodeID) return;
+		setModelSheetOpen(true);
+		setModelLoading(true);
+		setModelError(null);
+		setModelOptions([]);
+		try {
+			const catalogResult = await createClient(settings).listNodeModels(
+				nodeID,
+				effectiveEngine,
+				projectDirectory,
+			);
+			setModelOptions(catalogResult.models);
+		} catch (caught) {
+			setModelError(caught instanceof Error ? caught.message : "模型列表读取失败");
+		} finally {
+			setModelLoading(false);
+		}
+	}, [settings, nodeID, effectiveEngine, projectDirectory]);
+
+	const pickModel = useCallback(
+		(key: string) => {
+			setModelSheetOpen(false);
+			const option = modelOptions.find(
+				(candidate) => `${candidate.providerID ?? ""}:${candidate.id}` === key,
+			);
+			if (option) setModel({ providerID: option.providerID, id: option.id });
+		},
+		[modelOptions],
 	);
 
 	useEffect(() => {
@@ -170,6 +238,7 @@ export default function ProjectScreen() {
 				attachments,
 				effectiveEngine,
 				command?.name,
+				model,
 			);
 			await store.save({ projectKey: scopeProjectKey, nodeID: scopeNodeID }, "");
 			setDraft("");
@@ -191,6 +260,7 @@ export default function ProjectScreen() {
 		draft,
 		attachments,
 		effectiveEngine,
+		model,
 		catalog,
 		store,
 		sessions,
@@ -345,6 +415,8 @@ export default function ProjectScreen() {
 				onRemoveAttachment={removeAttachment}
 				engineLabel={engineOptions.length > 1 ? engineLabel(effectiveEngine) : undefined}
 				onPickEngine={() => setEngineSheetOpen(true)}
+				modelLabel={hasModelSelection(targetNode) ? modelLabel : undefined}
+				onPickModel={hasModelSelection(targetNode) ? () => void openModelSheet() : undefined}
 				catalog={catalog}
 			/>
 
@@ -361,6 +433,20 @@ export default function ProjectScreen() {
 					setEngine(key as Engine);
 				}}
 				onClose={() => setEngineSheetOpen(false)}
+			/>
+
+			<OptionSheet
+				visible={modelSheetOpen}
+				title="选择模型"
+				subtitle={
+					modelLoading
+						? "正在读取模型列表…"
+						: (modelError ?? `${engineLabel(effectiveEngine)} · 实时读取节点配置`)
+				}
+				items={modelItems}
+				emptyText={modelLoading ? "正在读取模型列表…" : (modelError ?? "该引擎没有可用模型")}
+				onSelect={pickModel}
+				onClose={() => setModelSheetOpen(false)}
 			/>
 
 			<Modal
