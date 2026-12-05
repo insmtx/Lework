@@ -31,6 +31,8 @@ export interface SessionSidebarProps {
 	markedArchivedOf?: (nodeID: string, sessionID: string) => boolean;
 	onToggleArchived?: (nodeID: string, sessionID: string) => void;
 	onRefresh: () => void;
+	/** 嵌入统一侧栏时由外层决定宽度与底色，列表只负责自身内容。 */
+	embedded?: boolean;
 }
 
 /**
@@ -57,6 +59,7 @@ export function SessionSidebar({
 	markedArchivedOf,
 	onToggleArchived,
 	onRefresh,
+	embedded = false,
 }: SessionSidebarProps): ReactElement {
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
 	const { groups, ungrouped } = buildSidebarGroups(
@@ -159,7 +162,12 @@ export function SessionSidebar({
 		});
 
 	return (
-		<aside className="flex h-full w-full flex-col overflow-hidden bg-[var(--lework-sidebar-bg)]/50 md:w-80 md:min-w-80">
+		<aside
+			className={cn(
+				"flex h-full w-full flex-col overflow-hidden",
+				!embedded && "bg-[var(--lework-sidebar-bg)]/50 md:w-80 md:min-w-80",
+			)}
+		>
 			<div className="flex items-center justify-between gap-2 border-b px-4 py-3">
 				<h2 className="text-sm font-semibold tracking-tight">会话</h2>
 				<div className="flex items-center gap-1">
