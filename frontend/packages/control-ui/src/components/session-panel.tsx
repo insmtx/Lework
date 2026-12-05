@@ -17,12 +17,21 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
-import { engineLabel, hasAlwaysApproval, hasTerminal, sessionEngine } from "../engines";
+import { useControlApi } from "../context";
+import {
+	engineLabel,
+	hasAlwaysApproval,
+	hasModelSelection,
+	hasTerminal,
+	sessionEngine,
+} from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import { useSpeechFocus } from "../speech-focus";
 import type {
 	FormAnswerValue,
 	Message,
+	ModelOption,
+	ModelRef,
 	NodeView,
 	PendingForm,
 	PermissionRequest,
@@ -31,6 +40,7 @@ import type {
 import { Conversation } from "./conversation";
 import { DiffView } from "./diff-view";
 import { FileBrowser } from "./file-browser";
+import { ModelPicker } from "./model-picker";
 import { TerminalPanel } from "./terminal-panel";
 
 type Tab = "conversation" | "diff" | "files" | "terminal";
@@ -99,7 +109,15 @@ export function SessionPanel({
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
 	const [fileRequest, setFileRequest] = useState<{ path: string; key: number } | null>(null);
+	const [localModel, setLocalModel] = useState<ModelRef | null>(null);
+	const [modelError, setModelError] = useState<string | null>(null);
 	const speechFocus = useSpeechFocus();
+	const { client } = useControlApi();
+
+	useEffect(() => {
+		setLocalModel(session?.model ?? null);
+		setModelError(null);
+	}, [session?.id, session?.model]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset the tab when switching sessions
 	useEffect(() => {
@@ -146,6 +164,20 @@ export function SessionPanel({
 	// codex 没有 PTY：即便状态里残留 terminal，也只渲染对话页。
 	const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : "conversation";
 
+	const chooseModel = async (option: ModelOption) => {
+		if (!node) return;
+		const ref: ModelRef = { providerID: option.providerID, id: option.id };
+		const previous = localModel;
+		setLocalModel(ref);
+		setModelError(null);
+		try {
+			await client.selectSessionModel(node.id, session.id, ref);
+		} catch (caught) {
+			setLocalModel(previous);
+			setModelError(caught instanceof Error ? caught.message : "切换模型失败");
+		}
+	};
+
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			{nodeStyle ? (
@@ -187,6 +219,16 @@ export function SessionPanel({
 							>
 								{engineLabel(engine)}
 							</Badge>
+							{hasModelSelection(node) ? (
+								<ModelPicker
+									nodeID={node?.id ?? ""}
+									engine={engine}
+									directory={directory}
+									value={localModel}
+									disabled={!node?.connected || offline}
+									onSelect={(option) => void chooseModel(option)}
+								/>
+							) : null}
 						</div>
 						<div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
 							<code className="truncate font-mono">{directory || "目录不可用"}</code>
@@ -196,6 +238,11 @@ export function SessionPanel({
 						{!node?.connected ? (
 							<p className="mt-1 text-[11px] font-medium text-destructive">
 								节点离线，发送与审批会在它重新连接前失败。
+							</p>
+						) : null}
+						{modelError ? (
+							<p role="alert" className="mt-1 text-[11px] font-medium text-destructive">
+								{modelError}
 							</p>
 						) : null}
 					</div>

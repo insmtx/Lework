@@ -32,3 +32,10 @@ export function hasTerminal(engine: Engine): boolean {
 export function hasAlwaysApproval(engine: Engine): boolean {
 	return engine !== "dsh";
 }
+
+/** hasModelSelection 表示节点上报了模型目录能力；旧节点隐藏入口。 */
+export function hasModelSelection(
+	node: Pick<NodeView, "capabilities"> | null | undefined,
+): boolean {
+	return node?.capabilities?.includes("model.list") ?? false;
+}
