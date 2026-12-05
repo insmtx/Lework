@@ -48,6 +48,9 @@ export function ProjectFilesView({
 	const [fileError, setFileError] = useState<string | null>(null);
 	// 节点切换或刷新后，旧的文件读取结果必须丢弃，避免显示上一个节点的内容。
 	const generation = useRef(0);
+	// 初次进入可浏览状态时没有旧内容要清；跳过重置，避免把刚发起的读取
+	// 当成上一节点的结果丢弃（测试里观察到「点击早于被动副作用」时会命中）。
+	const browseInitialized = useRef(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -86,6 +89,10 @@ export function ProjectFilesView({
 
 	useEffect(() => {
 		if (!canBrowse) return;
+		if (!browseInitialized.current) {
+			browseInitialized.current = true;
+			return;
+		}
 		generation.current += 1;
 		setSelected(null);
 		setFileLoading(false);
