@@ -96,3 +96,4 @@ backend/internal/controlplane/webui/dist/*
 
 # SDD 临时工作区（subagent-driven-development 的 ledger 与 review 包）
 .superpowers/
+deployments/devcj
