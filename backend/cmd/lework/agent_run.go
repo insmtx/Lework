@@ -29,6 +29,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/dsh"
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/handler"
+	"github.com/insmtx/lework/backend/internal/agentd/modelconfig"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/pair"
 	"github.com/insmtx/lework/backend/internal/agentd/runner"
@@ -139,8 +140,11 @@ type agentEndpoint struct {
 	URL      string
 	Password string
 	// Env 只用于私有服务的子进程；附着共享服务时为空。
-	Env    []string
-	Attach bool
+	Env []string
+	// ManagedConfig 表示 agent 注入了自己的 OPENCODE_CONFIG overlay，模型设置
+	// 页因此可以写这台电脑的托管配置。
+	ManagedConfig bool
+	Attach        bool
 }
 
 // 共享服务可能正在开机启动，给它一个有限的等待窗口；超过就回退到私有
@@ -180,10 +184,27 @@ func resolveAgentEndpoint(ctx context.Context, cfg *agentdconfig.Config) (agentE
 	if err != nil {
 		return agentEndpoint{}, err
 	}
+
+	// Only inject the overlay when neither the yaml env nor the daemon env
+	// already names a config file: overriding a user's OPENCODE_CONFIG would
+	// silently drop their providers.
+	managed := false
+	if env["OPENCODE_CONFIG"] == "" && os.Getenv("OPENCODE_CONFIG") == "" {
+		if path, err := servicefile.ManagedConfigPath(); err != nil {
+			logs.Warnf("lework-agent: resolve opencode overlay path: %s", redact(err))
+		} else if err := modelconfig.New(path).Ensure(); err != nil {
+			logs.Warnf("lework-agent: prepare opencode overlay: %s", redact(err))
+		} else {
+			env["OPENCODE_CONFIG"] = path
+			managed = true
+		}
+	}
+
 	return agentEndpoint{
-		URL:      fmt.Sprintf("http://127.0.0.1:%d", cfg.OpenCode.Port),
-		Password: password,
-		Env:      envSlice(env),
+		URL:           fmt.Sprintf("http://127.0.0.1:%d", cfg.OpenCode.Port),
+		Password:      password,
+		Env:           envSlice(env),
+		ManagedConfig: managed,
 	}, nil
 }
 
@@ -240,7 +261,13 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 		BaseURL:    endpoint.URL,
 		AttachOnly: endpoint.Attach,
 	})
-	requestHandler := handler.New(client, service, handler.WithWorkspaceRoots(cfg.WorkspaceRoots...))
+	handlerOpts := []handler.Option{handler.WithWorkspaceRoots(cfg.WorkspaceRoots...)}
+	if path, err := servicefile.ManagedConfigPath(); err == nil {
+		handlerOpts = append(handlerOpts, handler.WithModelConfig(path, endpoint.ManagedConfig, endpoint.Attach))
+	} else {
+		logs.Warnf("lework-agent: resolve opencode overlay path: %s", redact(err))
+	}
+	requestHandler := handler.New(client, service, handlerOpts...)
 
 	runtime := &agentRuntime{
 		cfg:        cfg,
