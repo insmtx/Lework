@@ -68,7 +68,9 @@ describe("LeftRail", () => {
 
 	it("exposes a slot below the navigation for page lists", () => {
 		const slotRef = vi.fn();
-		render(<LeftRail navigation={{ currentPath: "/workspaces/console", goToRoute }} slotRef={slotRef} />);
+		render(
+			<LeftRail navigation={{ currentPath: "/workspaces/console", goToRoute }} slotRef={slotRef} />,
+		);
 
 		expect(slotRef).toHaveBeenCalledWith(expect.any(HTMLElement));
 	});
