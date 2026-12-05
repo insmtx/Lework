@@ -25,6 +25,7 @@ type fakeClient struct {
 	summary    ChangesSummary
 	summaryErr error
 	diffs      []ChangesDiff
+	catalog    ModelCatalog
 
 	pageRaw json.RawMessage
 	pageErr error
@@ -169,6 +170,15 @@ func (f *fakeClient) CallKey(_ context.Context, method, argKey string, args any)
 	f.lastArgKey = argKey
 	f.lastArgs = args
 	return f.pageRaw, f.pageErr
+}
+
+func (f *fakeClient) ModelCatalog(context.Context) (ModelCatalog, error) {
+	return f.catalog, nil
+}
+
+func (f *fakeClient) SelectModel(_ context.Context, sessionID, provider, model string) error {
+	f.calls = append(f.calls, "selectModel:"+sessionID+":"+provider+":"+model)
+	return nil
 }
 
 // fakeStream 按顺序吐出注入的帧，记录是否被关闭。
@@ -1012,3 +1022,27 @@ func TestGlobalReaderReconnects(t *testing.T) {
 // 确保 Backend 同时实现会话后端与事件源；Task 12 补齐事件源。
 var _ engine.SessionBackend = (*Backend)(nil)
 var _ engine.EventSource = (*Backend)(nil)
+
+func TestBackendListSessionModelsMapsGroupsAndDefault(t *testing.T) {
+	fake := &fakeClient{catalog: ModelCatalog{
+		Default: ModelSelection{Provider: "p", Model: "m"},
+		Groups: []ModelGroup{{
+			ID:     "p",
+			Name:   "Provider P",
+			Models: []ModelEntry{{ID: "m", Name: "Model M"}},
+		}},
+	}}
+	backend := NewBackend(fake)
+
+	catalog, err := backend.ListSessionModels(context.Background(), "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Models) != 1 || catalog.Models[0].ProviderID != "p" ||
+		catalog.Models[0].ID != "m" || catalog.Models[0].Name != "Model M" {
+		t.Fatalf("Models = %+v", catalog.Models)
+	}
+	if catalog.Default == nil || catalog.Default.ProviderID != "p" || catalog.Default.ID != "m" {
+		t.Fatalf("Default = %+v", catalog.Default)
+	}
+}

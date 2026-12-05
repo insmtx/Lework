@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
 // ErrNoChanges 表示会话在该轮没有改动；DSH 用 404 表达这一状态。
@@ -22,6 +25,53 @@ type SessionListItem struct {
 	Title     string
 	ParentID  string
 	UpdatedAt time.Time
+	// Model 是会话下一次生成使用的模型；DSH 未上报时为 nil。
+	Model *opencode.ModelRef
+}
+
+// modelSelectionRef 是 DSH 会话投影里的模型引用。
+type modelSelectionRef struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// modelSelection 是会话投影 values.modelSelection；next 生效前回退 lastUsed。
+type modelSelection struct {
+	LastUsed *modelSelectionRef `json:"lastUsed"`
+	Next     *modelSelectionRef `json:"next"`
+}
+
+// ModelSelection 是模型目录的默认选择。
+type ModelSelection struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// ModelEntry 是某 provider 下的一个可选模型。
+type ModelEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ModelGroup 是一个 provider 及其模型。
+type ModelGroup struct {
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	Models []ModelEntry `json:"models"`
+}
+
+// ModelFailure 表示某个 provider 的模型列表读取失败。
+type ModelFailure struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Message string `json:"message"`
+}
+
+// ModelCatalog 是 DSH 的模型目录；部分 provider 失败时仍返回其余分组。
+type ModelCatalog struct {
+	Default  ModelSelection `json:"default"`
+	Groups   []ModelGroup   `json:"groups"`
+	Failures []ModelFailure `json:"failures"`
 }
 
 // sessionListResponse 对应 session/list 的 result.value；列表键是 items 而非 sessions。
@@ -36,7 +86,8 @@ type sessionItemWire struct {
 	UpdatedAt       int64  `json:"updatedAt"`
 	Projections     struct {
 		Values struct {
-			Title string `json:"title"`
+			Title          string          `json:"title"`
+			ModelSelection *modelSelection `json:"modelSelection"`
 		} `json:"values"`
 	} `json:"projections"`
 }
@@ -51,6 +102,15 @@ func (w sessionItemWire) item() SessionListItem {
 	}
 	if w.UpdatedAt > 0 {
 		item.UpdatedAt = time.UnixMilli(w.UpdatedAt)
+	}
+	if selection := w.Projections.Values.ModelSelection; selection != nil {
+		chosen := selection.Next
+		if chosen == nil {
+			chosen = selection.LastUsed
+		}
+		if chosen != nil && chosen.Model != "" {
+			item.Model = &opencode.ModelRef{ProviderID: chosen.Provider, ID: chosen.Model}
+		}
 	}
 	return item
 }
@@ -111,6 +171,46 @@ func (c *Client) CreateSession(ctx context.Context, cwd string) (SessionListItem
 		return SessionListItem{}, fmt.Errorf("dsh session/create returned empty sessionId")
 	}
 	return SessionListItem{ID: out.SessionID, Cwd: cwd}, nil
+}
+
+// ModelCatalog 返回全部 provider 与可选模型；无参数方法发空对象 args。
+func (c *Client) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
+	raw, err := c.CallArgs(ctx, "session/modelCatalog", struct{}{})
+	if err != nil {
+		return ModelCatalog{}, err
+	}
+	var out ModelCatalog
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ModelCatalog{}, fmt.Errorf("decode dsh session/modelCatalog result: %w", err)
+	}
+	// 全部 provider 都失败时没有可选项，返回错误让上层显示原因。
+	if len(out.Groups) == 0 && len(out.Failures) > 0 {
+		return ModelCatalog{}, fmt.Errorf("dsh session/modelCatalog: %s", modelFailureText(out.Failures))
+	}
+	return out, nil
+}
+
+// modelFailureText 拼接失败 provider 的展示信息。
+func modelFailureText(failures []ModelFailure) string {
+	parts := make([]string, 0, len(failures))
+	for _, failure := range failures {
+		name := failure.Name
+		if name == "" {
+			name = failure.ID
+		}
+		parts = append(parts, fmt.Sprintf("%s: %s", name, failure.Message))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// SelectModel 切换会话下一轮使用的模型。
+func (c *Client) SelectModel(ctx context.Context, sessionID, provider, model string) error {
+	_, err := c.Call(ctx, "session/selectModel", struct {
+		SessionID string `json:"sessionId"`
+		Provider  string `json:"provider"`
+		Model     string `json:"model"`
+	}{SessionID: sessionID, Provider: provider, Model: model})
+	return err
 }
 
 // RenameSession 修改会话标题。

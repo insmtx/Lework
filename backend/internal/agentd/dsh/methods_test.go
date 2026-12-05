@@ -439,3 +439,104 @@ func TestFollowTerminalPassesStreamArgs(t *testing.T) {
 		t.Fatalf("args = %+v", args)
 	}
 }
+
+func TestSessionListProjectsModelSelection(t *testing.T) {
+	srv := rpcServer(t, "session/list",
+		`{"items":[{"sessionId":"session-1","cwd":"/work","projections":{"values":{`+
+			`"title":"T","modelSelection":{"lastUsed":{"provider":"a","model":"old"},`+
+			`"next":{"provider":"b","model":"new"}}}}}]}`, nil)
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	items, err := c.ListSessionItems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items = %+v", items)
+	}
+	if items[0].Model == nil || items[0].Model.ProviderID != "b" || items[0].Model.ID != "new" {
+		t.Fatalf("Model = %+v, want next model b/new", items[0].Model)
+	}
+}
+
+func TestSessionListFallsBackToLastUsed(t *testing.T) {
+	srv := rpcServer(t, "session/list",
+		`{"items":[{"sessionId":"session-1","cwd":"/work","projections":{"values":{`+
+			`"modelSelection":{"lastUsed":{"provider":"a","model":"m"},"next":null}}}}]}`, nil)
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	items, err := c.ListSessionItems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].Model == nil || items[0].Model.ProviderID != "a" || items[0].Model.ID != "m" {
+		t.Fatalf("Model = %+v, want lastUsed model a/m", items[0].Model)
+	}
+}
+
+func TestModelCatalogMapsGroupsAndDefault(t *testing.T) {
+	srv := rpcServer(t, "session/modelCatalog",
+		`{"default":{"provider":"p","model":"m"},`+
+			`"groups":[{"id":"p","name":"Provider P","models":[{"id":"m","name":"Model M"}]}],`+
+			`"failures":[]}`,
+		func(t *testing.T, body []byte) {
+			if args := decodeArgs(t, body); len(args) != 0 {
+				t.Errorf("args = %s, want empty object", body)
+			}
+		})
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	catalog, err := c.ModelCatalog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Groups) != 1 || catalog.Groups[0].ID != "p" ||
+		len(catalog.Groups[0].Models) != 1 || catalog.Groups[0].Models[0].ID != "m" {
+		t.Fatalf("Groups = %+v", catalog.Groups)
+	}
+	if catalog.Default.Provider != "p" || catalog.Default.Model != "m" {
+		t.Fatalf("Default = %+v", catalog.Default)
+	}
+}
+
+func TestModelCatalogAllProvidersFailedReturnsError(t *testing.T) {
+	srv := rpcServer(t, "session/modelCatalog",
+		`{"default":{"provider":"","model":""},"groups":[],`+
+			`"failures":[{"id":"p","name":"P","message":"boom"}]}`, nil)
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	if _, err := c.ModelCatalog(context.Background()); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("ModelCatalog() error = %v, want failure message", err)
+	}
+}
+
+func TestSelectModelSendsSessionProviderModel(t *testing.T) {
+	srv := rpcServer(t, "session/selectModel", `{"selected":{"provider":"p","model":"m"}}`,
+		func(t *testing.T, body []byte) {
+			request, ok := decodeArgs(t, body)["request"]
+			if !ok {
+				t.Fatalf("args missing request: %s", body)
+			}
+			var got struct {
+				SessionID string `json:"sessionId"`
+				Provider  string `json:"provider"`
+				Model     string `json:"model"`
+			}
+			if err := json.Unmarshal(request, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.SessionID != "session-1" || got.Provider != "p" || got.Model != "m" {
+				t.Fatalf("request = %+v", got)
+			}
+		})
+	defer srv.Close()
+
+	c, _ := NewClient(srv.URL)
+	if err := c.SelectModel(context.Background(), "session-1", "p", "m"); err != nil {
+		t.Fatal(err)
+	}
+}
