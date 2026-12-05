@@ -21,12 +21,14 @@ export function defaultModelLabel(snapshot: NodeModelConfig): string {
 /** modelOptions 按 Provider 分组排序，并标出当前默认项。 */
 export function modelOptions(
 	snapshot: NodeModelConfig,
-): { key: string; label: string; selected: boolean }[] {
+): { key: string; label: string; detail: string; selected: boolean }[] {
 	const current = snapshot.default;
+	const providerNames = new Map(snapshot.providers.map((provider) => [provider.id, provider.name]));
 	return snapshot.models
 		.map((model) => ({
 			key: model.id,
 			label: model.name || model.id,
+			detail: providerNames.get(model.providerID) ?? model.providerID,
 			providerID: model.providerID,
 			selected:
 				current !== null &&
@@ -34,7 +36,7 @@ export function modelOptions(
 				model.id === `${current.providerID}/${current.modelID}`,
 		}))
 		.sort((a, b) => a.providerID.localeCompare(b.providerID) || a.key.localeCompare(b.key))
-		.map(({ key, label, selected }) => ({ key, label, selected }));
+		.map(({ key, label, detail, selected }) => ({ key, label, detail, selected }));
 }
 
 /** providerBadges 给 Provider 行提供简短状态标签。 */

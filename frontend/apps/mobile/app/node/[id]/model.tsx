@@ -182,6 +182,12 @@ export default function NodeModelScreen() {
 		setKeyTarget({ id: providerID, title });
 	};
 
+	// 每次关闭都清空输入框，密钥不会留在页面状态里。
+	const closeKey = () => {
+		setKeyValue("");
+		setKeyTarget(null);
+	};
+
 	const saveKey = async () => {
 		if (!client || !keyTarget) return;
 		const invalid = validateKey(keyValue);
@@ -192,8 +198,7 @@ export default function NodeModelScreen() {
 		setBusy(true);
 		try {
 			setSnapshot(await client.saveNodeCredential(nodeID, keyTarget.id, keyValue));
-			setKeyTarget(null);
-			setKeyValue("");
+			closeKey();
 		} catch (caught) {
 			Alert.alert("保存失败", errorMessage(caught));
 		} finally {
@@ -333,10 +338,10 @@ export default function NodeModelScreen() {
 					hint={notice ?? "已接管：默认模型只对之后创建的会话生效，项目配置可以覆盖它。"}
 				>
 					<View style={styles.statusActions}>
-						{notice && !snapshot.service.running ? (
+						{notice && !snapshot.service.running && !snapshot.service.attachOnly ? (
 							<Pressable
 								style={styles.primaryButton}
-								disabled={busy || snapshot.service.attachOnly}
+								disabled={busy}
 								onPress={() => void startOpenCode()}
 							>
 								<Text style={styles.primaryText}>启动 OpenCode</Text>
@@ -462,6 +467,7 @@ export default function NodeModelScreen() {
 				items={modelOptions(snapshot).map((option) => ({
 					key: option.key,
 					label: option.label,
+					detail: option.detail,
 					selected: option.selected,
 				}))}
 				emptyText="没有可用模型"
@@ -483,6 +489,7 @@ export default function NodeModelScreen() {
 			<OptionSheet
 				visible={integrationSheet}
 				title="选择官方 Provider"
+				searchable
 				items={snapshot.integrations.map((item) => ({ key: item.id, label: item.name }))}
 				emptyText="没有支持 API Key 的内置 Provider"
 				onSelect={chooseIntegration}
@@ -493,7 +500,7 @@ export default function NodeModelScreen() {
 				transparent
 				visible={keyTarget !== null}
 				animationType="fade"
-				onRequestClose={() => setKeyTarget(null)}
+				onRequestClose={closeKey}
 			>
 				<View style={styles.backdrop}>
 					<View style={styles.sheet}>
@@ -521,11 +528,7 @@ export default function NodeModelScreen() {
 								<Text style={styles.primaryText}>保存</Text>
 							)}
 						</Pressable>
-						<Pressable
-							style={styles.secondaryButton}
-							onPress={() => setKeyTarget(null)}
-							disabled={busy}
-						>
+						<Pressable style={styles.secondaryButton} onPress={closeKey} disabled={busy}>
 							<Text style={styles.secondaryText}>取消</Text>
 						</Pressable>
 					</View>

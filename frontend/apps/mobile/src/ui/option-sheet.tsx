@@ -1,8 +1,9 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Theme } from "../theme/theme";
-import { useThemedStyles } from "../theme/use-theme";
+import { useTheme, useThemedStyles } from "../theme/use-theme";
 
 export interface OptionSheetItem {
 	key: string;
@@ -32,6 +33,8 @@ export interface OptionSheetProps {
 	subtitle?: string;
 	items: OptionSheetItem[];
 	emptyText?: string;
+	/** 选项很多时显示搜索框（按 label/detail 过滤）。 */
+	searchable?: boolean;
 	/** 列表之后的固定操作，用来承载「设为默认」这类不改变当前选择的操作。 */
 	footerAction?: OptionSheetAction;
 	onSelect: (key: string) => void;
@@ -47,6 +50,21 @@ export interface OptionSheetProps {
 export function OptionSheet(props: OptionSheetProps) {
 	const insets = useSafeAreaInsets();
 	const styles = useThemedStyles(createStyles);
+	const theme = useTheme();
+	const [query, setQuery] = useState("");
+
+	// 关闭时清空搜索，下次打开不会残留上一次的关键字。
+	useEffect(() => {
+		if (!props.visible) setQuery("");
+	}, [props.visible]);
+
+	const needle = query.trim().toLowerCase();
+	const items =
+		props.searchable && needle
+			? props.items.filter((item) =>
+					`${item.label} ${item.detail ?? ""}`.toLowerCase().includes(needle),
+				)
+			: props.items;
 
 	return (
 		<Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onClose}>
@@ -57,11 +75,23 @@ export function OptionSheet(props: OptionSheetProps) {
 						<Text style={styles.title}>{props.title}</Text>
 						{props.subtitle ? <Text style={styles.subtitle}>{props.subtitle}</Text> : null}
 					</View>
-					{props.items.length === 0 ? (
+					{props.searchable ? (
+						<TextInput
+							style={styles.search}
+							value={query}
+							onChangeText={setQuery}
+							placeholder="搜索"
+							placeholderTextColor={theme.colors.placeholder}
+							selectionColor={theme.colors.accent}
+							autoCapitalize="none"
+							autoCorrect={false}
+						/>
+					) : null}
+					{items.length === 0 ? (
 						<Text style={styles.empty}>{props.emptyText ?? "暂无选项"}</Text>
 					) : (
 						<ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-							{props.items.map((item) => (
+							{items.map((item) => (
 								<Pressable
 									key={item.key}
 									disabled={item.disabled}
@@ -133,6 +163,17 @@ function createStyles(theme: Theme) {
 		title: { fontSize: 16, fontWeight: "600", color: colors.text },
 		subtitle: { fontSize: 12, color: colors.textSecondary },
 		empty: { paddingVertical: 24, fontSize: 13, color: colors.textSecondary, textAlign: "center" },
+		search: {
+			borderWidth: 1,
+			borderColor: colors.inputBorder,
+			backgroundColor: colors.inputBackground,
+			color: colors.text,
+			borderRadius: 8,
+			paddingHorizontal: 12,
+			paddingVertical: 8,
+			fontSize: 14,
+			marginBottom: 4,
+		},
 		// 列表可以被压缩，保证底部的固定操作始终露出来。
 		list: { marginTop: 4, flexShrink: 1 },
 		item: {

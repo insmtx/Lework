@@ -108,9 +108,18 @@ describe("modelOptions", () => {
 			],
 		};
 		expect(modelOptions(snapshot)).toEqual([
-			{ key: "a/y", label: "AY", selected: false },
-			{ key: "b/x", label: "BX", selected: true },
+			{ key: "a/y", label: "AY", detail: "a", selected: false },
+			{ key: "b/x", label: "BX", detail: "b", selected: true },
 		]);
+	});
+
+	it("用 Provider 展示名作为分组说明", () => {
+		const snapshot: NodeModelConfig = {
+			...base,
+			providers: [{ id: "p", name: "Proxy", activation: "enabled", managed: true, hasKey: true }],
+			models: [{ id: "p/m", providerID: "p", name: "M" }],
+		};
+		expect(modelOptions(snapshot)[0]?.detail).toBe("Proxy");
 	});
 });
 
