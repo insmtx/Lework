@@ -23,3 +23,8 @@ export function availableEngines(node: { capabilities?: string[] } | null | unde
 export function hasAlwaysApproval(engine: Engine): boolean {
 	return engine !== "dsh";
 }
+
+/** hasModelSelection 表示节点上报了模型目录能力；旧节点隐藏入口。 */
+export function hasModelSelection(node: { capabilities?: string[] } | null | undefined): boolean {
+	return node?.capabilities?.includes("model.list") ?? false;
+}

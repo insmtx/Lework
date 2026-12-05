@@ -23,9 +23,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
+import { ModelPicker } from "../../components/model-picker";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
-import { availableEngines, type Engine, engineLabel } from "../../engines";
+import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
 import {
 	projectDisplayName,
@@ -39,7 +40,7 @@ import { createSessionAndSend } from "../../sessions/create-and-send";
 import { useSessionArchive } from "../../sessions/use-session-archive";
 import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
-import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
+import type { ModelRef, NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
 import { resolveProjectNode } from "./project-node";
 import { ScheduleSection } from "./schedule-section";
 
@@ -82,6 +83,7 @@ export function ProjectView({
 	const [projectsError, setProjectsError] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [engine, setEngine] = useState<Engine>("opencode");
+	const [model, setModel] = useState<ModelRef | null>(null);
 	const [dialog, setDialog] = useState<{ kind: "rename" | "delete"; ref: SessionRef } | null>(null);
 	const [renameDraft, setRenameDraft] = useState("");
 	const [rowBusy, setRowBusy] = useState(false);
@@ -131,6 +133,11 @@ export function ProjectView({
 		: null;
 	const engines = availableEngines(targetNode);
 	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
+	const directory = resolved?.canonical ?? "";
+	// 切引擎或目录后旧模型可能不属于新配置；恢复默认。
+	useEffect(() => {
+		setModel(null);
+	}, [engineForSend, resolved?.node.node_id, directory]);
 	const { catalog, loading: catalogLoading } = useCatalog(
 		client,
 		resolved?.node.node_id ?? "",
@@ -199,6 +206,7 @@ export function ProjectView({
 			idempotencyKey: sendKey.current,
 			engine: engineForSend,
 			commandName,
+			model: model ?? undefined,
 		});
 		sendKey.current = newIdempotencyKey();
 		refresh();
@@ -341,21 +349,32 @@ export function ProjectView({
 								<ChevronDown aria-hidden />
 							</span>
 						</label>
-						{engines.length > 1 ? (
-							<div className="ml-auto flex items-center gap-1">
-								{engines.map((option) => (
-									<Button
-										key={option}
-										type="button"
-										size="sm"
-										variant={engine === option ? "default" : "ghost"}
-										onClick={() => setEngine(option)}
-									>
-										{engineLabel(option)}
-									</Button>
-								))}
-							</div>
-						) : null}
+						<div className="ml-auto flex items-center gap-2">
+							{engines.length > 1 ? (
+								<div className="flex items-center gap-1">
+									{engines.map((option) => (
+										<Button
+											key={option}
+											type="button"
+											size="sm"
+											variant={engine === option ? "default" : "ghost"}
+											onClick={() => setEngine(option)}
+										>
+											{engineLabel(option)}
+										</Button>
+									))}
+								</div>
+							) : null}
+							{hasModelSelection(targetNode) && resolved && directory ? (
+								<ModelPicker
+									nodeID={resolved.node.node_id}
+									engine={engineForSend ?? "opencode"}
+									directory={directory}
+									value={model}
+									onSelect={(option) => setModel({ providerID: option.providerID, id: option.id })}
+								/>
+							) : null}
+						</div>
 					</div>
 					<Composer
 						onSend={send}

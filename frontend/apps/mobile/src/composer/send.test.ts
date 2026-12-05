@@ -39,13 +39,31 @@ describe("sendToProject", () => {
 		} as unknown as ApiClient;
 
 		await sendToProject(client, "n1", "/w", "hi", "k1", [], "codex");
-		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "codex");
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "codex", undefined);
 
 		await sendToProject(client, "n1", "/w", "hi", "k1", [], "dsh");
-		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "dsh");
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "dsh", undefined);
 
 		await sendToProject(client, "n1", "/w", "hi", "k1");
-		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", undefined);
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", undefined, undefined);
+	});
+
+	it("透传模型参数", async () => {
+		vi.mocked(uploadAttachments).mockResolvedValue([]);
+		const createSession = vi.fn(async () => ({ id: "s1" }));
+		const client = {
+			createSession,
+			sendPrompt: vi.fn(async () => undefined),
+		} as unknown as ApiClient;
+
+		await sendToProject(client, "n1", "/w", "hi", "k1", [], "dsh", undefined, {
+			providerID: "p",
+			id: "m",
+		});
+		expect(createSession).toHaveBeenLastCalledWith("n1", "/w", "dsh", {
+			providerID: "p",
+			id: "m",
+		});
 	});
 
 	it("正文为空时只发附件提示", async () => {

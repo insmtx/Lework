@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { availableEngines, engineLabel, hasAlwaysApproval, sessionEngine } from "./engine";
+import {
+	availableEngines,
+	engineLabel,
+	hasAlwaysApproval,
+	hasModelSelection,
+	sessionEngine,
+} from "./engine";
 
 describe("availableEngines", () => {
 	it("按能力与固定顺序列出引擎", () => {
@@ -49,5 +55,13 @@ describe("hasAlwaysApproval", () => {
 		expect(hasAlwaysApproval("opencode")).toBe(true);
 		expect(hasAlwaysApproval("dsh")).toBe(false);
 		expect(hasAlwaysApproval("codex")).toBe(true);
+	});
+});
+
+describe("hasModelSelection", () => {
+	it("节点声明 model.list 时才有模型选择入口", () => {
+		expect(hasModelSelection({ capabilities: ["model.list"] })).toBe(true);
+		expect(hasModelSelection({ capabilities: [] })).toBe(false);
+		expect(hasModelSelection(null)).toBe(false);
 	});
 });

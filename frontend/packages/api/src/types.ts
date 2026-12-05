@@ -86,6 +86,25 @@ export interface NodeProviderInput {
 	key?: string;
 }
 
+/** ModelRef 指向一个具体模型；providerID 为空表示引擎没有 provider 概念。 */
+export interface ModelRef {
+	providerID?: string;
+	id: string;
+}
+
+/** ModelOption 是模型选择器的一项。 */
+export interface ModelOption {
+	providerID?: string;
+	id: string;
+	name: string;
+}
+
+/** ModelCatalog 是某引擎在某目录下实时可选的模型。 */
+export interface ModelCatalog {
+	models: ModelOption[];
+	default?: ModelRef | null;
+}
+
 export interface Session {
 	id: string;
 	directory?: string;
@@ -99,6 +118,8 @@ export interface Session {
 	running?: boolean;
 	/** 会话使用的引擎；缺省视为 opencode，兼容老控制面。 */
 	engine?: "opencode" | "dsh" | "codex";
+	/** 会话下一次生成使用的模型；老节点不返回。 */
+	model?: ModelRef | null;
 }
 
 /** NodeEngineStatus 是节点上单个引擎的运行状态（agent 已是 snake_case）。 */

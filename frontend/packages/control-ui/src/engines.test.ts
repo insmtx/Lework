@@ -3,6 +3,7 @@ import {
 	availableEngines,
 	engineLabel,
 	hasAlwaysApproval,
+	hasModelSelection,
 	hasTerminal,
 	sessionEngine,
 } from "./engines";
@@ -79,5 +80,13 @@ describe("hasAlwaysApproval", () => {
 		expect(hasAlwaysApproval("opencode")).toBe(true);
 		expect(hasAlwaysApproval("dsh")).toBe(false);
 		expect(hasAlwaysApproval("codex")).toBe(true);
+	});
+});
+
+describe("hasModelSelection", () => {
+	it("节点声明 model.list 时才有模型选择入口", () => {
+		expect(hasModelSelection({ capabilities: ["model.list"] })).toBe(true);
+		expect(hasModelSelection({ capabilities: [] })).toBe(false);
+		expect(hasModelSelection(null)).toBe(false);
 	});
 });

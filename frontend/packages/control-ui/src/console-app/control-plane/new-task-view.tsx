@@ -14,9 +14,10 @@ import { Archive, ArchiveRestore, ChevronDown, MessageSquare } from "lucide-reac
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
+import { ModelPicker } from "../../components/model-picker";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
-import { availableEngines, type Engine, engineLabel } from "../../engines";
+import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
 import {
 	findProjectForSession,
@@ -34,7 +35,7 @@ import { createSessionAndSend } from "../../sessions/create-and-send";
 import { useSessionArchive } from "../../sessions/use-session-archive";
 import { useWorkspaceSessions } from "../../sessions/use-workspace-sessions";
 import { formatRelativeTime } from "../../sidebar/model";
-import type { NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
+import type { ModelRef, NodeView, OverviewNode, ProjectSummary, SessionState } from "../../types";
 import { homeStats } from "./home-stats";
 import { readNewTaskTarget, writeNewTaskTarget } from "./new-task-target";
 
@@ -88,6 +89,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		directory: string;
 	} | null>(null);
 	const [engine, setEngine] = useState<Engine>("opencode");
+	const [model, setModel] = useState<ModelRef | null>(null);
 	const [draftName, setDraftName] = useState("");
 	const [creating, setCreating] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
@@ -193,6 +195,10 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 	const engines = availableEngines(selectedNode);
 	const engineForSend = engines.length > 1 && engines.includes(engine) ? engine : undefined;
+	// 切引擎或目录后旧模型可能不属于新配置；恢复默认。
+	useEffect(() => {
+		setModel(null);
+	}, [engineForSend, selectedNodeID, directory]);
 	const { catalog, loading: catalogLoading } = useCatalog(
 		client,
 		selectedNodeID ?? "",
@@ -316,6 +322,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			idempotencyKey: sendKey.current,
 			engine: engineForSend,
 			commandName,
+			model: model ?? undefined,
 		});
 		sendKey.current = newIdempotencyKey();
 		setPendingProject(null);
@@ -462,21 +469,32 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 							</Button>
 						) : null}
 
-						{engines.length > 1 ? (
-							<div className="ml-auto flex items-center gap-1">
-								{engines.map((option) => (
-									<Button
-										key={option}
-										type="button"
-										size="sm"
-										variant={engine === option ? "default" : "ghost"}
-										onClick={() => setEngine(option)}
-									>
-										{engineLabel(option)}
-									</Button>
-								))}
-							</div>
-						) : null}
+						<div className="ml-auto flex items-center gap-2">
+							{engines.length > 1 ? (
+								<div className="flex items-center gap-1">
+									{engines.map((option) => (
+										<Button
+											key={option}
+											type="button"
+											size="sm"
+											variant={engine === option ? "default" : "ghost"}
+											onClick={() => setEngine(option)}
+										>
+											{engineLabel(option)}
+										</Button>
+									))}
+								</div>
+							) : null}
+							{hasModelSelection(selectedNode) && selectedNodeID && directory ? (
+								<ModelPicker
+									nodeID={selectedNodeID}
+									engine={engineForSend ?? "opencode"}
+									directory={directory}
+									value={model}
+									onSelect={(option) => setModel({ providerID: option.providerID, id: option.id })}
+								/>
+							) : null}
+						</div>
 					</div>
 
 					{defaultError ? (

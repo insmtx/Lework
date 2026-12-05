@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -14,6 +14,8 @@ export interface OptionSheetItem {
 	status?: string;
 	/** 左侧色块；用于节点颜色等需要可视化取值的选项。 */
 	swatch?: string;
+	/** 分组标题；与上一项不同时在列表里插入标题。 */
+	group?: string;
 	tone?: "normal" | "muted" | "danger";
 	selected?: boolean;
 	disabled?: boolean;
@@ -93,37 +95,41 @@ export function OptionSheet(props: OptionSheetProps) {
 						</Text>
 					) : (
 						<ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-							{items.map((item) => (
-								<Pressable
-									key={item.key}
-									disabled={item.disabled}
-									onPress={() => props.onSelect(item.key)}
-									style={[styles.item, item.disabled && styles.itemDisabled]}
-								>
-									{item.swatch ? (
-										<View style={[styles.swatch, { backgroundColor: item.swatch }]} />
+							{items.map((item, index) => (
+								<Fragment key={item.key}>
+									{item.group && item.group !== items[index - 1]?.group ? (
+										<Text style={styles.groupHeader}>{item.group}</Text>
 									) : null}
-									<View style={styles.itemMain}>
-										<Text
-											numberOfLines={1}
-											style={[
-												styles.label,
-												item.tone === "muted" && styles.muted,
-												item.tone === "danger" && styles.danger,
-												item.selected && styles.selectedLabel,
-											]}
-										>
-											{item.label}
-										</Text>
-										{item.detail ? (
-											<Text numberOfLines={1} style={styles.detail}>
-												{item.detail}
-											</Text>
+									<Pressable
+										disabled={item.disabled}
+										onPress={() => props.onSelect(item.key)}
+										style={[styles.item, item.disabled && styles.itemDisabled]}
+									>
+										{item.swatch ? (
+											<View style={[styles.swatch, { backgroundColor: item.swatch }]} />
 										) : null}
-									</View>
-									{item.status ? <Text style={styles.status}>{item.status}</Text> : null}
-									{item.selected ? <Text style={styles.check}>✓</Text> : null}
-								</Pressable>
+										<View style={styles.itemMain}>
+											<Text
+												numberOfLines={1}
+												style={[
+													styles.label,
+													item.tone === "muted" && styles.muted,
+													item.tone === "danger" && styles.danger,
+													item.selected && styles.selectedLabel,
+												]}
+											>
+												{item.label}
+											</Text>
+											{item.detail ? (
+												<Text numberOfLines={1} style={styles.detail}>
+													{item.detail}
+												</Text>
+											) : null}
+										</View>
+										{item.status ? <Text style={styles.status}>{item.status}</Text> : null}
+										{item.selected ? <Text style={styles.check}>✓</Text> : null}
+									</Pressable>
+								</Fragment>
 							))}
 						</ScrollView>
 					)}
@@ -187,6 +193,13 @@ function createStyles(theme: Theme) {
 			borderBottomColor: colors.borderSubtle,
 		},
 		itemDisabled: { opacity: 0.45 },
+		groupHeader: {
+			fontSize: 12,
+			fontWeight: "600",
+			color: colors.textMuted,
+			paddingTop: 12,
+			paddingBottom: 4,
+		},
 		swatch: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: colors.border },
 		itemMain: { flex: 1, gap: 2 },
 		label: { fontSize: 15, color: colors.text },

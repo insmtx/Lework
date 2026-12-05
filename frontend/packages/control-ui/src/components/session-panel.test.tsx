@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ControlApiProvider } from "../context";
 import { focusSpeechSource } from "../speech-focus";
 import type { Message, NodeView, PendingForm, PermissionRequest, Session } from "../types";
 import { SessionPanel } from "./session-panel";
@@ -34,29 +35,37 @@ const node: NodeView = {
 function renderPanel(
 	session: Session | null,
 	offline = false,
-	extra: { permissions?: PermissionRequest[]; forms?: PendingForm[]; messages?: Message[] } = {},
+	extra: {
+		permissions?: PermissionRequest[];
+		forms?: PendingForm[];
+		messages?: Message[];
+		node?: NodeView;
+		client?: unknown;
+	} = {},
 ) {
 	render(
-		<SessionPanel
-			node={node}
-			session={session}
-			messages={extra.messages ?? []}
-			permissions={extra.permissions ?? []}
-			forms={extra.forms ?? []}
-			streamConnected
-			loadingMessages={false}
-			interrupting={false}
-			onSend={noop}
-			onInterrupt={noop}
-			onSubmitForm={noop}
-			onCancelForm={noop}
-			onResolvePermission={noop}
-			onRefresh={() => undefined}
-			hasOlder={false}
-			loadingOlder={false}
-			onLoadOlder={noop}
-			offline={offline}
-		/>,
+		<ControlApiProvider client={(extra.client ?? {}) as never}>
+			<SessionPanel
+				node={extra.node ?? node}
+				session={session}
+				messages={extra.messages ?? []}
+				permissions={extra.permissions ?? []}
+				forms={extra.forms ?? []}
+				streamConnected
+				loadingMessages={false}
+				interrupting={false}
+				onSend={noop}
+				onInterrupt={noop}
+				onSubmitForm={noop}
+				onCancelForm={noop}
+				onResolvePermission={noop}
+				onRefresh={() => undefined}
+				hasOlder={false}
+				loadingOlder={false}
+				onLoadOlder={noop}
+				offline={offline}
+			/>
+		</ControlApiProvider>,
 	);
 }
 
@@ -104,6 +113,21 @@ describe("SessionPanel 引擎入口", () => {
 		expect(screen.getByText("允许一次").closest("button")).toBeDisabled();
 		expect(screen.getByText("拒绝").closest("button")).toBeDisabled();
 		expect(screen.getByText("提交").closest("button")).toBeDisabled();
+	});
+
+	it("节点声明 model.list 时显示模型入口，空列表给出提示", async () => {
+		const client = {
+			listNodeModels: vi.fn().mockResolvedValue({ models: [], default: null }),
+		};
+		renderPanel({ id: "ses_1", engine: "opencode", directory: "/work" }, false, {
+			node: { ...node, capabilities: ["model.list"] },
+			client,
+		});
+
+		fireEvent.click(screen.getByText("模型"));
+
+		expect(await screen.findByText("该引擎没有可用模型")).toBeTruthy();
+		expect(client.listNodeModels).toHaveBeenCalledWith("n1", "opencode", "/work");
 	});
 });
 

@@ -1,4 +1,10 @@
-import { applyCommandToken, applySkillToken, parseCommand } from "@lework/api";
+import {
+	applyCommandToken,
+	applySkillToken,
+	type ModelOption,
+	type ModelRef,
+	parseCommand,
+} from "@lework/api";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -36,7 +42,13 @@ import {
 } from "../src/projects/model";
 import { createSecureTargetStore } from "../src/projects/secure-target";
 import { storedTargetSelection } from "../src/projects/target";
-import { availableEngines, type Engine, engineLabel } from "../src/session/engine";
+import {
+	availableEngines,
+	type Engine,
+	engineLabel,
+	hasModelSelection,
+} from "../src/session/engine";
+import { groupModels, isCurrentModel } from "../src/session/model";
 import { isNearBottom } from "../src/session/scroll";
 import { nextRecentLimit, recentProjectOptions } from "../src/sessions/select";
 import { useCatalog } from "../src/skills/use-catalog";
@@ -111,6 +123,12 @@ export default function HomeScreen() {
 	const [nodeSheetOpen, setNodeSheetOpen] = useState(false);
 	const [projectSheetOpen, setProjectSheetOpen] = useState(false);
 	const [engineSheetOpen, setEngineSheetOpen] = useState(false);
+	// 新建会话的模型：null 表示用引擎默认；切换引擎/项目后重置。
+	const [model, setModel] = useState<ModelRef | null>(null);
+	const [modelSheetOpen, setModelSheetOpen] = useState(false);
+	const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+	const [modelLoading, setModelLoading] = useState(false);
+	const [modelError, setModelError] = useState<string | null>(null);
 	const [createOpen, setCreateOpen] = useState(false);
 	const [newProjectName, setNewProjectName] = useState("");
 	const [creating, setCreating] = useState(false);
@@ -147,6 +165,64 @@ export default function HomeScreen() {
 	const engineOptions = useMemo(() => availableEngines(activeNode), [activeNode]);
 	// 切换节点后旧选择可能不再受支持；发送与展示统一回落到 opencode。
 	const effectiveEngine: Engine = engineOptions.includes(engine) ? engine : "opencode";
+	const modelLabel = useMemo(() => {
+		if (!model) return "默认";
+		return modelOptions.find((option) => isCurrentModel(option, model))?.name ?? model.id;
+	}, [model, modelOptions]);
+	const modelItems = useMemo<OptionSheetItem[]>(() => {
+		const items: OptionSheetItem[] = [];
+		for (const grouped of groupModels({ models: modelOptions })) {
+			for (const option of grouped.models) {
+				items.push({
+					key: `${option.providerID ?? ""}:${option.id}`,
+					label: option.name || option.id,
+					detail: option.providerID,
+					group: grouped.group,
+					selected: isCurrentModel(option, model),
+				});
+			}
+		}
+		return items;
+	}, [modelOptions, model]);
+
+	// 引擎或项目变化后，旧模型可能不属于新目录；清空回落到引擎默认。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 任一会话上下文变化都应恢复默认模型
+	useEffect(() => {
+		setModel(null);
+	}, [effectiveEngine, target.nodeID, target.projectKey, target.directory]);
+
+	// 模型列表实时读节点配置；读取失败只写进弹层，不阻断发送。
+	const openModelSheet = useCallback(async () => {
+		if (!settings?.sessionToken || !target.nodeID) return;
+		setModelSheetOpen(true);
+		setModelLoading(true);
+		setModelError(null);
+		setModelOptions([]);
+		try {
+			const catalog = await createClient(settings).listNodeModels(
+				target.nodeID,
+				effectiveEngine,
+				target.directory,
+			);
+			setModelOptions(catalog.models);
+		} catch (caught) {
+			setModelError(caught instanceof Error ? caught.message : "模型列表读取失败");
+		} finally {
+			setModelLoading(false);
+		}
+	}, [settings, target.nodeID, target.directory, effectiveEngine]);
+
+	const pickModel = useCallback(
+		(key: string) => {
+			setModelSheetOpen(false);
+			const option = modelOptions.find(
+				(candidate) => `${candidate.providerID ?? ""}:${candidate.id}` === key,
+			);
+			if (option) setModel({ providerID: option.providerID, id: option.id });
+		},
+		[modelOptions],
+	);
+
 	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
 	const { catalog } = useCatalog(
 		catalogClient,
@@ -514,6 +590,7 @@ export default function HomeScreen() {
 					attachments,
 					effectiveEngine,
 					command?.name,
+					model,
 				);
 				await store.save(HOME_DRAFT_SCOPE, "");
 				setDraft("");
@@ -529,7 +606,7 @@ export default function HomeScreen() {
 				setSending(false);
 			}
 		},
-		[settings, target.nodeID, draft, attachments, store, projects, effectiveEngine, catalog],
+		[settings, target.nodeID, draft, attachments, store, projects, effectiveEngine, model, catalog],
 	);
 
 	const send = useCallback(async () => {
@@ -559,7 +636,11 @@ export default function HomeScreen() {
 
 		setRouting(true);
 		try {
-			const decision = await createClient(settings).routeTask(target.nodeID, target.directory, text);
+			const decision = await createClient(settings).routeTask(
+				target.nodeID,
+				target.directory,
+				text,
+			);
 			if (decision.target === "project") {
 				setRouteSheet({
 					decision: "project",
@@ -728,6 +809,14 @@ export default function HomeScreen() {
 									onPress={() => setEngineSheetOpen(true)}
 								/>
 							) : null}
+							{hasModelSelection(activeNode) ? (
+								<ComposerChip
+									label="模型"
+									value={modelLabel}
+									disabled={!canPickTarget || target.nodeID === null}
+									onPress={() => void openModelSheet()}
+								/>
+							) : null}
 						</ComposerBar>
 						{attachments.length > 0 ? (
 							<View style={styles.attachments}>
@@ -886,6 +975,19 @@ export default function HomeScreen() {
 					setEngine(option as Engine);
 				}}
 				onClose={() => setEngineSheetOpen(false)}
+			/>
+			<OptionSheet
+				visible={modelSheetOpen}
+				title="选择模型"
+				subtitle={
+					modelLoading
+						? "正在读取模型列表…"
+						: (modelError ?? `${engineLabel(effectiveEngine)} · 实时读取节点配置`)
+				}
+				items={modelItems}
+				emptyText={modelLoading ? "正在读取模型列表…" : (modelError ?? "该引擎没有可用模型")}
+				onSelect={pickModel}
+				onClose={() => setModelSheetOpen(false)}
 			/>
 			<OptionSheet
 				visible={recentFilterOpen}

@@ -15,6 +15,8 @@ import type {
 	InterruptResult,
 	Message,
 	MessagePage,
+	ModelCatalog,
+	ModelRef,
 	NodeEngineStatus,
 	NodeHealth,
 	NodeModelConfig,
@@ -106,6 +108,7 @@ export interface ApiClient {
 		node: string,
 		directory: string,
 		engine?: "opencode" | "dsh" | "codex",
+		model?: ModelRef | null,
 	): Promise<Session>;
 	renameSession(node: string, session: string, title: string): Promise<unknown>;
 	deleteSession(node: string, session: string): Promise<unknown>;
@@ -118,6 +121,12 @@ export interface ApiClient {
 	sendPrompt(node: string, session: string, text: string, idempotencyKey: string): Promise<string>;
 	sendCommand(node: string, session: string, name: string, text: string): Promise<unknown>;
 	listCatalog(node: string, directory: string): Promise<Catalog>;
+	listNodeModels(
+		node: string,
+		engine: "opencode" | "dsh" | "codex",
+		directory: string,
+	): Promise<ModelCatalog>;
+	selectSessionModel(node: string, session: string, model: ModelRef): Promise<ModelRef>;
 	interruptSession(node: string, session: string): Promise<InterruptResult>;
 	replyPermission(
 		node: string,
@@ -380,10 +389,15 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 					query({ directory }),
 			),
 
-		createSession: (node, directory, engine) =>
+		createSession: (node, directory, engine, model) =>
 			request<Session>("/api/sessions", {
 				method: "POST",
-				body: JSON.stringify({ node_id: node, directory, engine }),
+				body: JSON.stringify({
+					node_id: node,
+					directory,
+					engine,
+					model: model ? { provider_id: model.providerID, model_id: model.id } : undefined,
+				}),
 			}),
 
 		renameSession: (node, session, title) =>
@@ -422,6 +436,20 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 
 		listCatalog: (node, directory) =>
 			request<Catalog>(`/api/nodes/${encodeURIComponent(node)}/catalog${query({ directory })}`),
+
+		listNodeModels: (node, engine, directory) =>
+			request<ModelCatalog>(
+				`/api/nodes/${encodeURIComponent(node)}/models${query({ engine, directory })}`,
+			),
+
+		selectSessionModel: (node, session, model) =>
+			request<ModelRef>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/model`,
+				{
+					method: "POST",
+					body: JSON.stringify({ provider_id: model.providerID, model_id: model.id }),
+				},
+			),
 
 		interruptSession: (node, session) =>
 			request<InterruptResult>(

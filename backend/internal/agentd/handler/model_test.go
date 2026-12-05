@@ -36,6 +36,18 @@ func (f *fakeOpenCode) DefaultModel(_ context.Context, directory string) (*openc
 	return f.defaultModel, f.defaultModelErr
 }
 
+func (f *fakeOpenCode) ListSessionModels(_ context.Context, directory string) (opencode.ModelCatalog, error) {
+	f.modelsCalls++
+	f.modelsDirectory = directory
+	return f.modelCatalog, f.modelsErr
+}
+
+func (f *fakeOpenCode) SelectSessionModel(_ context.Context, sessionID, providerID, modelID string) error {
+	f.selectModelCalls++
+	f.selectModelSessionID, f.selectModelProvider, f.selectModelID = sessionID, providerID, modelID
+	return f.selectModelErr
+}
+
 func (f *fakeOpenCode) ListCredentials(context.Context) ([]opencode.Credential, error) {
 	f.credentialsCalls++
 	return f.credentials, f.credentialsErr

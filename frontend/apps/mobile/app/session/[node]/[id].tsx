@@ -1,4 +1,11 @@
-import { attachmentNote, type PendingPermission, parseCommand, type Session } from "@lework/api";
+import {
+	attachmentNote,
+	type ModelOption,
+	type ModelRef,
+	type PendingPermission,
+	parseCommand,
+	type Session,
+} from "@lework/api";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
 	type ComponentRef,
@@ -30,10 +37,16 @@ import {
 import { sessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
 import { findProjectForSession, projectDirectoryOnNode } from "../../../src/projects/model";
-import { engineLabel, hasAlwaysApproval, sessionEngine } from "../../../src/session/engine";
+import {
+	engineLabel,
+	hasAlwaysApproval,
+	hasModelSelection,
+	sessionEngine,
+} from "../../../src/session/engine";
 import { FormCard } from "../../../src/session/form-card";
 import { MessageRow } from "../../../src/session/message-row";
 import { filterVisibleMessages } from "../../../src/session/messages";
+import { groupModels, isCurrentModel } from "../../../src/session/model";
 import { runSend } from "../../../src/session/send-flow";
 import { statusColor, statusTone } from "../../../src/session/status";
 import { SessionStatusIcon } from "../../../src/session/status-icon";
@@ -49,6 +62,7 @@ import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../../src/ui/app-shell-context";
 import { GlobalComposer } from "../../../src/ui/global-composer";
 import { BrandSpinner, LoadingScreen } from "../../../src/ui/loading";
+import { OptionSheet, type OptionSheetItem } from "../../../src/ui/option-sheet";
 import { RowSweep } from "../../../src/ui/row-sweep";
 import { ScreenTopBar } from "../../../src/ui/top-bar";
 
@@ -316,6 +330,75 @@ export default function SessionScreen() {
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [switcherOpen, setSwitcherOpen] = useState(false);
 	const composerRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+	// 当前模型以服务端会话为准；选择成功后先乐观更新，失败再回退。
+	const [localModel, setLocalModel] = useState<ModelRef | null>(null);
+	const [modelSheetOpen, setModelSheetOpen] = useState(false);
+	const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+	const [modelLoading, setModelLoading] = useState(false);
+	const [modelError, setModelError] = useState<string | null>(null);
+	useEffect(() => {
+		setLocalModel(current?.model ?? null);
+	}, [current?.model]);
+
+	const nodeView = projects.nodes.find((node) => node.id === nodeID) ?? null;
+	const modelLabel = localModel
+		? (modelOptions.find((option) => isCurrentModel(option, localModel))?.name ?? localModel.id)
+		: "默认";
+	const modelItems = useMemo<OptionSheetItem[]>(() => {
+		const items: OptionSheetItem[] = [];
+		for (const grouped of groupModels({ models: modelOptions })) {
+			for (const option of grouped.models) {
+				items.push({
+					key: `${option.providerID ?? ""}:${option.id}`,
+					label: option.name || option.id,
+					detail: option.providerID,
+					group: grouped.group,
+					selected: isCurrentModel(option, localModel),
+				});
+			}
+		}
+		return items;
+	}, [modelOptions, localModel]);
+
+	const openModelSheet = useCallback(async () => {
+		if (!settings || !current) return;
+		setModelSheetOpen(true);
+		setModelLoading(true);
+		setModelError(null);
+		setModelOptions([]);
+		try {
+			const catalog = await createClient(settings).listNodeModels(
+				nodeID,
+				sessionEngine(current),
+				current.directory ?? messageDirectory,
+			);
+			setModelOptions(catalog.models);
+		} catch (caught) {
+			setModelError(caught instanceof Error ? caught.message : "模型列表读取失败");
+		} finally {
+			setModelLoading(false);
+		}
+	}, [settings, current, nodeID, messageDirectory]);
+
+	const pickModel = useCallback(
+		async (key: string) => {
+			setModelSheetOpen(false);
+			const option = modelOptions.find(
+				(candidate) => `${candidate.providerID ?? ""}:${candidate.id}` === key,
+			);
+			if (!option || !settings || !current) return;
+			const ref: ModelRef = { providerID: option.providerID, id: option.id };
+			setLocalModel(ref);
+			try {
+				await createClient(settings).selectSessionModel(nodeID, sessionID, ref);
+			} catch (caught) {
+				setLocalModel(current.model ?? null);
+				setActionError(caught instanceof Error ? caught.message : "切换模型失败");
+			}
+		},
+		[modelOptions, settings, current, nodeID, sessionID],
+	);
 
 	// 打开会话即把光标放进输入框：平板接了键盘时，用户直接敲字应该落在输入框，
 	// 而不是丢在页面上。延迟一拍等导航转场结束，否则聚焦会被转场吞掉。
@@ -610,7 +693,26 @@ export default function SessionScreen() {
 				attachments={attachments}
 				onPickAttachments={() => void pickFiles()}
 				onRemoveAttachment={removeAttachment}
+				modelLabel={hasModelSelection(nodeView) ? modelLabel : undefined}
+				onPickModel={hasModelSelection(nodeView) ? () => void openModelSheet() : undefined}
 				catalog={catalog}
+			/>
+
+			<OptionSheet
+				visible={modelSheetOpen}
+				title="选择模型"
+				subtitle={
+					modelLoading
+						? "正在读取模型列表…"
+						: (modelError ??
+							(sessionEngine(current ?? {}) === "codex"
+								? "Codex · 下一轮生效"
+								: `${engineLabel(sessionEngine(current ?? {}))} · 实时读取节点配置`))
+				}
+				items={modelItems}
+				emptyText={modelLoading ? "正在读取模型列表…" : (modelError ?? "该引擎没有可用模型")}
+				onSelect={(key) => void pickModel(key)}
+				onClose={() => setModelSheetOpen(false)}
 			/>
 
 			<Modal

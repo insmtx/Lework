@@ -48,6 +48,9 @@ export interface GlobalComposerProps {
 	/** 可选引擎名；仅在当前节点支持多个引擎时传入。 */
 	engineLabel?: string;
 	onPickEngine?: () => void;
+	/** 当前模型名；未手选时显示「默认」。仅在节点支持模型选择时传入 onPickModel。 */
+	modelLabel?: string;
+	onPickModel?: () => void;
 	/** 会话页用它把光标预置到输入框；其它页面不传。 */
 	inputRef?: Ref<ComponentRef<typeof TextInput>>;
 	/** 当前目录的技能与命令；没有时隐藏选择按钮。 */
@@ -139,6 +142,13 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					<Pressable onPress={props.onPickEngine} style={styles.chip}>
 						<Text style={styles.chipText} numberOfLines={1}>
 							引擎 · {props.engineLabel} ▾
+						</Text>
+					</Pressable>
+				) : null}
+				{props.onPickModel ? (
+					<Pressable onPress={props.onPickModel} style={styles.chip}>
+						<Text style={styles.chipText} numberOfLines={1}>
+							模型 · {props.modelLabel ?? "默认"} ▾
 						</Text>
 					</Pressable>
 				) : null}
