@@ -345,6 +345,16 @@ func (c *countingOpenCode) Command(context.Context, string, string, string) erro
 	return nil
 }
 
+// ListSessionModels 返回空模型目录：端到端测试不依赖模型列表。
+func (c *countingOpenCode) ListSessionModels(context.Context, string) (opencode.ModelCatalog, error) {
+	return opencode.ModelCatalog{}, nil
+}
+
+// SelectSessionModel 是空实现：本测试不切换模型。
+func (c *countingOpenCode) SelectSessionModel(context.Context, string, string, string) error {
+	return nil
+}
+
 // SessionDiff 返回空 diff。
 func (c *countingOpenCode) SessionDiff(context.Context, string, string, string, int) ([]opencode.FileDiff, error) {
 	return []opencode.FileDiff{}, nil
