@@ -395,6 +395,42 @@ func (c *countingOpenCode) SubscribeEvents(ctx context.Context) (<-chan opencode
 	return events, nil
 }
 
+// Health 始终可用：端到端测试不依赖真实 OpenCode。
+func (c *countingOpenCode) Health(context.Context) error { return nil }
+
+// ListProviders 返回空列表：本测试不校验模型设置。
+func (c *countingOpenCode) ListProviders(context.Context, string) ([]opencode.Provider, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) ListModels(context.Context, string) ([]opencode.Model, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) DefaultModel(context.Context, string) (*opencode.Model, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) ListCredentials(context.Context) ([]opencode.Credential, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) CreateCredential(context.Context, opencode.CredentialInput) (opencode.Credential, error) {
+	return opencode.Credential{}, nil
+}
+
+func (c *countingOpenCode) DeleteCredential(context.Context, string) error { return nil }
+
+func (c *countingOpenCode) ListIntegrations(context.Context, string) ([]opencode.Integration, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) ConfigEntries(context.Context, string) ([]opencode.ConfigEntry, error) {
+	return nil, nil
+}
+
+func (c *countingOpenCode) Reload(context.Context) error { return nil }
+
 // PromptCount 返回 Prompt 被调用的次数。
 func (c *countingOpenCode) PromptCount() int {
 	return int(c.prompts.Load())
