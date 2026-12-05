@@ -270,6 +270,7 @@ func Capabilities() []string {
 		"pty.write",
 		"pty.resize",
 		"pty.close",
+		"model.snapshot",
 	}
 }
 

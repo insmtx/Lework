@@ -152,6 +152,49 @@ type fakeOpenCode struct {
 	commandName      string
 	commandText      string
 	commandErr       error
+
+	healthCalls int
+	healthErr   error
+
+	providersCalls     int
+	providersDirectory string
+	providers          []opencode.Provider
+	providersErr       error
+
+	modelsCalls     int
+	modelsDirectory string
+	models          []opencode.Model
+	modelsErr       error
+
+	defaultModelCalls     int
+	defaultModelDirectory string
+	defaultModel          *opencode.Model
+	defaultModelErr       error
+
+	credentialsCalls int
+	credentials      []opencode.Credential
+	credentialsErr   error
+
+	createCredentialCalls int
+	createCredentialInput opencode.CredentialInput
+	createCredentialValue opencode.Credential
+	createCredentialErr   error
+
+	deletedCredentials  []string
+	deleteCredentialErr error
+
+	integrationsCalls     int
+	integrationsDirectory string
+	integrations          []opencode.Integration
+	integrationsErr       error
+
+	configEntriesCalls     int
+	configEntriesDirectory string
+	configEntries          []opencode.ConfigEntry
+	configEntriesErr       error
+
+	reloadCalls int
+	reloadErr   error
 }
 
 func (f *fakeOpenCode) ListSessions(_ context.Context, directory string) ([]opencode.Session, error) {
