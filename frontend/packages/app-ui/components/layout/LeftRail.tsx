@@ -23,7 +23,7 @@ import { ProtectedImage } from "../avatar/ProtectedImage";
 import { useBrandIdentity } from "../private-deployment/useBrandIdentity";
 import { type AppRoute, isRouteActive } from "./route-active";
 
-const LEFT_RAIL_COLLAPSED_WIDTH = 50;
+const LEFT_RAIL_COLLAPSED_WIDTH = 0;
 
 export type { AppRoute } from "./route-active";
 
@@ -53,10 +53,13 @@ export function LeftRail({
 	logoSrc = APP_LOGO_SRC,
 	navigation,
 	account,
+	slotRef,
 }: {
 	logoSrc?: string;
 	navigation?: AppNavigation;
 	account?: ReactNode;
+	/** 页面把自己的列表挂到这里，侧栏因此仍是一根而不是两栏拼接。 */
+	slotRef?: (element: HTMLDivElement | null) => void;
 }) {
 	const { logo: customBrandLogo, name: brandName } = useBrandIdentity();
 	const { leftRailCollapsed, leftRailWidth, setLeftRailCollapsed, setLeftRailWidth } =
@@ -230,6 +233,7 @@ export function LeftRail({
 		<aside
 			className="lework-sidebar relative"
 			data-collapsed={leftRailCollapsed}
+			aria-hidden={leftRailCollapsed}
 			style={{ width: `${sidebarWidth}px` }}
 		>
 			<div className="lework-brand">
@@ -309,6 +313,7 @@ export function LeftRail({
 						))}
 					</div>
 				</nav>
+				<div ref={slotRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
 			</div>
 
 			<div className="lework-sidebar-footer shrink-0 space-y-1">
