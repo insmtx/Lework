@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { nodeColorStyle } from "../../node-colors";
+import { formatRelativeTime } from "../../sidebar/model";
 import type { NodeView, ProjectSummary } from "../../types";
 
 function baseName(path: string): string {
@@ -136,6 +137,14 @@ export function WorkspacesView({
 										`${nodeName(nodes, node.node_id)}${node.online ? "（在线）" : "（离线）"}`,
 								)
 								.join("、");
+							const activity = project.activity;
+							const activitySummary = [
+								activity?.recent_title?.trim(),
+								activity ? `${activity.session_count} 个会话` : "",
+								formatRelativeTime(activity?.recent_at),
+							]
+								.filter(Boolean)
+								.join(" · ");
 							return (
 								<article
 									key={project.key}
@@ -156,6 +165,11 @@ export function WorkspacesView({
 										>
 											{project.canonical}
 										</code>
+										{activitySummary ? (
+											<p className="mt-0.5 truncate lework-text-caption text-[var(--lework-text-muted)]">
+												{activitySummary}
+											</p>
+										) : null}
 									</div>
 
 									{primaryNode ? (
