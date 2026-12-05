@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
@@ -130,6 +132,46 @@ func projectPreferred(candidate, current projectRecord) bool {
 // 30 秒请求超时。
 const projectActivityTimeout = 5 * time.Second
 
+// projectActivityTTL 是每个节点动态的缓存时长。手机端每个控制面事件都会触发
+// 项目刷新，没有这层缓存会把 session.list 打成高频调用。
+const projectActivityTTL = 15 * time.Second
+
+type activityEntry struct {
+	expires time.Time
+	byKey   map[string]projectActivity
+}
+
+// activityCache 按节点缓存最近动态；失败结果也缓存，避免不支持的旧 agent
+// 每 300ms 被重试一次。
+type activityCache struct {
+	ttl     time.Duration
+	mu      sync.Mutex
+	entries map[string]activityEntry
+	flight  singleflight.Group
+}
+
+func newActivityCache(ttl time.Duration) *activityCache {
+	return &activityCache{ttl: ttl, entries: make(map[string]activityEntry)}
+}
+
+func (c *activityCache) get(nodeID string, now time.Time) (map[string]projectActivity, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[nodeID]
+	if !ok || now.After(entry.expires) {
+		return nil, false
+	}
+	return entry.byKey, true
+}
+
+func (c *activityCache) put(nodeID string, byKey map[string]projectActivity, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.entries[nodeID] = activityEntry{expires: now.Add(c.ttl), byKey: byKey}
+}
+
 // canonicalContains 判断 dir 是否在 root 之内；按 / 分段，避免 /w/repo 匹配
 // 到 /w/repository。
 func canonicalContains(root, dir string) bool {
@@ -190,13 +232,34 @@ func aggregateProjectActivity(projects []projectRecord, sessions []sessionRecord
 	return out
 }
 
-// listProjectActivity 拉取一个节点的会话并聚合成项目动态；失败只丢动态。
+// listProjectActivity 返回一个节点的项目动态，优先读缓存。
+//
+// 同一节点的并发请求用 singleflight 合并；失败也写缓存，避免旧 agent 不支持
+// session.list 时每个项目刷新都重试。
 func (a *API) listProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
-	if len(projects) == 0 {
+	if len(projects) == 0 || a.projectActivity == nil {
 		return nil
 	}
+	if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+		return cached
+	}
 
-	callCtx, cancel := context.WithTimeout(ctx, projectActivityTimeout)
+	value, _, _ := a.projectActivity.flight.Do(nodeID, func() (any, error) {
+		if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+			return cached, nil
+		}
+		byKey := a.fetchProjectActivity(ctx, nodeID, projects)
+		a.projectActivity.put(nodeID, byKey, time.Now())
+		return byKey, nil
+	})
+	byKey, _ := value.(map[string]projectActivity)
+	return byKey
+}
+
+// fetchProjectActivity 拉取一个节点的会话并聚合成项目动态；失败只丢动态。
+func (a *API) fetchProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
+	// 单个客户端断开不应取消共享拉取并把空结果缓存 15 秒。
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), projectActivityTimeout)
 	defer cancel()
 	raw, err := a.callAgent(callCtx, nodeID, "session.list", sessionListParams{})
 	if err != nil || len(raw) == 0 || string(raw) == "null" {

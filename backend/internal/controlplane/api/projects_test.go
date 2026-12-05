@@ -688,3 +688,91 @@ func TestListProjectsAggregatesActivityAcrossNodes(t *testing.T) {
 		t.Fatalf("recent_at = %#v", activity.RecentAt)
 	}
 }
+
+func replyProjectListAndSessionError(t *testing.T, agent *fakeAgent, conn *node.Connection, projects string) {
+	t.Helper()
+
+	go func() {
+		select {
+		case frame := <-agent.frames:
+			conn.Deliver(protocol.Frame{
+				Type:   protocol.FrameResponse,
+				ID:     frame.ID,
+				Result: json.RawMessage(projects),
+			})
+		case <-time.After(5 * time.Second):
+			return
+		}
+		select {
+		case frame := <-agent.frames:
+			conn.Deliver(protocol.Frame{
+				Type:  protocol.FrameResponse,
+				ID:    frame.ID,
+				Error: &protocol.FrameError{Code: "internal", Message: "session.list failed"},
+			})
+		case <-time.After(5 * time.Second):
+		}
+	}()
+}
+
+func TestListProjectsCachesActivityPerNode(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`,
+		`[{"id":"s1","projectID":"abc","directory":"/w/repo","title":"缓存命中","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	first := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, first, http.StatusOK)
+	if got := decodeBody[projectListResponse](t, first).Projects[0].Activity; got == nil || got.RecentTitle != "缓存命中" {
+		t.Fatalf("first activity = %#v", got)
+	}
+
+	secondReply := replyOK(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`)
+	second := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, second, http.StatusOK)
+	waitFrame(t, secondReply)
+	if got := decodeBody[projectListResponse](t, second).Projects[0].Activity; got == nil || got.RecentTitle != "缓存命中" {
+		t.Fatalf("second activity = %#v, want cached value", got)
+	}
+	select {
+	case frame := <-agent.frames:
+		t.Fatalf("unexpected agent call %s within cache TTL", frame.Method)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestListProjectsRefetchesActivityAfterTTL(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	// TTL 在写入时就盖了过期时间；用负值让每个请求都视为已过期。
+	env.api.projectActivity.ttl = -time.Second
+	replyProjectListAndSessions(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`,
+		`[{"id":"s1","projectID":"abc","directory":"/w/repo","title":"旧标题","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	first := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, first, http.StatusOK)
+
+	replyProjectListAndSessions(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`,
+		`[{"id":"s2","projectID":"abc","directory":"/w/repo","title":"新标题","updatedAt":"2026-12-05T09:00:00Z"}]`)
+	second := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, second, http.StatusOK)
+	if got := decodeBody[projectListResponse](t, second).Projects[0].Activity; got == nil || got.RecentTitle != "新标题" {
+		t.Fatalf("second activity = %#v, want refetched value", got)
+	}
+}
+
+func TestListProjectsSkipsActivityWhenSessionListFails(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessionError(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 || body.Projects[0].Key != "abc" {
+		t.Fatalf("projects = %#v, want the project without activity", body.Projects)
+	}
+	if body.Projects[0].Activity != nil {
+		t.Fatalf("activity = %#v, want none after session.list failure", body.Projects[0].Activity)
+	}
+}
