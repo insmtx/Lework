@@ -4,6 +4,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { SidebarReopenButton } from "./sidebar-reopen-button";
 
 export interface PageHeaderProps {
 	icon?: ReactNode;
@@ -35,6 +36,7 @@ export function PageHeader({
 	return (
 		<header className={cn("lework-page-header", className)}>
 			<div className="lework-page-header-main">
+				<SidebarReopenButton className="-ml-1 shrink-0" />
 				{onBack ? (
 					<Button
 						variant="ghost"

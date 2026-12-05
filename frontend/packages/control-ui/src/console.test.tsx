@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { SidebarSlotProvider } from "@lework/app-ui";
+import { SidebarSlotProvider } from "@lework/app-ui/sidebar-slot";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

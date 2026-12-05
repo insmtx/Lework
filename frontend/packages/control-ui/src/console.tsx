@@ -1,7 +1,7 @@
 "use client";
 
 import { isUnread, type Watermarks, watermarkKey } from "@lework/api";
-import { useSidebarSlot } from "@lework/app-ui";
+import { useSidebarSlot } from "@lework/app-ui/sidebar-slot";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";

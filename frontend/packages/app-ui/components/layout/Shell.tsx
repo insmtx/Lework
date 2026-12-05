@@ -1,7 +1,6 @@
 "use client";
 
 import { useLayoutStore } from "@lework/store";
-import { PanelLeftOpen } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AppNavigation, LeftRail } from "./LeftRail";
 import { SidebarSlotProvider } from "./sidebar-slot";
@@ -45,7 +44,11 @@ export function Shell({
 	}
 
 	return (
-		<SidebarSlotProvider element={sidebarSlotElement}>
+		<SidebarSlotProvider
+			element={sidebarSlotElement}
+			collapsed={leftRailCollapsed}
+			expand={() => setLeftRailCollapsed(false)}
+		>
 			<div className="lework-app-shell">
 				<LeftRail
 					logoSrc={logoSrc}
@@ -57,17 +60,6 @@ export function Shell({
 					{banner}
 					{children}
 				</div>
-				{leftRailCollapsed ? (
-					<button
-						type="button"
-						onClick={() => setLeftRailCollapsed(false)}
-						aria-label="展开侧栏"
-						title="展开侧栏 (Ctrl+B)"
-						className="fixed bottom-4 left-4 z-50 inline-flex size-9 items-center justify-center rounded-full border border-[var(--lework-sidebar-border)] bg-[var(--lework-sidebar-bg)] text-[var(--lework-text)] shadow-md hover:bg-[var(--lework-primary-softer)]"
-					>
-						<PanelLeftOpen className="size-4" />
-					</button>
-				) : null}
 			</div>
 		</SidebarSlotProvider>
 	);

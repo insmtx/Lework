@@ -41,6 +41,7 @@ import { Conversation } from "./conversation";
 import { DiffView } from "./diff-view";
 import { FileBrowser } from "./file-browser";
 import { ModelPicker } from "./model-picker";
+import { SidebarReopenButton } from "./sidebar-reopen-button";
 import { TerminalPanel } from "./terminal-panel";
 
 type Tab = "conversation" | "diff" | "files" | "terminal";
@@ -134,7 +135,8 @@ export function SessionPanel({
 	if (!session) {
 		return (
 			<div className="flex h-full flex-col">
-				<div className="flex h-14 items-center border-b px-4">
+				<div className="flex h-14 items-center gap-2 border-b px-4">
+					<SidebarReopenButton className="-ml-1 shrink-0" />
 					<div className="flex items-center gap-2 text-sm text-muted-foreground">
 						<Workflow className="size-4" /> 选择或新建一个会话
 					</div>
@@ -185,6 +187,7 @@ export function SessionPanel({
 			) : null}
 			<header className="shrink-0 border-b px-3 py-2.5 md:px-4 md:py-3">
 				<div className="flex items-start gap-2 md:gap-3">
+					<SidebarReopenButton className="-ml-1 mt-0.5 shrink-0" />
 					{onBack ? (
 						<Button
 							variant="ghost"

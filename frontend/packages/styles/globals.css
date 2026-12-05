@@ -925,6 +925,11 @@ html.dark {
 	.lework-sidebar-resize-handle:hover::after {
 		background: color-mix(in srgb, var(--lework-sidebar-border) 78%, transparent);
 	}
+
+	/* 收起是真正的 0 宽，边框不能再留 1px；其余收起态样式已随图标轨一起删除。 */
+	.lework-sidebar[data-collapsed="true"] {
+		border-right-width: 0;
+	}
 }
 
 [data-slot="center-canvas"] {

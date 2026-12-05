@@ -7,7 +7,6 @@ import {
 	useLayoutStore,
 } from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
-import { cn } from "@lework/ui/lib/utils";
 import {
 	CalendarClock,
 	ChevronsLeft,
@@ -308,13 +307,10 @@ export function LeftRail({
 								aria-current={
 									isRouteActive(navigation?.currentPath, item.route) ? "page" : undefined
 								}
-								className={cn("lework-nav-item", leftRailCollapsed && "justify-center")}
-								title={leftRailCollapsed ? item.label : undefined}
+								className="lework-nav-item"
 							>
 								<span className="lework-nav-icon">{item.icon}</span>
-								<span className={cn("flex-1 truncate font-medium", leftRailCollapsed && "hidden")}>
-									{item.label}
-								</span>
+								<span className="flex-1 truncate font-medium">{item.label}</span>
 							</button>
 						))}
 					</div>
@@ -328,15 +324,12 @@ export function LeftRail({
 					onClick={() => navigation?.goToRoute("settings")}
 					data-active={isRouteActive(navigation?.currentPath, "settings")}
 					aria-current={isRouteActive(navigation?.currentPath, "settings") ? "page" : undefined}
-					className={cn("lework-nav-item", leftRailCollapsed && "justify-center")}
-					title={leftRailCollapsed ? "设置" : undefined}
+					className="lework-nav-item"
 				>
 					<span className="lework-nav-icon">
 						<Settings className="size-5" />
 					</span>
-					<span className={cn("flex-1 truncate font-medium", leftRailCollapsed && "hidden")}>
-						设置
-					</span>
+					<span className="flex-1 truncate font-medium">设置</span>
 				</button>
 				{account ? <div className="min-w-0">{account}</div> : null}
 			</div>
