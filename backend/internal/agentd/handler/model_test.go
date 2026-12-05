@@ -66,6 +66,9 @@ func (f *fakeOpenCode) ConfigEntries(_ context.Context, directory string) ([]ope
 
 func (f *fakeOpenCode) Reload(context.Context) error {
 	f.reloadCalls++
+	if f.onReload != nil {
+		f.onReload()
+	}
 	return f.reloadErr
 }
 

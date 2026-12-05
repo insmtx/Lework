@@ -366,6 +366,10 @@ type Handler struct {
 	attachOnly        bool
 	modelPollInterval time.Duration
 	modelPollTimeout  time.Duration
+	// modelMu serializes read-modify-write of the overlay. The runner already
+	// dispatches one request at a time; the lock keeps a future concurrent
+	// caller from interleaving two writes.
+	modelMu sync.Mutex
 }
 
 // Option customizes a Handler. It exists so workspace confinement could be
@@ -449,6 +453,21 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 
 	case "model.snapshot":
 		return h.modelSnapshot(ctx)
+
+	case "model.default.set":
+		return h.modelDefaultSet(ctx, params)
+
+	case "provider.save":
+		return h.providerSave(ctx, params)
+
+	case "provider.delete":
+		return h.providerDelete(ctx, params)
+
+	case "credential.save":
+		return h.credentialSave(ctx, params)
+
+	case "credential.delete":
+		return h.credentialDelete(ctx, params)
 
 	case "opencode.status":
 		return h.supervisor.Status(), nil

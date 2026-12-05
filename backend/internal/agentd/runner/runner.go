@@ -271,6 +271,11 @@ func Capabilities() []string {
 		"pty.resize",
 		"pty.close",
 		"model.snapshot",
+		"model.default.set",
+		"provider.save",
+		"provider.delete",
+		"credential.save",
+		"credential.delete",
 	}
 }
 

@@ -195,6 +195,7 @@ type fakeOpenCode struct {
 
 	reloadCalls int
 	reloadErr   error
+	onReload    func()
 }
 
 func (f *fakeOpenCode) ListSessions(_ context.Context, directory string) ([]opencode.Session, error) {

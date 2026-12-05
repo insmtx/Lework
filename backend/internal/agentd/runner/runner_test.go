@@ -873,6 +873,11 @@ func TestHelloCapabilitiesIncludeI1BMethods(t *testing.T) {
 		"file.list", "file.read",
 		"pty.create", "pty.attach", "pty.write", "pty.resize", "pty.close",
 		"model.snapshot",
+		"model.default.set",
+		"provider.save",
+		"provider.delete",
+		"credential.save",
+		"credential.delete",
 	}
 	for _, method := range want {
 		if !contains(params.Capabilities, method) {
