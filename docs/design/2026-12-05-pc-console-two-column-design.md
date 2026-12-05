@@ -1,7 +1,7 @@
 # PC 控制台两栏布局设计
 
 - 日期：2026-12-05
-- 状态：待确认
+- 状态：核心两栏已实现（2026-12-06）；中宽抽屉、导航组折叠待排期
 - 范围：`frontend/packages/app-ui`、`frontend/packages/control-ui`、
   `frontend/packages/store`、`frontend/apps/{control-plane,web,desktop}`
 
@@ -166,3 +166,12 @@
 - 收起侧栏后内容全宽，快捷键可恢复。
 - 导航高亮、待处理角标、会话未读/待审批、深链选中均正常。
 - `pnpm -r typecheck`、`pnpm -r test`、`pnpm --filter @lework/control-plane build` 通过。
+
+## 9. 实现记录（2026-12-06）
+
+已完成：会话列表通过 `SidebarSlotProvider` 挂进 `LeftRail` 的列表区；默认宽度 320、可拖
+280–400、双击手柄复位；整栏收起为 0，内容区左下角按钮或 `⌘/Ctrl+B` 恢复；其余页面
+共用同一根侧栏。
+
+本轮未做：768–1023 抽屉、导航组折叠。这两项属于交互增强，不影响两栏结构与宽度/收起
+的主链路；900 宽当前是「固定 320 侧栏 + 内容」，不再是三栏。
