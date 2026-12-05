@@ -49,7 +49,17 @@ func (f *fakeOpenCode) CreateCredential(_ context.Context, in opencode.Credentia
 
 func (f *fakeOpenCode) DeleteCredential(_ context.Context, id string) error {
 	f.deletedCredentials = append(f.deletedCredentials, id)
-	return f.deleteCredentialErr
+	if f.deleteCredentialErr != nil {
+		return f.deleteCredentialErr
+	}
+	kept := make([]opencode.Credential, 0, len(f.credentials))
+	for _, credential := range f.credentials {
+		if credential.ID != id {
+			kept = append(kept, credential)
+		}
+	}
+	f.credentials = kept
+	return nil
 }
 
 func (f *fakeOpenCode) ListIntegrations(_ context.Context, directory string) ([]opencode.Integration, error) {
@@ -177,6 +187,61 @@ func TestModelSnapshotMarksManagedKeysAndOverlay(t *testing.T) {
 	}
 	if len(snapshot.Integrations) != 1 || snapshot.Integrations[0].ID != "deepseek" {
 		t.Fatalf("integrations = %+v", snapshot.Integrations)
+	}
+}
+
+func TestModelOptionsUseProviderQualifiedID(t *testing.T) {
+	// Real OpenCode reports the provider-local model id in both id and modelID;
+	// the option value must be the "provider/model" string the write RPC takes.
+	got := toModelOptions([]opencode.Model{
+		{ID: "m", ModelID: "m", ProviderID: "p", Name: "M"},
+	})
+	if len(got) != 1 || got[0].ID != "p/m" || got[0].ProviderID != "p" {
+		t.Fatalf("options = %+v, want id p/m", got)
+	}
+}
+
+func TestModelSnapshotStoppedReturnsEmptySlices(t *testing.T) {
+	openCode := &fakeOpenCode{healthErr: errors.New("connection refused")}
+	h := New(openCode, &fakeSupervisor{status: supervisor.Status{Mode: "managed"}},
+		WithModelConfig(filepath.Join(t.TempDir(), "opencode-managed.json"), true, false))
+
+	got, err := h.Handle(context.Background(), "model.snapshot", nil)
+	if err != nil {
+		t.Fatalf("model.snapshot error = %v", err)
+	}
+	snapshot := got.(ModelSnapshot)
+	if snapshot.Providers == nil || snapshot.Models == nil || snapshot.Credentials == nil || snapshot.Integrations == nil {
+		t.Fatalf("stopped snapshot has nil slices: %+v", snapshot)
+	}
+}
+
+func TestModelSnapshotIgnoresInactiveOverlay(t *testing.T) {
+	overlayPath := filepath.Join(t.TempDir(), "opencode-managed.json")
+	store := modelconfig.New(overlayPath)
+	if err := store.Save(modelconfig.Config{
+		Model:     "proxy/m",
+		Providers: map[string]modelconfig.Provider{"proxy": modelconfig.NewProvider("proxy", "Proxy", "https://x/v1", "m", "M")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The running server loaded a different config document, so the overlay is
+	// not in effect and its providers must not be presented as managed.
+	openCode := &fakeOpenCode{configEntries: []opencode.ConfigEntry{{Type: "document", Path: "/other/config.json"}}}
+	h := New(openCode, &fakeSupervisor{status: supervisor.Status{Running: true, Mode: "managed"}},
+		WithModelConfig(overlayPath, true, false))
+
+	got, err := h.Handle(context.Background(), "model.snapshot", nil)
+	if err != nil {
+		t.Fatalf("model.snapshot error = %v", err)
+	}
+	snapshot := got.(ModelSnapshot)
+	if snapshot.Service.OverlayActive {
+		t.Fatal("overlayActive = true, want false")
+	}
+	if len(snapshot.Providers) != 0 {
+		t.Fatalf("inactive overlay providers leaked into snapshot: %+v", snapshot.Providers)
 	}
 }
 

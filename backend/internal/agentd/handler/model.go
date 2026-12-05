@@ -89,7 +89,15 @@ func (h *Handler) modelSnapshot(ctx context.Context) (ModelSnapshot, error) {
 	healthCtx, cancel := context.WithTimeout(ctx, modelHealthTimeout)
 	defer cancel()
 	if err := h.opencode.Health(healthCtx); err != nil {
-		return ModelSnapshot{Service: state}, nil
+		// Empty slices keep the JSON contract (arrays, not null) while the
+		// page only shows the start/open guidance.
+		return ModelSnapshot{
+			Service:      state,
+			Providers:    []ProviderView{},
+			Models:       []ModelOption{},
+			Credentials:  []CredentialView{},
+			Integrations: []IntegrationView{},
+		}, nil
 	}
 	state.Running = true
 
@@ -126,9 +134,14 @@ func (h *Handler) modelSnapshot(ctx context.Context) (ModelSnapshot, error) {
 		return ModelSnapshot{}, fmt.Errorf("list integrations: %w", err)
 	}
 
+	var managed map[string]modelconfig.Provider
+	if state.OverlayActive {
+		managed = h.overlayProviders()
+	}
+
 	snapshot := ModelSnapshot{
 		Service:      state,
-		Providers:    mergeProviders(providers, credentials, h.overlayProviders()),
+		Providers:    mergeProviders(providers, credentials, managed),
 		Models:       toModelOptions(models),
 		Credentials:  toCredentialViews(credentials),
 		Integrations: keyIntegrations(integrations),
@@ -214,8 +227,18 @@ func mergeProviders(
 func toModelOptions(models []opencode.Model) []ModelOption {
 	options := make([]ModelOption, 0, len(models))
 	for _, model := range models {
+		modelID := model.ModelID
+		if modelID == "" {
+			modelID = model.ID
+		}
+		// ID is the wire value model.default.set accepts; OpenCode reports
+		// ProviderID and the provider-local ModelID separately.
+		id := model.ProviderID + "/" + modelID
+		if model.ProviderID == "" {
+			id = model.ID
+		}
 		options = append(options, ModelOption{
-			ID:         model.ID,
+			ID:         id,
 			ProviderID: model.ProviderID,
 			Name:       model.Name,
 		})

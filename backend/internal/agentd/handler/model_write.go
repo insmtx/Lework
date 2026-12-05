@@ -101,7 +101,11 @@ func (h *Handler) modelDefaultSet(ctx context.Context, params json.RawMessage) (
 			return false
 		}
 		if model == "" {
-			return current == nil || previous == "" || current.ID != previous
+			if previous == "" {
+				return true
+			}
+			previousProviderID, previousModelID, _ := strings.Cut(previous, "/")
+			return current == nil || current.ProviderID != previousProviderID || current.ModelID != previousModelID
 		}
 		providerID, modelID, _ := strings.Cut(model, "/")
 		return current != nil && current.ProviderID == providerID && current.ModelID == modelID
@@ -153,6 +157,11 @@ func (h *Handler) providerSave(ctx context.Context, params json.RawMessage) (any
 
 	cfg.Providers = cloneProviders(cfg.Providers)
 	cfg.Providers[in.ID] = modelconfig.NewProvider(in.ID, in.Name, in.BaseURL, in.ModelID, in.ModelName)
+	// Replacing the model under a provider leaves a default that points at the
+	// old id dangling; clear it so the snapshot matches what the user sees.
+	if providerID, modelID, found := strings.Cut(cfg.Model, "/"); found && providerID == in.ID && modelID != in.ModelID {
+		cfg.Model = ""
+	}
 	if err := h.modelStore.Save(cfg); err != nil {
 		return nil, err
 	}
@@ -268,10 +277,18 @@ func (h *Handler) providerDelete(ctx context.Context, params json.RawMessage) (a
 	}
 
 	if credentials, err := h.opencode.ListCredentials(ctx); err == nil {
+		deleted := false
 		for _, credential := range credentials {
 			if credential.IntegrationID == in.ID {
-				_ = h.opencode.DeleteCredential(ctx, credential.ID)
+				if err := h.opencode.DeleteCredential(ctx, credential.ID); err == nil {
+					deleted = true
+				}
 			}
+		}
+		if deleted {
+			// The provider is already gone from the overlay; refresh once so the
+			// returned snapshot does not keep the deleted credentials.
+			_ = h.opencode.Reload(ctx)
 		}
 	}
 	return h.modelSnapshot(ctx)
@@ -339,8 +356,10 @@ func (h *Handler) credentialSave(ctx context.Context, params json.RawMessage) (a
 	return h.modelSnapshot(ctx)
 }
 
-// credentialDelete removes one key and waits for the list to drop it. It never
-// rolls back: the credential is already gone on the server.
+// credentialDelete removes the keys of one integration and waits for the list
+// to drop them. Deleting only the active credential would let OpenCode
+// reactivate an older one, so the user's "remove key" would silently do
+// nothing; every credential of that integration goes.
 func (h *Handler) credentialDelete(ctx context.Context, params json.RawMessage) (any, error) {
 	var in CredentialDeleteParams
 	if err := decodeParams("credential.delete", params, &in); err != nil {
@@ -357,8 +376,31 @@ func (h *Handler) credentialDelete(ctx context.Context, params json.RawMessage) 
 	if _, err := h.requireModelWrite(ctx, false); err != nil {
 		return nil, err
 	}
-	if err := h.opencode.DeleteCredential(ctx, in.CredentialID); err != nil {
-		return nil, fmt.Errorf("delete credential: %w", err)
+
+	credentials, err := h.opencode.ListCredentials(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list credentials: %w", err)
+	}
+	integrationID := ""
+	for _, credential := range credentials {
+		if credential.ID == in.CredentialID {
+			integrationID = credential.IntegrationID
+			break
+		}
+	}
+	targets := []string{in.CredentialID}
+	if integrationID != "" {
+		targets = targets[:0]
+		for _, credential := range credentials {
+			if credential.IntegrationID == integrationID {
+				targets = append(targets, credential.ID)
+			}
+		}
+	}
+	for _, id := range targets {
+		if err := h.opencode.DeleteCredential(ctx, id); err != nil {
+			return nil, fmt.Errorf("delete credential: %w", err)
+		}
 	}
 
 	ok := func() bool {
@@ -367,8 +409,13 @@ func (h *Handler) credentialDelete(ctx context.Context, params json.RawMessage) 
 			return false
 		}
 		for _, credential := range credentials {
-			if credential.ID == in.CredentialID {
+			if integrationID != "" && credential.IntegrationID == integrationID {
 				return false
+			}
+			for _, id := range targets {
+				if credential.ID == id {
+					return false
+				}
 			}
 		}
 		return true

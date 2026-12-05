@@ -309,3 +309,46 @@ func TestProviderSaveRequiresRunningOpenCode(t *testing.T) {
 }
 
 func strPtr(value string) *string { return &value }
+
+func TestCredentialDeleteRemovesAllKeysForIntegration(t *testing.T) {
+	openCode := &fakeOpenCode{credentials: []opencode.Credential{
+		{ID: "old", IntegrationID: "p", Active: false},
+		{ID: "new", IntegrationID: "p", Active: true},
+		{ID: "other", IntegrationID: "q", Active: true},
+	}}
+	h, _ := newModelWriteHandler(t, openCode, modelconfig.Config{}, false)
+
+	if _, err := h.Handle(context.Background(), "credential.delete", mustJSON(t, CredentialDeleteParams{CredentialID: "new"})); err != nil {
+		t.Fatalf("credential.delete error = %v", err)
+	}
+	if len(openCode.credentials) != 1 || openCode.credentials[0].ID != "other" {
+		t.Fatalf("remaining credentials = %+v, want only other", openCode.credentials)
+	}
+}
+
+func TestProviderSaveClearsDefaultForChangedModel(t *testing.T) {
+	cfg := modelconfig.Config{
+		Model: "proxy/old",
+		Providers: map[string]modelconfig.Provider{
+			"proxy": modelconfig.NewProvider("proxy", "Proxy", "https://x/v1", "old", "Old"),
+		},
+	}
+	openCode := &fakeOpenCode{
+		providers: []opencode.Provider{{ID: "proxy", Name: "Proxy", Activation: "enabled"}},
+		models:    []opencode.Model{{ID: "new", ModelID: "new", ProviderID: "proxy", Name: "New"}},
+	}
+	h, store := newModelWriteHandler(t, openCode, cfg, false)
+
+	if _, err := h.Handle(context.Background(), "provider.save", mustJSON(t, ProviderSaveParams{
+		ID: "proxy", Name: "Proxy", BaseURL: "https://x/v1", ModelID: "new", ModelName: "New",
+	})); err != nil {
+		t.Fatalf("provider.save error = %v", err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Model != "" {
+		t.Fatalf("default model = %q, want cleared", loaded.Model)
+	}
+}
