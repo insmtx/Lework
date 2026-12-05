@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,15 +24,43 @@ type Model struct {
 	ModelID    string `json:"modelID"`
 	ProviderID string `json:"providerID"`
 	Name       string `json:"name"`
+	// Enabled is a pointer because fixtures and older servers may omit it; a
+	// missing value must not hide every model.
+	Enabled *bool `json:"enabled"`
 }
 
-// Credential deliberately omits value: the server returns the plaintext key in
-// it, and nothing above this layer may see or forward that value.
+// Credential deliberately omits the plaintext key: nothing above this layer may
+// see or forward it. Method keeps value.type (key/oauth/external) so an
+// explicit key removal can leave OAuth/external logins alone.
 type Credential struct {
 	ID            string `json:"id"`
 	IntegrationID string `json:"integrationID"`
 	Label         string `json:"label"`
 	Active        bool   `json:"active"`
+	Method        string `json:"-"`
+}
+
+// UnmarshalJSON reads value.type without retaining any other part of the
+// credential payload, and keeps the marshalled shape free of `value`.
+func (c *Credential) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID            string `json:"id"`
+		IntegrationID string `json:"integrationID"`
+		Label         string `json:"label"`
+		Active        bool   `json:"active"`
+		Value         struct {
+			Type string `json:"type"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	c.ID = raw.ID
+	c.IntegrationID = raw.IntegrationID
+	c.Label = raw.Label
+	c.Active = raw.Active
+	c.Method = raw.Value.Type
+	return nil
 }
 
 // CredentialInput is the create payload. Value carries the key only on the way
@@ -112,6 +141,42 @@ func (c *Client) DefaultModel(ctx context.Context, directory string) (*Model, er
 		return nil, err
 	}
 	return &model, nil
+}
+
+// ListSessionModels returns the models a session in directory can use, plus the
+// engine default. The model id is the provider-local id OpenCode accepts on the
+// session model endpoint; it is not a provider/model composite.
+func (c *Client) ListSessionModels(ctx context.Context, directory string) (ModelCatalog, error) {
+	models, err := c.ListModels(ctx, directory)
+	if err != nil {
+		return ModelCatalog{}, err
+	}
+	def, err := c.DefaultModel(ctx, directory)
+	if err != nil {
+		return ModelCatalog{}, err
+	}
+	options := make([]ModelOption, 0, len(models))
+	for _, m := range models {
+		options = append(options, ModelOption{ProviderID: m.ProviderID, ID: m.ID, Name: m.Name})
+	}
+	catalog := ModelCatalog{Models: options}
+	if def != nil {
+		catalog.Default = &ModelRef{ProviderID: def.ProviderID, ID: def.ID}
+	}
+	return catalog, nil
+}
+
+// SelectSessionModel switches the session to the given provider-local model.
+// OpenCode answers 204 even for ids it does not know, so callers must pass an
+// id copied from ListSessionModels.
+func (c *Client) SelectSessionModel(ctx context.Context, sessionID, providerID, modelID string) error {
+	if modelID == "" {
+		return fmt.Errorf("select session model: model id is required")
+	}
+	body := struct {
+		Model ModelRef `json:"model"`
+	}{Model: ModelRef{ProviderID: providerID, ID: modelID}}
+	return c.doJSON(ctx, http.MethodPost, "/api/session/"+url.PathEscape(sessionID)+"/model", body, nil)
 }
 
 // ListCredentials returns credential metadata. Keys never leave OpenCode.

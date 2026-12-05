@@ -92,7 +92,7 @@ func TestListCredentialsMapsMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListCredentials() error = %v", err)
 	}
-	if len(got) != 1 || got[0].ID != "c1" || !got[0].Active {
+	if len(got) != 1 || got[0].ID != "c1" || !got[0].Active || got[0].Method != "key" {
 		t.Fatalf("credentials = %+v", got)
 	}
 	raw, _ := json.Marshal(got)
@@ -177,6 +177,100 @@ func TestConfigEntriesDecodesDocuments(t *testing.T) {
 	}
 	if req.URL.Query().Get("location[directory]") != "/work" {
 		t.Fatalf("location[directory] missing: %s", req.URL.RawQuery)
+	}
+}
+
+func TestListSessionModelsMapsCatalogAndDefault(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/model":
+			_, _ = w.Write([]byte(`{"location":{},"data":[` +
+				`{"id":"deepseek-flash","modelID":"deepseek-flash","providerID":"yygullm","name":"DeepSeek Flash"}]}`))
+		case "/api/model/default":
+			_, _ = w.Write([]byte(`{"location":{},"data":` +
+				`{"id":"deepseek-flash","modelID":"deepseek-flash","providerID":"yygullm","name":"DeepSeek Flash"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := New(server.URL, server.Client())
+
+	catalog, err := client.ListSessionModels(context.Background(), "/work")
+	if err != nil {
+		t.Fatalf("ListSessionModels() error = %v", err)
+	}
+	if len(catalog.Models) != 1 || catalog.Models[0].ID != "deepseek-flash" ||
+		catalog.Models[0].ProviderID != "yygullm" || catalog.Models[0].Name != "DeepSeek Flash" {
+		t.Fatalf("Models = %+v", catalog.Models)
+	}
+	if catalog.Default == nil || catalog.Default.ProviderID != "yygullm" || catalog.Default.ID != "deepseek-flash" {
+		t.Fatalf("Default = %+v", catalog.Default)
+	}
+}
+
+func TestListSessionModelsEmptyReturnsNonNilSlice(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/model" {
+			_, _ = w.Write([]byte(`{"location":{},"data":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"location":{},"data":null}`))
+	}))
+	t.Cleanup(server.Close)
+	client := New(server.URL, server.Client())
+
+	catalog, err := client.ListSessionModels(context.Background(), "/work")
+	if err != nil {
+		t.Fatalf("ListSessionModels() error = %v", err)
+	}
+	if catalog.Models == nil || len(catalog.Models) != 0 {
+		t.Fatalf("Models = %#v, want empty non-nil slice", catalog.Models)
+	}
+	if catalog.Default != nil {
+		t.Fatalf("Default = %+v, want nil", catalog.Default)
+	}
+}
+
+func TestSelectSessionModelPostsProviderAndLocalID(t *testing.T) {
+	var gotReq http.Request
+	var gotBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotReq = *r
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	client := New(server.URL, server.Client())
+
+	if err := client.SelectSessionModel(context.Background(), "ses_1", "yygullm", "deepseek-flash"); err != nil {
+		t.Fatalf("SelectSessionModel() error = %v", err)
+	}
+	if gotReq.Method != http.MethodPost || gotReq.URL.Path != "/api/session/ses_1/model" {
+		t.Fatalf("request = %s %s", gotReq.Method, gotReq.URL.Path)
+	}
+	want := `{"model":{"providerID":"yygullm","id":"deepseek-flash"}}`
+	if string(gotBody) != want {
+		t.Fatalf("body = %s, want %s", gotBody, want)
+	}
+}
+
+func TestSelectSessionModelRejectsEmptyID(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	client := New(server.URL, server.Client())
+
+	if err := client.SelectSessionModel(context.Background(), "ses_1", "yygullm", ""); err == nil {
+		t.Fatal("SelectSessionModel() error = nil, want error")
+	}
+	if called {
+		t.Fatal("SelectSessionModel() sent a request for an empty model id")
 	}
 }
 
