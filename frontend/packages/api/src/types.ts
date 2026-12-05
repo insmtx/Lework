@@ -21,6 +21,67 @@ export interface NodeHealth {
 	base_url?: string;
 }
 
+/** 节点 OpenCode 是否可配置：未运行、外部实例或用户自设配置时都不能写。 */
+export interface NodeModelService {
+	running: boolean;
+	mode: string;
+	overlayActive: boolean;
+	managedConfig: boolean;
+	attachOnly: boolean;
+}
+
+export interface NodeModelRef {
+	providerID: string;
+	modelID: string;
+}
+
+export interface NodeModelProvider {
+	id: string;
+	name: string;
+	activation: string;
+	/** 由 lework overlay 声明，可以编辑或删除。 */
+	managed: boolean;
+	/** 已有 active 凭据。 */
+	hasKey: boolean;
+}
+
+export interface NodeModelOption {
+	id: string;
+	providerID: string;
+	name: string;
+}
+
+export interface NodeModelCredential {
+	id: string;
+	integrationID: string;
+	label: string;
+	active: boolean;
+}
+
+export interface NodeModelIntegration {
+	id: string;
+	name: string;
+}
+
+/** 节点模型配置快照；永不含 API key。 */
+export interface NodeModelConfig {
+	service: NodeModelService;
+	default: NodeModelRef | null;
+	providers: NodeModelProvider[];
+	models: NodeModelOption[];
+	credentials: NodeModelCredential[];
+	integrations: NodeModelIntegration[];
+}
+
+export interface NodeProviderInput {
+	name: string;
+	baseURL: string;
+	modelID: string;
+	modelName: string;
+	/** 编辑已有 Provider 时留空表示不改动现有密钥。 */
+	key?: string;
+}
+
 export interface Session {
 	id: string;
 	directory?: string;
