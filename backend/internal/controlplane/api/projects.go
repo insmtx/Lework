@@ -94,9 +94,10 @@ func (p projectRecord) activity() int64 {
 // dedupeNodeProjects 合并同一节点上 canonical 相同的项目记录。
 //
 // OpenCode 会为同一个目录保留多个 project id（仓库重建、根提交被改写后旧
-// 记录仍在），按 id 聚合会让同一目录在同一节点上出现多张项目卡。保留最近
-// 活跃的一条；活动时间相同时优先非 global 的真实项目 id，再按 id 稳定排序。
-func dedupeNodeProjects(projects []projectRecord) []projectRecord {
+// 记录仍在），按 id 聚合会让同一目录在同一节点上出现多张项目卡。保留承载
+// 会话最多的那条；会话数相同时保留最近活跃的一条，再优先非 global 的真实
+// 项目 id，最后按 id 稳定排序。
+func dedupeNodeProjects(projects []projectRecord, activity map[string]projectActivity) []projectRecord {
 	out := make([]projectRecord, 0, len(projects))
 	byCanonical := make(map[string]int, len(projects))
 	for _, project := range projects {
@@ -110,7 +111,7 @@ func dedupeNodeProjects(projects []projectRecord) []projectRecord {
 			out = append(out, project)
 			continue
 		}
-		if projectPreferred(project, out[i]) {
+		if projectPreferred(project, out[i], activity) {
 			out[i] = project
 		}
 	}
@@ -118,7 +119,16 @@ func dedupeNodeProjects(projects []projectRecord) []projectRecord {
 }
 
 // projectPreferred 判断 candidate 是否比 current 更应代表该目录。
-func projectPreferred(candidate, current projectRecord) bool {
+//
+// 会话归属优先：真实会话的 projectID 不随重复记录漂移，承载会话更多的那条才
+// 是界面上的项目卡；time_active 会被 worktree 子会话等其他路径刷到重复记录
+// 上，只能作为次要判据。
+func projectPreferred(candidate, current projectRecord, activity map[string]projectActivity) bool {
+	candidateSessions := activity[projectKeyOf(candidate.ID, candidate.Canonical)].SessionCount
+	currentSessions := activity[projectKeyOf(current.ID, current.Canonical)].SessionCount
+	if candidateSessions != currentSessions {
+		return candidateSessions > currentSessions
+	}
 	if candidate.activity() != current.activity() {
 		return candidate.activity() > current.activity()
 	}
@@ -426,9 +436,9 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			results[i].projects = dedupeNodeProjects(projects)
+			results[i].activity = a.listProjectActivity(ctx, nodeID, projects)
+			results[i].projects = dedupeNodeProjects(projects, results[i].activity)
 			results[i].ok = true
-			results[i].activity = a.listProjectActivity(ctx, nodeID, results[i].projects)
 		}(i, view.ID)
 	}
 	wg.Wait()
