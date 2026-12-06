@@ -1,7 +1,9 @@
 "use client";
 
+import { useLayoutStore } from "@lework/store";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AppNavigation, LeftRail } from "./LeftRail";
+import { SidebarSlotProvider } from "./sidebar-slot";
 
 export function Shell({
 	logoSrc,
@@ -17,23 +19,48 @@ export function Shell({
 	children?: ReactNode;
 }) {
 	const [isClientMounted, setIsClientMounted] = useState(false);
+	const [sidebarSlotElement, setSidebarSlotElement] = useState<HTMLElement | null>(null);
+	const leftRailCollapsed = useLayoutStore((s) => s.leftRailCollapsed);
+	const setLeftRailCollapsed = useLayoutStore((s) => s.setLeftRailCollapsed);
 
 	useEffect(() => {
 		// 中文注释：客户端挂载后再渲染工作台，确保侧边栏本地偏好不会参与 SSR hydration。
 		setIsClientMounted(true);
 	}, []);
 
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+			if (event.key.toLowerCase() !== "b") return;
+			event.preventDefault();
+			setLeftRailCollapsed(!leftRailCollapsed);
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [leftRailCollapsed, setLeftRailCollapsed]);
+
 	if (!isClientMounted) {
 		return <div className="lework-app-shell" aria-hidden="true" />;
 	}
 
 	return (
-		<div className="lework-app-shell">
-			<LeftRail logoSrc={logoSrc} navigation={navigation} account={account} />
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-				{banner}
-				{children}
+		<SidebarSlotProvider
+			element={sidebarSlotElement}
+			collapsed={leftRailCollapsed}
+			expand={() => setLeftRailCollapsed(false)}
+		>
+			<div className="lework-app-shell">
+				<LeftRail
+					logoSrc={logoSrc}
+					navigation={navigation}
+					account={account}
+					slotRef={setSidebarSlotElement}
+				/>
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+					{banner}
+					{children}
+				</div>
 			</div>
-		</div>
+		</SidebarSlotProvider>
 	);
 }

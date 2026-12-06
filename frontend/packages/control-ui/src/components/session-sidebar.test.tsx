@@ -172,4 +172,11 @@ describe("SessionSidebar", () => {
 		render(sidebar({ sessions: [] }));
 		expect(screen.getByText(/还没有会话/)).toBeTruthy();
 	});
+
+	it("embedded 模式交给外层侧栏决定宽度与底色", () => {
+		const { container } = render(sidebar({ embedded: true }));
+		const root = container.querySelector("aside");
+		expect(root?.className ?? "").not.toContain("md:w-80");
+		expect(root?.className ?? "").not.toContain("bg-[var(--lework-sidebar-bg)]/50");
+	});
 });

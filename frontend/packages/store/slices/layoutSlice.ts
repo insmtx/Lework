@@ -61,6 +61,7 @@ type ChatSendBridge = {
 };
 
 export {
+	LEFT_RAIL_DEFAULT_WIDTH,
 	LEFT_RAIL_MAX_WIDTH,
 	LEFT_RAIL_MIN_WIDTH,
 } from "../utils/leftRailStorage";

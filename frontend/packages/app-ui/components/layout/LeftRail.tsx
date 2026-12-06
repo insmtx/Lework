@@ -1,8 +1,12 @@
 "use client";
 
-import { LEFT_RAIL_MAX_WIDTH, LEFT_RAIL_MIN_WIDTH, useLayoutStore } from "@lework/store";
+import {
+	LEFT_RAIL_DEFAULT_WIDTH,
+	LEFT_RAIL_MAX_WIDTH,
+	LEFT_RAIL_MIN_WIDTH,
+	useLayoutStore,
+} from "@lework/store";
 import { Button } from "@lework/ui/components/ui/button";
-import { cn } from "@lework/ui/lib/utils";
 import {
 	CalendarClock,
 	ChevronsLeft,
@@ -23,7 +27,7 @@ import { ProtectedImage } from "../avatar/ProtectedImage";
 import { useBrandIdentity } from "../private-deployment/useBrandIdentity";
 import { type AppRoute, isRouteActive } from "./route-active";
 
-const LEFT_RAIL_COLLAPSED_WIDTH = 50;
+const LEFT_RAIL_COLLAPSED_WIDTH = 0;
 
 export type { AppRoute } from "./route-active";
 
@@ -53,10 +57,13 @@ export function LeftRail({
 	logoSrc = APP_LOGO_SRC,
 	navigation,
 	account,
+	slotRef,
 }: {
 	logoSrc?: string;
 	navigation?: AppNavigation;
 	account?: ReactNode;
+	/** 页面把自己的列表挂到这里，侧栏因此仍是一根而不是两栏拼接。 */
+	slotRef?: (element: HTMLDivElement | null) => void;
 }) {
 	const { logo: customBrandLogo, name: brandName } = useBrandIdentity();
 	const { leftRailCollapsed, leftRailWidth, setLeftRailCollapsed, setLeftRailWidth } =
@@ -230,6 +237,8 @@ export function LeftRail({
 		<aside
 			className="lework-sidebar relative"
 			data-collapsed={leftRailCollapsed}
+			aria-hidden={leftRailCollapsed}
+			inert={leftRailCollapsed}
 			style={{ width: `${sidebarWidth}px` }}
 		>
 			<div className="lework-brand">
@@ -298,17 +307,15 @@ export function LeftRail({
 								aria-current={
 									isRouteActive(navigation?.currentPath, item.route) ? "page" : undefined
 								}
-								className={cn("lework-nav-item", leftRailCollapsed && "justify-center")}
-								title={leftRailCollapsed ? item.label : undefined}
+								className="lework-nav-item"
 							>
 								<span className="lework-nav-icon">{item.icon}</span>
-								<span className={cn("flex-1 truncate font-medium", leftRailCollapsed && "hidden")}>
-									{item.label}
-								</span>
+								<span className="flex-1 truncate font-medium">{item.label}</span>
 							</button>
 						))}
 					</div>
 				</nav>
+				<div ref={slotRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
 			</div>
 
 			<div className="lework-sidebar-footer shrink-0 space-y-1">
@@ -317,15 +324,12 @@ export function LeftRail({
 					onClick={() => navigation?.goToRoute("settings")}
 					data-active={isRouteActive(navigation?.currentPath, "settings")}
 					aria-current={isRouteActive(navigation?.currentPath, "settings") ? "page" : undefined}
-					className={cn("lework-nav-item", leftRailCollapsed && "justify-center")}
-					title={leftRailCollapsed ? "设置" : undefined}
+					className="lework-nav-item"
 				>
 					<span className="lework-nav-icon">
 						<Settings className="size-5" />
 					</span>
-					<span className={cn("flex-1 truncate font-medium", leftRailCollapsed && "hidden")}>
-						设置
-					</span>
+					<span className="flex-1 truncate font-medium">设置</span>
 				</button>
 				{account ? <div className="min-w-0">{account}</div> : null}
 			</div>
@@ -339,6 +343,7 @@ export function LeftRail({
 				aria-valuemax={LEFT_RAIL_MAX_WIDTH}
 				aria-valuenow={leftRailWidth}
 				onPointerDown={handleResizePointerDown}
+				onDoubleClick={() => setLeftRailWidth(LEFT_RAIL_DEFAULT_WIDTH)}
 				onKeyDown={(event) => {
 					if (event.key === "ArrowLeft") setLeftRailWidth(leftRailWidth - 8);
 					if (event.key === "ArrowRight") setLeftRailWidth(leftRailWidth + 8);

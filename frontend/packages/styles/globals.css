@@ -926,71 +926,9 @@ html.dark {
 		background: color-mix(in srgb, var(--lework-sidebar-border) 78%, transparent);
 	}
 
+	/* 收起是真正的 0 宽，边框不能再留 1px；其余收起态样式已随图标轨一起删除。 */
 	.lework-sidebar[data-collapsed="true"] {
-		padding-inline: 0;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-brand {
-		height: auto;
-		flex-direction: column;
-		justify-content: flex-start;
-		gap: 6px;
-		padding-inline: 10px;
-		margin-bottom: 6px;
-		align-items: center;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-brand-main {
-		width: auto;
-		height: 40px;
-		justify-content: center;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-sidebar-toggle {
-		position: static;
-		height: 28px;
-		width: 44px;
-		transform: none;
-		justify-content: center;
-		flex-shrink: 0;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-nav {
-		padding-inline: 10px;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-sidebar-expandable {
-		display: none;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-nav-section-label {
-		padding-inline: 0;
-		text-align: center;
-		letter-spacing: 0.05em;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-profile-trigger {
-		width: 100%;
-		justify-content: center;
-		align-self: stretch;
-		padding: 12px;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-profile-trigger:hover,
-	.lework-sidebar[data-collapsed="true"] .lework-profile-trigger:focus-visible,
-	.lework-sidebar[data-collapsed="true"] .lework-profile-trigger[aria-expanded="true"] {
-		/* 收起态头像不显示悬停底色，避免狭窄容器中出现上下凸起的视觉阴影。 */
-		background: transparent;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-sidebar-footer {
-		display: flex;
-		justify-content: center;
-		padding: 16px 8px 0;
-	}
-
-	.lework-sidebar[data-collapsed="true"] .lework-sidebar-resize-handle {
-		cursor: default;
+		border-right-width: 0;
 	}
 }
 
