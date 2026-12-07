@@ -10,6 +10,11 @@ afterEach(() => {
 });
 
 describe("Composer", () => {
+	it("进入页面即聚焦输入框", () => {
+		render(<Composer onSend={async () => undefined} />);
+		expect(screen.getByRole("textbox")).toHaveFocus();
+	});
+
 	it("只有附件也能发送", async () => {
 		const onSend = vi.fn(async () => undefined);
 		render(<Composer onSend={onSend} nodeConnected streamConnected />);

@@ -42,7 +42,6 @@ export interface ComposerProps {
 	interrupting?: boolean;
 	nodeConnected?: boolean;
 	streamConnected?: boolean;
-	autoFocus?: boolean;
 	catalog?: Catalog;
 	catalogLoading?: boolean;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
@@ -60,7 +59,6 @@ export function Composer({
 	interrupting,
 	nodeConnected,
 	streamConnected,
-	autoFocus,
 	catalog,
 	catalogLoading,
 	onSendCommand,
@@ -75,9 +73,11 @@ export function Composer({
 
 	// 切换会话时丢弃已选附件，避免把上一个会话的文件传进新会话目录；
 	// 文字按会话恢复草稿（附件是 File 对象，不落盘）。
+	// 顺带聚焦输入框：进入页面或换会话后可以直接打字，不用先点一下。
 	useEffect(() => {
 		setFiles([]);
 		setText(readDraft(resetKey));
+		textareaRef.current?.focus();
 	}, [resetKey]);
 
 	const submit = async () => {
@@ -180,7 +180,6 @@ export function Composer({
 					className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
 					disabled={blocked}
 					aria-label={textareaLabel}
-					autoFocus={autoFocus}
 				/>
 				<div className="flex items-center justify-between gap-2 px-1">
 					<div className="flex min-w-0 items-center gap-1">
