@@ -66,6 +66,8 @@ type sessionView struct {
 	ParentID   string          `json:"parentID,omitempty"`
 	Title      string          `json:"title,omitempty"`
 	UpdatedAt  string          `json:"updatedAt,omitempty"`
+	CreatedAt  string          `json:"createdAt,omitempty"`
+	Outcome    string          `json:"outcome,omitempty"`
 	Running    bool            `json:"running,omitempty"`
 	Engine     string          `json:"engine,omitempty"`
 	Model      json.RawMessage `json:"model,omitempty"`

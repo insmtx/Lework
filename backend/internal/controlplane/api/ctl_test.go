@@ -151,6 +151,9 @@ func TestCtlMetaReturnsNodeAndFeatures(t *testing.T) {
 	if !slices.Contains(meta.Features, ctlapi.FeatureSchedules) {
 		t.Fatalf("features = %v", meta.Features)
 	}
+	if !slices.Contains(meta.Features, ctlapi.FeatureTasks) {
+		t.Fatalf("features = %v, want %s", meta.Features, ctlapi.FeatureTasks)
+	}
 }
 
 func TestCtlMetaRejectsUnclaimedNode(t *testing.T) {
@@ -382,4 +385,63 @@ func TestCtlScheduleOutputRejectsRunFromAnotherNode(t *testing.T) {
 
 	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_1/output", "")
 	requireStatus(t, resp, http.StatusForbidden)
+}
+
+func TestCtlTasksFiltersAndSorts(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	rec, agent, conn, raw := env.claimNodeForUserWithAgent("n1", "u1")
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: rec.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: rec.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now},
+	}); err != nil {
+		t.Fatalf("seed project index: %v", err)
+	}
+	const sessions = `[
+		{"id":"old","title":"昨天的","projectID":"p1","outcome":"succeeded",
+		 "directory":"/w/p1","updatedAt":"2026-12-06T10:00:17.959Z"},
+		{"id":"new-a","title":"今天 A","projectID":"p1","outcome":"failed",
+		 "directory":"/w/p1","createdAt":"2026-12-07T11:16:08.967Z","updatedAt":"2026-12-07T11:54:11.284Z"},
+		{"id":"new-b","title":"今天 B","projectID":"p2","outcome":"succeeded",
+		 "directory":"/w/p2","createdAt":"2026-12-07T10:40:00Z","updatedAt":"2026-12-07T10:41:40Z"},
+		{"id":"notime","title":"没有时间","projectID":"p1","directory":"/w/p1"}
+	]`
+
+	replyNextAgentRequest(agent, conn, sessions)
+	resp := env.serveWith("127.0.0.1:1", raw, "GET",
+		"/api/ctl/v1/tasks?since=2026-12-07T00:00:00%2B08:00&until=2026-12-08T00:00:00%2B08:00", "")
+	requireStatus(t, resp, http.StatusOK)
+	var tasks []ctlapi.Task
+	if err := json.Unmarshal(decodeCtlEnvelope(t, resp.Body.Bytes()).Data, &tasks); err != nil {
+		t.Fatalf("decode tasks: %v", err)
+	}
+	if len(tasks) != 2 || tasks[0].ID != "new-a" || tasks[1].ID != "new-b" {
+		t.Fatalf("tasks = %+v", tasks)
+	}
+	if tasks[0].ProjectKey != "p1" || tasks[0].Outcome != "failed" || tasks[0].CreatedAt.IsZero() {
+		t.Fatalf("task = %+v", tasks[0])
+	}
+
+	replyNextAgentRequest(agent, conn, sessions)
+	filtered := env.serveWith("127.0.0.1:1", raw, "GET",
+		"/api/ctl/v1/tasks?since=2026-12-07T00:00:00%2B08:00&until=2026-12-08T00:00:00%2B08:00&project=p1", "")
+	requireStatus(t, filtered, http.StatusOK)
+	var only []ctlapi.Task
+	if err := json.Unmarshal(decodeCtlEnvelope(t, filtered.Body.Bytes()).Data, &only); err != nil {
+		t.Fatalf("decode filtered: %v", err)
+	}
+	if len(only) != 1 || only[0].ID != "new-a" {
+		t.Fatalf("filtered = %+v", only)
+	}
+}
+
+func TestCtlTasksRejectsBadWindowAndProject(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	_, raw := env.claimNodeForUser("n1", "u1")
+
+	bad := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?since=yesterday", "")
+	requireStatus(t, bad, http.StatusBadRequest)
+
+	missing := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?project=nope", "")
+	requireStatus(t, missing, http.StatusNotFound)
 }

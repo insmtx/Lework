@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 var ctlScopes = []string{
 	string(authz.CtlNodeRead),
 	string(authz.CtlProjectRead),
+	string(authz.CtlTaskRead),
 	string(authz.CtlScheduleRead),
 	string(authz.CtlScheduleWrite),
 	string(authz.CtlScheduleRun),
@@ -34,6 +36,7 @@ var ctlFeatures = []string{
 	ctlapi.FeatureRun,
 	ctlapi.FeatureRuns,
 	ctlapi.FeatureOutput,
+	ctlapi.FeatureTasks,
 }
 
 // RegisterCtl 挂载节点凭证认证的 ctl 路由。
@@ -44,6 +47,7 @@ func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ctl/v1/meta", a.ctl(a.handleCtlMeta))
 	mux.HandleFunc("GET /api/ctl/v1/node", a.ctl(a.handleCtlNode))
 	mux.HandleFunc("GET /api/ctl/v1/projects", a.ctl(a.handleCtlProjects))
+	mux.HandleFunc("GET /api/ctl/v1/tasks", a.ctl(a.handleCtlTasks))
 	mux.HandleFunc("GET /api/ctl/v1/schedules", a.ctl(a.handleCtlSchedules))
 	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleGet))
 	mux.HandleFunc("POST /api/ctl/v1/schedules", a.ctl(a.handleCtlScheduleCreate))
@@ -146,6 +150,111 @@ func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.
 		out = append(out, ctlapi.Project{Key: row.ProjectKey, Path: row.Canonical, VCS: row.VCS})
 	}
 	writeCtlData(w, out)
+}
+
+// handleCtlTasks 列出本节点在时间窗内更新过的顶层会话。
+//
+// 时间窗用绝对时间（RFC3339），由调用方按自己的时区算好「今天」；控制面不做
+// 时区推断，否则跨时区的 CLI 会拿到偏移一天的列表。
+func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlTaskRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	query := r.URL.Query()
+	since, err := ctlTimeBound(query.Get("since"))
+	if err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "since must be RFC3339")
+		return
+	}
+	until, err := ctlTimeBound(query.Get("until"))
+	if err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "until must be RFC3339")
+		return
+	}
+
+	project := strings.TrimSpace(query.Get("project"))
+	rows, err := a.store.ListProjectIndexByNode(r.Context(), p.NodeID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if project != "" && !ctlProjectKnown(rows, project) {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), p.NodeID, "session.list", sessionListParams{})
+	if err != nil {
+		writeCtlAgentError(w, err)
+		return
+	}
+	var views []sessionView
+	if len(result) > 0 && string(result) != "null" {
+		if err := json.Unmarshal(result, &views); err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+	}
+	annotateProjectKeys(views, rows)
+
+	tasks := make([]ctlapi.Task, 0, len(views))
+	for _, view := range views {
+		if project != "" && view.ProjectKey != project {
+			continue
+		}
+		updated, _ := time.Parse(time.RFC3339, view.UpdatedAt)
+		if !ctlInWindow(updated, since, until) {
+			continue
+		}
+		created, _ := time.Parse(time.RFC3339, view.CreatedAt)
+		tasks = append(tasks, ctlapi.Task{
+			ID:         view.ID,
+			Title:      view.Title,
+			ProjectKey: view.ProjectKey,
+			Directory:  view.Directory,
+			Engine:     view.Engine,
+			Outcome:    view.Outcome,
+			Running:    view.Running,
+			CreatedAt:  created,
+			UpdatedAt:  updated,
+		})
+	}
+	sort.SliceStable(tasks, func(i, j int) bool {
+		if tasks[i].UpdatedAt.IsZero() != tasks[j].UpdatedAt.IsZero() {
+			return tasks[j].UpdatedAt.IsZero()
+		}
+		return tasks[i].UpdatedAt.After(tasks[j].UpdatedAt)
+	})
+	writeCtlData(w, tasks)
+}
+
+// ctlTimeBound 解析可选的时间窗边界；空值表示该端不限。
+func ctlTimeBound(raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, raw)
+}
+
+// ctlInWindow 判断时间是否落在 [since, until)；零值边界表示不限。
+func ctlInWindow(at, since, until time.Time) bool {
+	if !since.IsZero() && at.Before(since) {
+		return false
+	}
+	if !until.IsZero() && !at.Before(until) {
+		return false
+	}
+	return true
+}
+
+func ctlProjectKnown(rows []store.ProjectIndex, key string) bool {
+	for _, row := range rows {
+		if row.ProjectKey == key {
+			return true
+		}
+	}
+	return false
 }
 
 // handleCtlSchedules 列出 owner 名下的计划，可按项目 key 过滤；last_run 一次查询补全。
