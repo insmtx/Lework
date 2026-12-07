@@ -5,7 +5,7 @@ import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRende
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
 import { useDisplayPreferences } from "../display-preferences";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
@@ -217,6 +217,8 @@ export function Conversation({
 }: ConversationProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
+	// 内容容器的尺寸观察器：图片、Markdown 重排等异步长高时继续贴底。
+	const contentObserver = useRef<ResizeObserver | null>(null);
 	const [atBottom, setAtBottom] = useState(true);
 	const { prefs } = useDisplayPreferences();
 
@@ -228,12 +230,34 @@ export function Conversation({
 		setAtBottom(true);
 	};
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: new items should scroll to bottom
-	useEffect(() => {
+	// 切换会话一律从最新一条开始，不继承上一个会话“上翻暂停跟随”的状态。
+	useLayoutEffect(() => {
+		stickToBottom.current = true;
+		setAtBottom(true);
+	}, [sessionID]);
+
+	// 内容（含流式文本）变化时在绘制前贴底，避免先闪一帧顶部再滚下去；
+	// 依赖 messages 本身而不是条数，流式增量不增加条数也要跟随。
+	useLayoutEffect(() => {
 		if (!stickToBottom.current) return;
 		const node = scrollRef.current;
 		if (node) node.scrollTop = node.scrollHeight;
-	}, [messages.length, permissions.length, forms.length]);
+	}, [sessionID, messages, permissions, forms]);
+
+	// jsdom（单测）没有 ResizeObserver；浏览器里用它兜住图片加载后的二次长高。
+	const observeContent = useCallback((node: HTMLDivElement | null) => {
+		contentObserver.current?.disconnect();
+		contentObserver.current = null;
+		if (!node || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => {
+			if (!stickToBottom.current) return;
+			const scroller = scrollRef.current;
+			if (scroller) scroller.scrollTop = scroller.scrollHeight;
+		});
+		observer.observe(node);
+		contentObserver.current = observer;
+	}, []);
+	useEffect(() => () => contentObserver.current?.disconnect(), []);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -264,7 +288,7 @@ export function Conversation({
 						</p>
 					</div>
 				) : (
-					<div className={cn(CONTENT_COLUMN, "flex flex-col gap-4")}>
+					<div ref={observeContent} className={cn(CONTENT_COLUMN, "flex flex-col gap-4")}>
 						{hasOlder ? (
 							<div className="flex justify-center">
 								<Button

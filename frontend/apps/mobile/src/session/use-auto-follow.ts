@@ -6,10 +6,13 @@ import type {
 	ScrollView,
 } from "react-native";
 
-import { bottomOffset, followOffset, isFarFromBottom, isNearBottom } from "./scroll";
+import { isFarFromBottom, isNearBottom } from "./scroll";
 
 /** 超过这段时间没有新的滚动事件，就认为用户这一次拖动/惯性已经结束。 */
 const GESTURE_IDLE_MS = 300;
+
+/** 程序化贴底后允许补滚的时长；超过就认为不是我们的滚动，不再干预。 */
+const FOLLOW_RETRY_MS = 500;
 
 /**
  * keepVisibleContent 交给 native 的 maintainVisibleContentPosition。
@@ -39,13 +42,15 @@ export interface AutoFollowHandlers {
  * 持续改变平均高度，spacer 就成倍伸缩，内容被顶上/顶下几十到几百像素，JS 再
  * 下一帧滚回来——表现就是来回跳。
  *
- * 贴底用 onContentSizeChange 给的真实内容高度算偏移，不用 scrollToEnd 的估算。
- * 首屏仍用 scrollToEnd：一次落到绝对底部，之后的内容增长交给真实高度逐帧追。
+ * 贴底统一交给 scrollToEnd：普通 ScrollView 的原生实现直接取内容高度，是精确
+ * 值；自己用「内容高度 − 视口高度」算，视口在转场、键盘、输入框长高时仍是旧值，
+ * 就会刚好差一截停在半路。
+ *
+ * 首屏/切会话/键盘变化时视口和内容可能分几帧才稳定，程序化贴底偶尔会被原生
+ * 夹短；滚动帧发现离底部仍远且刚才是我们发起的滚动时补一次，形成闭环。
  *
  * 跟随状态只看用户发起的手势帧（拖动与其惯性），程序化贴底产生的帧不参与判断。
  * 手势可能漏发结束事件，用 300ms 静默看门狗兜底。
- *
- * 贴底只向底部追：内容高度变小时不主动回滚，交给系统把偏移夹回新的底部。
  */
 export function useAutoFollow({
 	following,
@@ -59,8 +64,6 @@ export function useAutoFollow({
 	onAtBottom?: () => void;
 }) {
 	const listRef = useRef<ComponentRef<typeof ScrollView>>(null);
-	const contentHeight = useRef(0);
-	const viewportHeight = useRef(0);
 	// 离底部超过半屏时露出「回到底部」；滚动帧里更新，避免小幅上滑就弹按钮。
 	const [farFromBottom, setFarFromBottom] = useState(false);
 	// 同一帧内可能连续收到内容尺寸与滚动事件，同步镜像保证读到最新意图。
@@ -71,10 +74,9 @@ export function useAutoFollow({
 	// 是否处于用户发起的滚动（拖动或惯性）；只有这些帧能改变跟随意图。
 	const gesture = useRef(false);
 	const lastScrollAt = useRef(0);
-	// 最近一次已知的滚动位置（含程序化滚动），用来判断是否还需要往底部追。
-	const lastOffset = useRef(0);
-	// 下一次内容长过一屏时用 scrollToEnd 落到绝对底部（首屏与主动跳转）。
-	const wantBottom = useRef(false);
+	// 最近一次程序化贴底的时间：只在这之后很短的时间内补滚，避免把漏发
+	// 手势事件的用户滚动硬拽回底部。
+	const followRequestedAt = useRef(0);
 
 	// native 可能漏发 onScrollEndDrag，用「一段时间没有滚动事件」兜底解除手势状态。
 	const releaseStaleGesture = useCallback(() => {
@@ -84,23 +86,22 @@ export function useAutoFollow({
 		dragging.current = false;
 	}, []);
 
+	const scrollToEnd = useCallback(() => {
+		// 自动贴底不做动画：流式增量会让动画不断被重启，而且动画的中间帧
+		// 会被误当成用户滚动。瞬时落到底反而更稳。
+		listRef.current?.scrollToEnd({ animated: false });
+	}, []);
+
+	const scrollToLatest = useCallback(() => {
+		followRequestedAt.current = Date.now();
+		scrollToEnd();
+	}, [scrollToEnd]);
+
 	const applyScroll = useCallback(() => {
 		releaseStaleGesture();
 		if (!followingRef.current || dragging.current) return;
-		if (viewportHeight.current <= 0 || contentHeight.current <= 0) return;
-		// 内容长过一屏才消费：空列表和不足一屏的内容本来就贴着底部，不用滚。
-		if (wantBottom.current && contentHeight.current > viewportHeight.current) {
-			wantBottom.current = false;
-			listRef.current?.scrollToEnd({ animated: false });
-			return;
-		}
-		const target = bottomOffset(contentHeight.current, viewportHeight.current);
-		const next = followOffset(target, lastOffset.current);
-		if (next === null) return;
-		// 自动贴底不做动画：流式增量会让动画不断被重启，而且动画的中间帧
-		// 会被误当成用户滚动。瞬时落到底反而更稳。
-		listRef.current?.scrollTo({ y: next, animated: false });
-	}, [releaseStaleGesture]);
+		scrollToLatest();
+	}, [releaseStaleGesture, scrollToLatest]);
 
 	const applyFollowing = useCallback(
 		(next: boolean) => {
@@ -116,7 +117,6 @@ export function useAutoFollow({
 			// 先按上一帧的时间判断手势是否已经静默结束，再刷新时间戳。
 			releaseStaleGesture();
 			const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-			lastOffset.current = contentOffset.y;
 			lastScrollAt.current = Date.now();
 			const metrics = {
 				offsetY: contentOffset.y,
@@ -127,27 +127,31 @@ export function useAutoFollow({
 			setFarFromBottom(isFarFromBottom(metrics));
 			// 程序化贴底永远落在底部；首屏测量中的中间帧不能把跟随关掉。
 			if (gesture.current) applyFollowing(atBottom);
-			if (atBottom) onAtBottom?.();
+			if (atBottom) {
+				onAtBottom?.();
+				return;
+			}
+			// 刚由程序发起过贴底却停在半路（视口还在变化、原生夹短），补一次；
+			// 不刷新计时，避免一直补不停。
+			if (
+				!gesture.current &&
+				!dragging.current &&
+				followingRef.current &&
+				Date.now() - followRequestedAt.current < FOLLOW_RETRY_MS
+			) {
+				scrollToEnd();
+			}
 		},
-		[applyFollowing, onAtBottom, releaseStaleGesture],
+		[applyFollowing, onAtBottom, releaseStaleGesture, scrollToEnd],
 	);
 
 	const handlers: AutoFollowHandlers = {
-		onContentSizeChange: (_width, height) => {
-			contentHeight.current = height;
-			applyScroll();
-		},
-		onLayout: (event) => {
-			viewportHeight.current = event.nativeEvent.layout.height;
-			// 键盘、旋转或输入框长高后重新贴底，但不打断用户正在进行的拖动。
-			applyScroll();
-		},
+		onContentSizeChange: () => applyScroll(),
+		onLayout: () => applyScroll(),
 		onScroll: handleScroll,
 		onScrollBeginDrag: () => {
 			dragging.current = true;
 			gesture.current = true;
-			// 用户已经接管滚动，别再把他往底部拽。
-			wantBottom.current = false;
 			lastScrollAt.current = Date.now();
 		},
 		onScrollEndDrag: () => {
@@ -174,22 +178,21 @@ export function useAutoFollow({
 		dragging.current = false;
 		gesture.current = false;
 		applyFollowing(true);
-		wantBottom.current = true;
 		setFarFromBottom(false);
-		applyScroll();
-	}, [applyFollowing, applyScroll]);
+		scrollToLatest();
+	}, [applyFollowing, scrollToLatest]);
 
 	/** reset 在切换会话时调用：恢复跟随，等首次内容长过后由尺寸事件落到底部。 */
 	const reset = useCallback(() => {
 		dragging.current = false;
 		gesture.current = false;
 		lastScrollAt.current = 0;
-		// 新会话的滚动位置未知，从 0 起算；首次内容尺寸事件会把它带到真正的底部。
-		lastOffset.current = 0;
-		wantBottom.current = true;
 		setFarFromBottom(false);
 		applyFollowing(true);
-	}, [applyFollowing]);
+		// 新会话可能和旧会话内容高度相同、收不到尺寸事件；先贴一次当前内容，
+		// 真正的消息到达后尺寸事件会再贴一次。
+		scrollToLatest();
+	}, [applyFollowing, scrollToLatest]);
 
 	return { listRef, handlers, follow, reset, farFromBottom };
 }

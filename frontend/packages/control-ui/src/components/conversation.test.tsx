@@ -167,6 +167,34 @@ describe("Conversation scroll to latest", () => {
 		renderConversation([{ id: "m1", role: "assistant", text: "第一条" }]);
 		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
 	});
+
+	it("消息条数不变、只有流式文本变长时仍贴底", () => {
+		const view = render(conversationNode("s1", [{ id: "m1", role: "assistant", text: "输" }]));
+		const log = screen.getByRole("log");
+		let height = 1000;
+		Object.defineProperty(log, "scrollHeight", { get: () => height, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+
+		height = 1400;
+		view.rerender(conversationNode("s1", [{ id: "m1", role: "assistant", text: "输出变长了" }]));
+
+		expect(log.scrollTop).toBe(1400);
+	});
+
+	it("切换会话时即使上一个会话上翻过也定位到末尾", async () => {
+		const view = render(conversationNode("s1", [{ id: "m1", role: "assistant", text: "旧会话" }]));
+		const log = screen.getByRole("log");
+		Object.defineProperty(log, "scrollHeight", { value: 1000, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 100;
+		fireEvent.scroll(log);
+		await screen.findByRole("button", { name: "回到最新" });
+
+		view.rerender(conversationNode("s2", [{ id: "m2", role: "assistant", text: "新会话" }]));
+
+		expect(log.scrollTop).toBe(1000);
+		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
 });
 
 describe("Conversation tool display", () => {
