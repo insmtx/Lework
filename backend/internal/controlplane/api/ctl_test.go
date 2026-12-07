@@ -52,6 +52,56 @@ func decodeCtlEnvelope(t *testing.T, raw []byte) ctlapi.Envelope {
 	return env
 }
 
+func TestCtlProjectsSkipsAliasRows(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "new", NodeID: node.ID, ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		{ProjectKey: "old", NodeID: node.ID, ProjectID: "old", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/projects", "")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.Code, resp.Body.String())
+	}
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	if !envelope.OK {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	var projects []ctlapi.Project
+	if err := json.Unmarshal(envelope.Data, &projects); err != nil {
+		t.Fatalf("decode projects: %v", err)
+	}
+	if len(projects) != 1 || projects[0].Key != "new" {
+		t.Fatalf("projects = %#v, want only the representative row", projects)
+	}
+}
+
+func TestSetPrimaryNodeRejectsAliasKey(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNode("node-a")
+	replyProjectListAndSessions(t, agent, conn, `[{"id":"new","canonical":"/w/repo"}]`, `[]`)
+	if httpRec := env.do(http.MethodGet, "/api/projects", ""); httpRec.Code != http.StatusOK {
+		t.Fatalf("prime projects: %d %s", httpRec.Code, httpRec.Body.String())
+	}
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "new", NodeID: rec.ID, ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		{ProjectKey: "old", NodeID: rec.ID, ProjectID: "old", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	alias := env.do(http.MethodPut, "/api/projects/old/primary-node", `{"node_id":"`+rec.ID+`"}`)
+	requireErrorCode(t, alias, http.StatusNotFound, "not_found")
+
+	real := env.do(http.MethodPut, "/api/projects/new/primary-node", `{"node_id":"`+rec.ID+`"}`)
+	requireStatus(t, real, http.StatusNoContent)
+}
+
 func TestCtlMetaRequiresNodeCredential(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	resp := env.serveWith("127.0.0.1:1", "", "GET", "/api/ctl/v1/meta", "")

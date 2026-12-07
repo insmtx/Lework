@@ -133,6 +133,9 @@ func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.
 		if row.NodeID != p.NodeID {
 			continue
 		}
+		if row.CardKey != "" && row.ProjectKey != row.CardKey {
+			continue // 别名行由代表行代表，避免同一路径出现两次
+		}
 		out = append(out, ctlapi.Project{Key: row.ProjectKey, Path: row.Canonical, VCS: row.VCS})
 	}
 	writeCtlData(w, out)

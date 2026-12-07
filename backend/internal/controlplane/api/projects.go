@@ -909,6 +909,9 @@ func (a *API) handleSetProjectPrimaryNode(w http.ResponseWriter, r *http.Request
 		if _, ok := visible[row.NodeID]; !ok {
 			continue
 		}
+		if row.CardKey != "" && row.ProjectKey != row.CardKey {
+			continue // 别名不是项目卡，不能作为偏好目标
+		}
 		if row.ProjectKey == key {
 			known = true
 			break
