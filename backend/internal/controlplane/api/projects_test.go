@@ -563,6 +563,81 @@ func TestCreateProjectMapsAgentError(t *testing.T) {
 // replyProjectListAndSessions 先回复项目列表，再回复会话列表。
 //
 // 控制面顺序发出这两个请求；只回第一个会让用例等到请求超时。
+func TestBuildProjectAlias(t *testing.T) {
+	t.Run("aliases share the representative card", func(t *testing.T) {
+		live := []projectRecord{
+			{ID: "new", Canonical: "/w/repo"},
+			{ID: "old", Canonical: "/w/repo"},
+		}
+		reps := []projectRecord{{ID: "new", Canonical: "/w/repo"}}
+		alias := buildProjectAlias(live, reps, nil)
+		for _, projectID := range []string{"new", "old"} {
+			key, ok := alias.keyFor(sessionRecord{ProjectID: projectID})
+			if !ok || key != "new" {
+				t.Fatalf("projectID %q -> %q,%v want new,true", projectID, key, ok)
+			}
+		}
+	})
+
+	t.Run("index-only canonical keeps its card", func(t *testing.T) {
+		index := []store.ProjectIndex{
+			{ProjectKey: "gone", ProjectID: "gone", Canonical: "/w/gone", CardKey: "gone"},
+			{ProjectKey: "gone-old", ProjectID: "gone-old", Canonical: "/w/gone", CardKey: "gone"},
+		}
+		alias := buildProjectAlias(nil, nil, index)
+		for _, projectID := range []string{"gone", "gone-old"} {
+			key, ok := alias.keyFor(sessionRecord{ProjectID: projectID})
+			if !ok || key != "gone" {
+				t.Fatalf("projectID %q -> %q,%v want gone,true", projectID, key, ok)
+			}
+		}
+	})
+
+	t.Run("legacy row without card_key is its own card", func(t *testing.T) {
+		index := []store.ProjectIndex{{ProjectKey: "solo", ProjectID: "solo", Canonical: "/w/solo"}}
+		alias := buildProjectAlias(nil, nil, index)
+		if key, ok := alias.keyFor(sessionRecord{ProjectID: "solo"}); !ok || key != "solo" {
+			t.Fatalf("got %q,%v want solo,true", key, ok)
+		}
+	})
+
+	t.Run("global uses the longest canonical prefix", func(t *testing.T) {
+		reps := []projectRecord{
+			{ID: "outer", Canonical: "/w/repo"},
+			{ID: "nested", Canonical: "/w/repo/sub"},
+		}
+		alias := buildProjectAlias(reps, reps, nil)
+		key, ok := alias.keyFor(sessionRecord{ProjectID: "global", Directory: "/w/repo/sub/x"})
+		if !ok || key != "nested" {
+			t.Fatalf("got %q,%v want nested,true", key, ok)
+		}
+	})
+
+	t.Run("sibling path is not a prefix", func(t *testing.T) {
+		reps := []projectRecord{{ID: "repo", Canonical: "/w/repository"}}
+		alias := buildProjectAlias(reps, reps, nil)
+		if _, ok := alias.keyFor(sessionRecord{ProjectID: "global", Directory: "/w/repo/sub"}); ok {
+			t.Fatal("want unresolved for sibling path")
+		}
+	})
+
+	t.Run("empty projectID falls back to directory", func(t *testing.T) {
+		reps := []projectRecord{{ID: "a", Canonical: "/w/repo"}}
+		alias := buildProjectAlias(reps, reps, nil)
+		key, ok := alias.keyFor(sessionRecord{Directory: "/w/repo/sub"})
+		if !ok || key != "a" {
+			t.Fatalf("got %q,%v want a,true", key, ok)
+		}
+	})
+
+	t.Run("unknown projectID is unresolved", func(t *testing.T) {
+		alias := buildProjectAlias(nil, nil, nil)
+		if _, ok := alias.keyFor(sessionRecord{ProjectID: "nope"}); ok {
+			t.Fatal("want unresolved")
+		}
+	})
+}
+
 func replyProjectListAndSessions(
 	t *testing.T,
 	agent *fakeAgent,

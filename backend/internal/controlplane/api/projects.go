@@ -193,6 +193,171 @@ func canonicalContains(root, dir string) bool {
 	return dir == root || strings.HasPrefix(dir, root+"/")
 }
 
+// canonicalCard 是一条「目录 → 代表卡 key」的映射，用于 global / 空 projectID
+// 按目录最长前缀落卡。
+type canonicalCard struct {
+	canonical string
+	key       string
+}
+
+// projectAlias 是「会话 → 项目卡 key」的解析表。
+//
+// 来源同时包含 live 项目与项目索引：live 覆盖新会话，索引兜底已从 project.list
+// 消失、但仍有会话引用的项目。projectID 精确命中优先；global 与空 projectID
+// 只能按目录最长前缀匹配。
+type projectAlias struct {
+	byProjectID    map[string]string
+	canonicalCards []canonicalCard
+}
+
+// buildProjectAlias 组合 live 项目与索引，得到完整别名表。
+//
+// liveReps 是 dedupeNodeProjects 的结果，决定同一 canonical 的代表卡；索引行
+// 只在 live 未覆盖该 canonical 时兜底，避免已删项目被旧索引永久复活。
+func buildProjectAlias(live, liveReps []projectRecord, index []store.ProjectIndex) projectAlias {
+	alias := projectAlias{byProjectID: make(map[string]string)}
+	canonicalKey := make(map[string]string)
+
+	for _, rep := range liveReps {
+		if rep.Canonical == "" {
+			continue
+		}
+		canonicalKey[rep.Canonical] = projectKeyOf(rep.ID, rep.Canonical)
+	}
+	for _, raw := range live {
+		if raw.Canonical == "" {
+			alias.byProjectID[raw.ID] = projectKeyOf(raw.ID, raw.Canonical)
+			continue
+		}
+		key, ok := canonicalKey[raw.Canonical]
+		if !ok {
+			key = projectKeyOf(raw.ID, raw.Canonical)
+		}
+		alias.byProjectID[raw.ID] = key
+	}
+
+	indexCard := make(map[string]indexCardPick)
+	for _, row := range index {
+		if row.Canonical != "" {
+			pickIndexCard(indexCard, row)
+		}
+	}
+	for canonical, pick := range indexCard {
+		if _, ok := canonicalKey[canonical]; !ok {
+			canonicalKey[canonical] = pick.cardKey
+		}
+	}
+
+	for _, row := range index {
+		if row.ProjectID == "" {
+			continue
+		}
+		if _, exists := alias.byProjectID[row.ProjectID]; exists {
+			continue
+		}
+		if key, ok := canonicalKey[row.Canonical]; ok && row.Canonical != "" {
+			alias.byProjectID[row.ProjectID] = key
+			continue
+		}
+		if row.CardKey != "" {
+			alias.byProjectID[row.ProjectID] = row.CardKey
+		} else {
+			alias.byProjectID[row.ProjectID] = row.ProjectKey
+		}
+	}
+
+	for canonical, key := range canonicalKey {
+		if canonical == "" {
+			continue
+		}
+		alias.canonicalCards = append(alias.canonicalCards, canonicalCard{canonical: canonical, key: key})
+	}
+	sort.Slice(alias.canonicalCards, func(i, j int) bool {
+		return len(alias.canonicalCards[i].canonical) > len(alias.canonicalCards[j].canonical)
+	})
+	return alias
+}
+
+// indexCardPick 是同一 canonical 在索引里的代表卡候选。
+type indexCardPick struct {
+	cardKey  string
+	hasCard  bool
+	lastSeen time.Time
+	project  string
+}
+
+// pickIndexCard 用确定性规则选代表行：显式 card_key 优先，其次 last_seen 最新，
+// 最后 project_key 最小。避免两个接口因 DB 返回顺序不同选出不同代表卡。
+func pickIndexCard(picks map[string]indexCardPick, row store.ProjectIndex) {
+	cardKey := row.CardKey
+	hasCard := cardKey != ""
+	if !hasCard {
+		cardKey = row.ProjectKey
+	}
+	project := row.ProjectKey
+	if project == "" {
+		project = projectKeyOf(row.ProjectID, row.Canonical)
+	}
+	candidate := indexCardPick{cardKey: cardKey, hasCard: hasCard, lastSeen: row.LastSeen, project: project}
+
+	current, ok := picks[row.Canonical]
+	if !ok || betterIndexCard(candidate, current) {
+		picks[row.Canonical] = candidate
+	}
+}
+
+func betterIndexCard(candidate, current indexCardPick) bool {
+	if candidate.hasCard != current.hasCard {
+		return candidate.hasCard
+	}
+	if !candidate.lastSeen.Equal(current.lastSeen) {
+		return candidate.lastSeen.After(current.lastSeen)
+	}
+	return candidate.project < current.project
+}
+
+// keyFor 返回会话所属项目卡的 key；无法解析时返回 false，交给客户端旧逻辑兜底。
+func (a projectAlias) keyFor(session sessionRecord) (string, bool) {
+	if session.ProjectID != "" && session.ProjectID != "global" {
+		key, ok := a.byProjectID[session.ProjectID]
+		return key, ok
+	}
+	directory := strings.TrimRight(session.Directory, "/")
+	if directory == "" {
+		return "", false
+	}
+	for _, card := range a.canonicalCards {
+		if canonicalContains(card.canonical, directory) {
+			return card.key, true
+		}
+	}
+	return "", false
+}
+
+// cardKeyByRawKey 把每个原始 projectKey 映射到它所属 canonical 的代表卡 key。
+//
+// 用于把去重前记录写进索引：别名行也带着代表卡 key，后续 /api/sessions 才能
+// 把任意历史 projectID 落回同一张卡。
+func cardKeyByRawKey(live, liveReps []projectRecord) map[string]string {
+	repKeyByCanonical := make(map[string]string, len(liveReps))
+	for _, rep := range liveReps {
+		if rep.Canonical == "" {
+			continue
+		}
+		repKeyByCanonical[rep.Canonical] = projectKeyOf(rep.ID, rep.Canonical)
+	}
+	out := make(map[string]string, len(live))
+	for _, raw := range live {
+		key := projectKeyOf(raw.ID, raw.Canonical)
+		if card, ok := repKeyByCanonical[raw.Canonical]; ok && raw.Canonical != "" {
+			out[key] = card
+		} else {
+			out[key] = key
+		}
+	}
+	return out
+}
+
 // sessionProjectKey 返回会话在本次 project.list 结果里对应的聚合键。
 //
 // 有真实 projectID 时按 ID 匹配；global 与没有 projectID 的引擎（dsh）只能
