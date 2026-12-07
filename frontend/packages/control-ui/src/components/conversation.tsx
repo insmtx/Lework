@@ -142,7 +142,7 @@ function MessageTurn({
 				<div className="rounded-2xl rounded-tl-sm border bg-card px-4 py-3 text-[15px] leading-relaxed shadow-sm md:text-sm">
 					<MarkdownRenderer
 						content={message.text}
-						className="[&_p:not(:first-child)]:mt-3 [&_p]:my-0"
+						className="markdown-body"
 						fileLinks={directory && onOpenFile ? { directory, onOpen: onOpenFile } : undefined}
 					/>
 				</div>

@@ -94,7 +94,10 @@ export function FilePreview({
 			) : null}
 			{markdown && file.encoding === "utf-8" ? (
 				<div className="min-h-0 flex-1 overflow-auto p-4">
-					<MarkdownRenderer content={file.content} className="text-sm leading-relaxed" />
+					<MarkdownRenderer
+						content={file.content}
+						className="markdown-body text-sm leading-relaxed"
+					/>
 				</div>
 			) : showImage ? (
 				<div className="m-auto max-h-full max-w-full overflow-auto p-4">

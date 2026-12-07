@@ -912,6 +912,181 @@ html.dark {
 	.lework-sidebar[data-collapsed="true"] {
 		border-right-width: 0;
 	}
+
+	/*
+	 * Markdown 正文：控制面会话回复与文件预览共用。
+	 * 颜色只用语义 token，跟随明暗主题；字号与行高继承外层。
+	 */
+	.markdown-body {
+		color: inherit;
+		overflow-wrap: anywhere;
+	}
+
+	.markdown-body > :first-child {
+		margin-top: 0;
+	}
+
+	.markdown-body > :last-child {
+		margin-bottom: 0;
+	}
+
+	.markdown-body p {
+		margin: 0 0 10px;
+	}
+
+	.markdown-body h1,
+	.markdown-body h2,
+	.markdown-body h3,
+	.markdown-body h4,
+	.markdown-body h5,
+	.markdown-body h6 {
+		margin: 18px 0 8px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: var(--lework-text-strong);
+	}
+
+	.markdown-body h1 {
+		font-size: 20px;
+	}
+
+	.markdown-body h2 {
+		font-size: 18px;
+	}
+
+	.markdown-body h3 {
+		font-size: 16px;
+	}
+
+	.markdown-body h4 {
+		font-size: 15px;
+	}
+
+	.markdown-body h5,
+	.markdown-body h6 {
+		font-size: 14px;
+		color: var(--lework-text-muted);
+	}
+
+	.markdown-body strong {
+		font-weight: 600;
+		color: var(--lework-text-strong);
+	}
+
+	.markdown-body a {
+		color: var(--lework-primary);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.markdown-body a:hover {
+		color: var(--lework-primary-strong);
+	}
+
+	.markdown-body ul,
+	.markdown-body ol {
+		margin: 0 0 10px;
+		padding-left: 1.4em;
+	}
+
+	.markdown-body ul {
+		list-style: disc;
+	}
+
+	.markdown-body ol {
+		list-style: decimal;
+	}
+
+	.markdown-body li {
+		margin: 3px 0;
+	}
+
+	.markdown-body li > ul,
+	.markdown-body li > ol {
+		margin: 0;
+	}
+
+	.markdown-body ul.contains-task-list {
+		list-style: none;
+		padding-left: 0;
+	}
+
+	.markdown-body li.task-list-item {
+		list-style: none;
+	}
+
+	.markdown-body li.task-list-item > input {
+		margin-right: 6px;
+		vertical-align: middle;
+	}
+
+	.markdown-body blockquote {
+		margin: 0 0 12px;
+		padding: 8px 12px;
+		border-left: 3px solid var(--lework-control-border);
+		border-radius: 8px;
+		background: var(--lework-surface-soft);
+		color: var(--lework-text-muted);
+	}
+
+	.markdown-body blockquote > :last-child {
+		margin-bottom: 0;
+	}
+
+	.markdown-body hr {
+		height: 1px;
+		margin: 16px 0;
+		border: 0;
+		background: var(--lework-control-border);
+	}
+
+	.markdown-body :not(pre) > code {
+		padding: 1px 5px;
+		border: 1px solid var(--lework-control-border);
+		border-radius: 4px;
+		background: var(--lework-surface-soft);
+		color: var(--lework-text-strong);
+		font-family: var(--font-mono);
+		font-size: 0.92em;
+	}
+
+	.markdown-table-wrap {
+		max-width: 100%;
+		margin: 0 0 12px;
+		overflow-x: auto;
+	}
+
+	.markdown-table-wrap table {
+		width: max-content;
+		min-width: 100%;
+		border-collapse: collapse;
+		font-size: 0.95em;
+	}
+
+	.markdown-table-wrap th,
+	.markdown-table-wrap td {
+		padding: 6px 10px;
+		border: 1px solid var(--lework-control-border);
+		text-align: left;
+		vertical-align: top;
+	}
+
+	.markdown-table-wrap th {
+		background: var(--lework-surface-soft);
+		color: var(--lework-text-strong);
+		font-weight: 600;
+	}
+
+	.markdown-body img {
+		max-width: 100%;
+		border-radius: 8px;
+	}
+
+	.markdown-body .katex-display {
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding: 2px 0;
+	}
 }
 
 [data-slot="center-canvas"] {
