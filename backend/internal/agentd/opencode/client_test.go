@@ -219,7 +219,7 @@ func TestPromptReturnsAdmissionID(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	receipt, err := New(srv.URL, srv.Client()).Prompt(context.Background(), "ses_1", "hi")
+	receipt, err := New(srv.URL, srv.Client()).Prompt(context.Background(), "ses_1", "hi", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,13 +231,42 @@ func TestPromptReturnsAdmissionID(t *testing.T) {
 	}
 }
 
+func TestPromptSendsSkills(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"data":{"id":"msg_admitted"}}`))
+	}))
+	defer srv.Close()
+
+	_, err := New(srv.URL, srv.Client()).Prompt(
+		context.Background(),
+		"ses_1",
+		"@brainstorming hi",
+		[]SkillRef{{ID: "brainstorming"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills, ok := gotBody["skills"].([]any)
+	if !ok || len(skills) != 1 {
+		t.Fatalf("skills = %#v", gotBody["skills"])
+	}
+	first, _ := skills[0].(map[string]any)
+	if first["id"] != "brainstorming" {
+		t.Fatalf("skill = %#v", first)
+	}
+}
+
 func TestPromptRejectsMissingAdmissionID(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":{"sessionID":"ses_1"}}`))
 	}))
 	defer srv.Close()
 
-	if _, err := New(srv.URL, srv.Client()).Prompt(context.Background(), "ses_1", "hi"); err == nil {
+	if _, err := New(srv.URL, srv.Client()).Prompt(context.Background(), "ses_1", "hi", nil); err == nil {
 		t.Fatal("expected error for a response without an admission id")
 	}
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Catalog } from "@lework/api";
+import type { Catalog, PromptSkill } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -57,7 +57,7 @@ interface SessionPanelProps {
 	streamConnected: boolean;
 	loadingMessages: boolean;
 	interrupting: boolean;
-	onSend: (text: string, files: File[]) => Promise<void>;
+	onSend: (text: string, files: File[], skills?: PromptSkill[]) => Promise<void>;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
 	catalog?: Catalog;
 	catalogLoading?: boolean;

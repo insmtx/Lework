@@ -686,6 +686,30 @@ describe("技能与命令目录", () => {
 			text: "HEAD",
 		});
 	});
+
+	it("sendPrompt 带上技能引用", async () => {
+		stubFetch(new Response(JSON.stringify("receipt"), { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.sendPrompt("n1", "s1", "@brainstorming 你好", "k1", [{ id: "brainstorming" }]);
+		const [url, init] = fetchMock.mock.calls[0] ?? [];
+		expect(url).toBe("https://cp.example/api/sessions/n1/s1/prompt");
+		expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+			text: "@brainstorming 你好",
+			idempotency_key: "k1",
+			skills: [{ id: "brainstorming" }],
+		});
+	});
+
+	it("sendPrompt 没有技能时保持旧请求体", async () => {
+		stubFetch(new Response(JSON.stringify("receipt"), { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.sendPrompt("n1", "s1", "你好", "k1");
+		const [, init] = fetchMock.mock.calls[0] ?? [];
+		expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+			text: "你好",
+			idempotency_key: "k1",
+		});
+	});
 });
 
 describe("节点模型配置", () => {

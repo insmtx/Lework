@@ -100,7 +100,9 @@ func (stubOpenCode) RenameSession(context.Context, string, string) error { retur
 
 func (stubOpenCode) DeleteSession(context.Context, string) error { return nil }
 
-func (stubOpenCode) Prompt(context.Context, string, string) (string, error) { return "", nil }
+func (stubOpenCode) Prompt(context.Context, string, string, []opencode.SkillRef) (string, error) {
+	return "", nil
+}
 
 func (stubOpenCode) Command(context.Context, string, string, string) error { return nil }
 

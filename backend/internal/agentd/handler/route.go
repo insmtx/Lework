@@ -105,7 +105,12 @@ func (h *Handler) routeTask(ctx context.Context, p TaskRouteParams) TaskRouteRes
 		h.untrackRouterSession(session.ID)
 	}()
 
-	if _, err := h.opencode.Prompt(ctx, session.ID, routePrompt(p.Text, p.Directory, candidates)); err != nil {
+	if _, err := h.opencode.Prompt(
+		ctx,
+		session.ID,
+		routePrompt(p.Text, p.Directory, candidates),
+		nil,
+	); err != nil {
 		return inbox
 	}
 	if err := h.opencode.Wait(ctx, session.ID); err != nil {

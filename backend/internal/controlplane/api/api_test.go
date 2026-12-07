@@ -949,6 +949,26 @@ func TestAPISessionPrompt(t *testing.T) {
 	})
 }
 
+func TestAPISessionPromptForwardsSkills(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNode("dev-box")
+
+	got := replyOK(t, agent, conn, `{"accepted":true}`)
+	httpRec := env.do(http.MethodPost, "/api/sessions/"+rec.ID+"/ses_1/prompt",
+		`{"text":"@brainstorming hi","idempotency_key":"key-1","skills":[{"id":"brainstorming"}]}`)
+	requireStatus(t, httpRec, http.StatusOK)
+
+	frame := waitFrame(t, got)
+	params := decodeParamsInto[struct {
+		Skills []struct {
+			ID string `json:"id"`
+		} `json:"skills"`
+	}](t, frame)
+	if len(params.Skills) != 1 || params.Skills[0].ID != "brainstorming" {
+		t.Fatalf("skills = %#v", params.Skills)
+	}
+}
+
 func TestAPINodeCatalogForwardsDirectory(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, agent, conn := env.addNodeWithCapabilities("dev-box", []string{"catalog.list"})

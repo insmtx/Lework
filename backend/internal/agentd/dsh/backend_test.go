@@ -443,7 +443,7 @@ func TestInterruptAndPrompt(t *testing.T) {
 	if err != nil || !result.Interrupted {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
-	receipt, err := b.Prompt(context.Background(), "session-1", "hi")
+	receipt, err := b.Prompt(context.Background(), "session-1", "hi", nil)
 	if err != nil || receipt != "" {
 		t.Fatalf("receipt = %q, err = %v", receipt, err)
 	}

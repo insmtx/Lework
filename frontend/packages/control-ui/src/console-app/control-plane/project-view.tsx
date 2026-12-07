@@ -1,5 +1,6 @@
 "use client";
 
+import type { PromptSkill } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import {
@@ -200,7 +201,12 @@ export function ProjectView({
 		}
 	};
 
-	const send = async (text: string, files: File[], commandName?: string) => {
+	const send = async (
+		text: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => {
 		if (!resolved) throw new Error("没有可用的节点");
 		const session = await createSessionAndSend(client, {
 			nodeID: resolved.node.node_id,
@@ -211,6 +217,7 @@ export function ProjectView({
 			engine: engineForSend,
 			commandName,
 			model: model ?? undefined,
+			skills,
 		});
 		sendKey.current = newIdempotencyKey();
 		refresh();
@@ -382,7 +389,7 @@ export function ProjectView({
 					</div>
 					<Composer
 						onSend={send}
-						onSendCommand={(name, text, files) => send(text, files, name)}
+						onSendCommand={(name, text, files) => send(text, files, undefined, name)}
 						catalog={catalog}
 						catalogLoading={catalogLoading}
 						nodeConnected={resolved?.online ?? false}

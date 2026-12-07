@@ -48,7 +48,7 @@ type OpenCodeAPI interface {
 	CreateSession(ctx context.Context, directory string) (opencode.Session, error)
 	RenameSession(ctx context.Context, sessionID, title string) error
 	DeleteSession(ctx context.Context, sessionID string) error
-	Prompt(ctx context.Context, sessionID, text string) (string, error)
+	Prompt(ctx context.Context, sessionID, text string, skills []opencode.SkillRef) (string, error)
 	Command(ctx context.Context, sessionID, name, text string) error
 	ListSkills(ctx context.Context, directory string) ([]opencode.Skill, error)
 	ListCommands(ctx context.Context, directory string) ([]opencode.Command, error)
@@ -149,9 +149,10 @@ type SessionDeleteParams struct {
 // SessionPromptParams are the parameters for session.prompt. IdempotencyKey is
 // mandatory so a control-plane retry cannot submit the same prompt twice.
 type SessionPromptParams struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	IdempotencyKey string `json:"idempotency_key"`
+	SessionID      string              `json:"session_id"`
+	Text           string              `json:"text"`
+	IdempotencyKey string              `json:"idempotency_key"`
+	Skills         []opencode.SkillRef `json:"skills,omitempty"`
 }
 
 // SessionMessagesParams are the parameters for session.messages. Limit is
@@ -888,7 +889,7 @@ func (h *Handler) prompt(ctx context.Context, params json.RawMessage) (any, erro
 	key := p.SessionID + "\x00" + p.IdempotencyKey
 	backend := h.sessionEngine(p.SessionID)
 	receipt, err := h.idempotency.do(ctx, key, func(admitCtx context.Context) (string, error) {
-		return backend.Prompt(admitCtx, p.SessionID, p.Text)
+		return backend.Prompt(admitCtx, p.SessionID, p.Text, p.Skills)
 	})
 	if err != nil {
 		// Failures are deliberately not cached: the control plane may retry

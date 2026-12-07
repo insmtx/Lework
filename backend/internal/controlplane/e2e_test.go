@@ -295,7 +295,7 @@ func (c *countingOpenCode) CreateSession(_ context.Context, directory string) (o
 }
 
 // Prompt 记录调用次数并返回固定回执。
-func (c *countingOpenCode) Prompt(context.Context, string, string) (string, error) {
+func (c *countingOpenCode) Prompt(context.Context, string, string, []opencode.SkillRef) (string, error) {
 	c.prompts.Add(1)
 	return e2eReceipt, nil
 }

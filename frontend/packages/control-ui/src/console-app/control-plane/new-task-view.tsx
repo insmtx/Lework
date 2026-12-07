@@ -1,5 +1,6 @@
 "use client";
 
+import type { PromptSkill } from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	Dialog,
@@ -312,7 +313,12 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 		}
 	};
 
-	const send = async (text: string, files: File[], commandName?: string) => {
+	const send = async (
+		text: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => {
 		if (!selectedNodeID || !directory) throw new Error("这台电脑没有可写的工作目录");
 		const session = await createSessionAndSend(client, {
 			nodeID: selectedNodeID,
@@ -323,6 +329,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 			engine: engineForSend,
 			commandName,
 			model: model ?? undefined,
+			skills,
 		});
 		sendKey.current = newIdempotencyKey();
 		setPendingProject(null);
@@ -505,7 +512,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 
 					<Composer
 						onSend={send}
-						onSendCommand={(name, text, files) => send(text, files, name)}
+						onSendCommand={(name, text, files) => send(text, files, undefined, name)}
 						catalog={catalog}
 						catalogLoading={catalogLoading}
 						nodeConnected={canSend}

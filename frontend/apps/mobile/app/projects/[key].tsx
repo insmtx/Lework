@@ -1,4 +1,4 @@
-import { type ModelOption, type ModelRef, parseCommand } from "@lework/api";
+import { type ModelOption, type ModelRef, parseCommand, parseSkillMentions } from "@lework/api";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -256,6 +256,7 @@ export default function ProjectScreen() {
 				effectiveEngine,
 				command?.name,
 				model,
+				command ? [] : parseSkillMentions(text, catalog?.skills ?? []),
 			);
 			await store.save({ projectKey: scopeProjectKey, nodeID: scopeNodeID }, "");
 			setDraft("");

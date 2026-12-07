@@ -1,7 +1,7 @@
 "use client";
 
-import type { Catalog } from "@lework/api";
-import { applyCommandToken, parseCommand, skillToken } from "@lework/api";
+import type { Catalog, PromptSkill } from "@lework/api";
+import { applyCommandToken, parseCommand, parseSkillMentions, skillToken } from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
 import { Textarea } from "@lework/ui/components/ui/textarea";
 import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
@@ -31,7 +31,7 @@ function writeDraft(key: string | undefined, value: string): void {
 }
 
 export interface ComposerProps {
-	onSend: (text: string, files: File[]) => Promise<void>;
+	onSend: (text: string, files: File[], skills?: PromptSkill[]) => Promise<void>;
 	disabled?: boolean;
 	disabledReason?: string;
 	placeholder?: string;
@@ -88,7 +88,11 @@ export function Composer({
 		try {
 			const parsed = onSendCommand ? parseCommand(value, catalog?.commands ?? []) : null;
 			if (parsed) await onSendCommand?.(parsed.name, parsed.rest, files);
-			else await onSend(value, files);
+			else {
+				const skills = parseSkillMentions(value, catalog?.skills ?? []);
+				if (skills.length) await onSend(value, files, skills);
+				else await onSend(value, files);
+			}
 			setText("");
 			setFiles([]);
 			writeDraft(resetKey, "");

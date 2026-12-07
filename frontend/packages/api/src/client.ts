@@ -30,6 +30,7 @@ import type {
 	PersistentTerminal,
 	ProjectCreateResult,
 	ProjectSummary,
+	PromptSkill,
 	Schedule,
 	ScheduleInput,
 	SchedulePatch,
@@ -118,7 +119,13 @@ export interface ApiClient {
 		cursor?: string,
 		limit?: number,
 	): Promise<MessagePage>;
-	sendPrompt(node: string, session: string, text: string, idempotencyKey: string): Promise<string>;
+	sendPrompt(
+		node: string,
+		session: string,
+		text: string,
+		idempotencyKey: string,
+		skills?: PromptSkill[],
+	): Promise<string>;
 	sendCommand(node: string, session: string, name: string, text: string): Promise<unknown>;
 	listCatalog(node: string, directory: string): Promise<Catalog>;
 	listNodeModels(
@@ -419,12 +426,16 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			return Array.isArray(body) ? { messages: body } : body;
 		},
 
-		sendPrompt: (node, session, text, idempotencyKey) =>
+		sendPrompt: (node, session, text, idempotencyKey, skills) =>
 			request<string>(
 				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/prompt`,
 				{
 					method: "POST",
-					body: JSON.stringify({ text, idempotency_key: idempotencyKey }),
+					body: JSON.stringify({
+						text,
+						idempotency_key: idempotencyKey,
+						...(skills?.length ? { skills } : {}),
+					}),
 				},
 			),
 

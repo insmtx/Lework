@@ -1,6 +1,6 @@
 "use client";
 
-import type { Catalog } from "@lework/api";
+import type { Catalog, PromptSkill } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -23,7 +23,7 @@ interface ConversationProps {
 	messages: Message[];
 	permissions: PermissionRequest[];
 	forms: PendingForm[];
-	onSend: (text: string, files: File[]) => Promise<void>;
+	onSend: (text: string, files: File[], skills?: PromptSkill[]) => Promise<void>;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
 	catalog?: Catalog;
 	catalogLoading?: boolean;

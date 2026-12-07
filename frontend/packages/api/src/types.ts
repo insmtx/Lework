@@ -481,3 +481,8 @@ export interface Catalog {
 	skills: SkillInfo[];
 	commands: CommandInfo[];
 }
+
+/** PromptSkill 是随 prompt 一起提交的技能引用；OpenCode V2 靠它加载技能正文。 */
+export interface PromptSkill {
+	id: string;
+}

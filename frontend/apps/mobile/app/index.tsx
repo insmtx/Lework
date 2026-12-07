@@ -4,6 +4,7 @@ import {
 	type ModelOption,
 	type ModelRef,
 	parseCommand,
+	parseSkillMentions,
 } from "@lework/api";
 import { router } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -576,6 +577,7 @@ export default function HomeScreen() {
 					effectiveEngine,
 					command?.name,
 					model,
+					command ? [] : parseSkillMentions(text, catalog?.skills ?? []),
 				);
 				await store.save(HOME_DRAFT_SCOPE, "");
 				setDraft("");

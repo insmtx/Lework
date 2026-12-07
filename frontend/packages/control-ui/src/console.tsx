@@ -1,5 +1,6 @@
 "use client";
 
+import type { PromptSkill } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useEffect, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
@@ -373,7 +374,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setMobilePane("list");
 	};
 
-	const send = async (text: string, files: File[]) => {
+	const send = async (text: string, files: File[], skills?: PromptSkill[]) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		const directory = selectedSession?.directory;
 		if (!directory) throw new Error("会话没有工作目录");
@@ -387,6 +388,8 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 				? crypto.randomUUID()
 				: `${Date.now()}-${Math.random()}`,
 			files,
+			undefined,
+			skills,
 		);
 		if (workspace.markedArchivedOf(selectedNodeID, selectedSessionID)) {
 			workspace.toggleArchived(selectedNodeID, selectedSessionID);

@@ -30,10 +30,16 @@ type sessionRenameRequest struct {
 	Title string `json:"title"`
 }
 
+// promptSkill 是请求体里的技能引用，与 OpenCode V2 的 skills 字段同形。
+type promptSkill struct {
+	ID string `json:"id"`
+}
+
 // promptRequest 是 POST .../prompt 的请求体。
 type promptRequest struct {
-	Text           string `json:"text"`
-	IdempotencyKey string `json:"idempotency_key"`
+	Text           string        `json:"text"`
+	IdempotencyKey string        `json:"idempotency_key"`
+	Skills         []promptSkill `json:"skills,omitempty"`
 }
 
 // sessionCommandRequest 是 POST .../command 的请求体；text 允许为空。
@@ -123,9 +129,10 @@ type sessionDeleteParams struct {
 }
 
 type sessionPromptParams struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	IdempotencyKey string `json:"idempotency_key"`
+	SessionID      string        `json:"session_id"`
+	Text           string        `json:"text"`
+	IdempotencyKey string        `json:"idempotency_key"`
+	Skills         []promptSkill `json:"skills,omitempty"`
 }
 
 // sessionCommandParams 对应 agentd 的 session.command。
@@ -475,6 +482,7 @@ func (a *API) handleSessionPrompt(w http.ResponseWriter, r *http.Request) {
 			SessionID:      r.PathValue("sessionID"),
 			Text:           req.Text,
 			IdempotencyKey: req.IdempotencyKey,
+			Skills:         req.Skills,
 		})
 	if err != nil {
 		a.writeAgentError(w, err)

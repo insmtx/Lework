@@ -270,7 +270,11 @@ func (b *Backend) DeleteSession(ctx context.Context, sessionID string) error {
 // Prompt starts a text turn and returns its id. The turn is remembered only
 // after app-server accepts it, so a rejected prompt never leaves a stale id for
 // Interrupt to target.
-func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, error) {
+func (b *Backend) Prompt(
+	ctx context.Context,
+	sessionID, text string,
+	_ []opencode.SkillRef,
+) (string, error) {
 	const method = "turn/start"
 	b.mu.Lock()
 	model := b.selectedModels[sessionID]

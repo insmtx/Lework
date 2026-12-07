@@ -24,7 +24,7 @@ type SessionBackend interface {
 	CreateSession(ctx context.Context, directory string) (opencode.Session, error)
 	RenameSession(ctx context.Context, sessionID, title string) error
 	DeleteSession(ctx context.Context, sessionID string) error
-	Prompt(ctx context.Context, sessionID, text string) (string, error)
+	Prompt(ctx context.Context, sessionID, text string, skills []opencode.SkillRef) (string, error)
 	Messages(ctx context.Context, sessionID string, limit int, cursor string) (opencode.MessagePage, error)
 	SessionDiff(ctx context.Context, sessionID, from, to string, contextLines int) ([]opencode.FileDiff, error)
 	Interrupt(ctx context.Context, sessionID string, resume bool) (opencode.InterruptResult, error)

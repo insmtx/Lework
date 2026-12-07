@@ -26,6 +26,7 @@ type fakeOpenCode struct {
 
 	promptSessionID string
 	promptText      string
+	promptSkills    []opencode.SkillRef
 	promptReceipt   string
 	promptErr       error
 
@@ -245,10 +246,15 @@ func (f *fakeOpenCode) DeleteSession(_ context.Context, sessionID string) error 
 	return nil
 }
 
-func (f *fakeOpenCode) Prompt(_ context.Context, sessionID, text string) (string, error) {
+func (f *fakeOpenCode) Prompt(
+	_ context.Context,
+	sessionID, text string,
+	skills []opencode.SkillRef,
+) (string, error) {
 	f.prompts++
 	f.promptSessionID = sessionID
 	f.promptText = text
+	f.promptSkills = skills
 	if f.promptErr != nil {
 		return "", f.promptErr
 	}
@@ -455,6 +461,22 @@ func TestPromptIdempotency(t *testing.T) {
 	}
 }
 
+func TestPromptForwardsSkills(t *testing.T) {
+	oc := &fakeOpenCode{}
+	h := New(oc, fakeSupervisor{})
+	params := json.RawMessage(
+		`{"session_id":"ses_1","text":"@brainstorming hi","idempotency_key":"k1",` +
+			`"skills":[{"id":"brainstorming"}]}`,
+	)
+
+	if _, err := h.Handle(context.Background(), "session.prompt", params); err != nil {
+		t.Fatal(err)
+	}
+	if len(oc.promptSkills) != 1 || oc.promptSkills[0].ID != "brainstorming" {
+		t.Fatalf("prompt skills = %#v, want brainstorming", oc.promptSkills)
+	}
+}
+
 func TestPromptIdempotencySeparatesSessions(t *testing.T) {
 	oc := &fakeOpenCode{}
 	h := New(oc, fakeSupervisor{})
@@ -520,7 +542,7 @@ type blockingOpenCode struct {
 	err     error
 }
 
-func (f *blockingOpenCode) Prompt(_ context.Context, _, _ string) (string, error) {
+func (f *blockingOpenCode) Prompt(_ context.Context, _, _ string, _ []opencode.SkillRef) (string, error) {
 	atomic.AddInt32(&f.calls, 1)
 	f.entered <- struct{}{}
 	<-f.release

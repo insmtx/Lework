@@ -462,7 +462,7 @@ func TestBackendPrompt(t *testing.T) {
 		return TurnStartResponse{Turn: Turn{ID: "turn_1", Status: "inProgress"}}, nil
 	})
 
-	turnID, err := backend.Prompt(ctx, "th_1", "hello")
+	turnID, err := backend.Prompt(ctx, "th_1", "hello", nil)
 	if err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
@@ -503,7 +503,7 @@ func TestBackendPromptErrorSkipsActiveTurn(t *testing.T) {
 		return struct{}{}, nil
 	})
 
-	turnID, err := backend.Prompt(ctx, "th_1", "hello")
+	turnID, err := backend.Prompt(ctx, "th_1", "hello", nil)
 	if err == nil {
 		t.Fatal("prompt error = nil, want failure")
 	}
@@ -699,7 +699,7 @@ func TestBackendInterruptActive(t *testing.T) {
 		return struct{}{}, nil
 	})
 
-	if _, err := backend.Prompt(ctx, "th_1", "hello"); err != nil {
+	if _, err := backend.Prompt(ctx, "th_1", "hello", nil); err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
 
@@ -923,7 +923,7 @@ func TestBackendReconnectReplaysPendingApprovalAndThread(t *testing.T) {
 	client.reconnectInitial.Store(int64(10 * time.Millisecond))
 	fs.awaitConnected(t, 2*time.Second) // drain the initial connection signal
 
-	if _, err := backend.Prompt(ctx, "th_2", "hi"); err != nil {
+	if _, err := backend.Prompt(ctx, "th_2", "hi", nil); err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
 
@@ -980,7 +980,7 @@ func TestBackendTurnCompletedClearsActiveTurn(t *testing.T) {
 		t.Fatalf("subscribe: %v", err)
 	}
 
-	if _, err := backend.Prompt(ctx, "th_1", "hello"); err != nil {
+	if _, err := backend.Prompt(ctx, "th_1", "hello", nil); err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
 	fs.sendNotification("turn/completed", TurnEvent{
@@ -1118,7 +1118,7 @@ func TestSelectSessionModelMakesNextTurnUseModel(t *testing.T) {
 	if err := backend.SelectSessionModel(ctx, "th-1", "", "gpt-x"); err != nil {
 		t.Fatalf("select model: %v", err)
 	}
-	if _, err := backend.Prompt(ctx, "th-1", "hi"); err != nil {
+	if _, err := backend.Prompt(ctx, "th-1", "hi", nil); err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
 

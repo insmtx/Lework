@@ -164,7 +164,7 @@ func TestRealOpenCode(t *testing.T) {
 	// block with no one to answer it and the execution event could be missed.
 	watch := startEventWatcher(ctx, client, session.ID)
 
-	receipt, err := client.Prompt(ctx, session.ID, promptText)
+	receipt, err := client.Prompt(ctx, session.ID, promptText, nil)
 	if err != nil {
 		watch.Stop()
 		t.Fatalf("prompt: %v", err)

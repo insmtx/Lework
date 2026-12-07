@@ -299,7 +299,11 @@ func (b *Backend) markArchived(id string) {
 }
 
 // Prompt 把文本消息排入会话；DSH 不回 message id，回执有意留空。
-func (b *Backend) Prompt(ctx context.Context, sessionID, text string) (string, error) {
+func (b *Backend) Prompt(
+	ctx context.Context,
+	sessionID, text string,
+	_ []opencode.SkillRef,
+) (string, error) {
 	if err := b.client.Prompt(ctx, sessionID, text); err != nil {
 		return "", err
 	}

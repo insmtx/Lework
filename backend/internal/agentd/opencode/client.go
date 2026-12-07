@@ -264,10 +264,15 @@ func (c *Client) CreateSession(ctx context.Context, directory string) (Session, 
 // Prompt admits text into a session asynchronously and returns the ID of the
 // admitted inbox item. Admission only means the prompt was queued; the reply
 // text must be read back with Messages once the session goes idle.
-func (c *Client) Prompt(ctx context.Context, sessionID, text string) (string, error) {
+func (c *Client) Prompt(
+	ctx context.Context,
+	sessionID, text string,
+	skills []SkillRef,
+) (string, error) {
 	path := sessionPath(sessionID) + "/prompt"
 	var resp promptResponse
-	if err := c.doData(ctx, http.MethodPost, path, promptRequest{Text: text}, &resp); err != nil {
+	body := promptRequest{Text: text, Skills: skills}
+	if err := c.doData(ctx, http.MethodPost, path, body, &resp); err != nil {
 		return "", err
 	}
 	if resp.ID == "" {
@@ -720,7 +725,8 @@ type sessionLocation struct {
 }
 
 type promptRequest struct {
-	Text string `json:"text"`
+	Text   string     `json:"text"`
+	Skills []SkillRef `json:"skills,omitempty"`
 }
 
 // commandRequest 是执行斜杠命令的请求体；text 对应命令参数，可空。

@@ -4,6 +4,7 @@ import {
 	type ModelRef,
 	type PendingPermission,
 	parseCommand,
+	parseSkillMentions,
 	type Session,
 } from "@lework/api";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -530,7 +531,12 @@ export default function SessionScreen() {
 				outgoing = body + attachmentNote(paths);
 			}
 			await runSend(
-				() => send(outgoing, command?.name),
+				() =>
+					send(
+						outgoing,
+						command?.name,
+						command ? [] : parseSkillMentions(body, catalog?.skills ?? []),
+					),
 				() => {
 					setDraft("");
 					setAttachments([]);

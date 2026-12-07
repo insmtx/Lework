@@ -370,6 +370,12 @@ type Skill struct {
 	Description string `json:"description"`
 }
 
+// SkillRef 是随 prompt 提交的技能引用；正文由 OpenCode 按 id 加载。
+// mention 是可选的展示偏移，控制面不依赖它，所以只传 id。
+type SkillRef struct {
+	ID string `json:"id"`
+}
+
 // Command 是可执行的斜杠命令元数据。
 type Command struct {
 	Name        string `json:"name"`

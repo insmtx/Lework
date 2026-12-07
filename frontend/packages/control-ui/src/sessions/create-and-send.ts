@@ -1,4 +1,10 @@
-import { type ApiClient, attachmentNote, type ModelRef, type Session } from "@lework/api";
+import {
+	type ApiClient,
+	attachmentNote,
+	type ModelRef,
+	type PromptSkill,
+	type Session,
+} from "@lework/api";
 import type { Engine } from "../engines";
 
 export interface CreateAndSendInput {
@@ -10,6 +16,7 @@ export interface CreateAndSendInput {
 	engine?: Engine;
 	commandName?: string;
 	model?: ModelRef;
+	skills?: PromptSkill[];
 }
 
 /**
@@ -36,7 +43,13 @@ export async function createSessionAndSend(
 	if (input.commandName) {
 		await client.sendCommand(input.nodeID, session.id, input.commandName, body);
 	} else {
-		await client.sendPrompt(input.nodeID, session.id, body, input.idempotencyKey);
+		await client.sendPrompt(
+			input.nodeID,
+			session.id,
+			body,
+			input.idempotencyKey,
+			...(input.skills?.length ? [input.skills] : []),
+		);
 	}
 	return session;
 }
