@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authn"
@@ -55,6 +56,11 @@ type API struct {
 	coreSub  mq.CoreSubscriber
 	// core 发布不进 stream 的易失通知；认领确认用它通知持有待定连接的实例。
 	core mq.CorePublisher
+
+	// tunnelMu/tunnelActive 是每实例的预览隧道计数，只用于滥用保护，
+	// 不是集群级配额。
+	tunnelMu     sync.Mutex
+	tunnelActive map[string]int
 
 	// resolver 用于初始化接口的 enrollment token 比较；身份解析本身发生在
 	// 中间件里，API 不重复解释 cookie 与 Bearer。
@@ -125,6 +131,7 @@ func New(
 		authCfg:          authCfg,
 		claimCfg:         claimCfg,
 		claimAttempts:    newClaimAttemptLimiter(claimAttemptsPerAccount, claimAttemptWindowSize),
+		tunnelActive:     make(map[string]int),
 		loginAttempts:    newClaimAttemptLimiter(loginAttemptsPerIdentity, loginAttemptWindow),
 		registerAttempts: newClaimAttemptLimiter(registerAttemptsPerIP, time.Minute),
 		newClaimCode:     authn.NewShortCode,
@@ -201,6 +208,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/pty", a.handlePTYCreate)
 	a.nodeRoute(mux, "DELETE /api/sessions/{nodeID}/{sessionID}/pty/{ptyID}", a.handlePTYClose)
 	a.nodeRoute(mux, "GET /api/pty/{nodeID}/{sessionID}/{ptyID}/ws", a.handlePTYWebSocket)
+	a.nodeRoute(mux, "GET /api/nodes/{id}/tunnel/{port}/ws", a.handleTunnelWebSocket)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/permissions/{permissionID}/reply",
 		a.handlePermissionReply)
 	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/permissions", a.handleListPermissions)
