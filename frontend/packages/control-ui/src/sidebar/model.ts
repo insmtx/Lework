@@ -1,6 +1,6 @@
 import {
+	findProjectForSession,
 	type SessionRef,
-	selectProjectSessions,
 	sessionKey,
 	sortSessionsByActivity,
 } from "../projects/model";
@@ -52,26 +52,30 @@ export function buildSidebarGroups(
 	onlineNodeIDs: string[],
 	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
 	isArchived?: (nodeID: string, sessionID: string) => boolean,
+	selectedKey?: string | null,
 ): SidebarGroups {
 	const online = new Set(onlineNodeIDs);
 	const onlineRefs = sessions.filter((ref) => online.has(ref.nodeID));
-	const groupedKeys = new Set<string>();
 	const archivedOf = (ref: SessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
 
+	// 先给每条会话定一个归属：目录兜底可能命中多层项目，按最深的那条算，
+	// 避免同一会话同时出现在父项目和子项目里。
+	const assigned = new Map<string, SessionRef[]>();
+	const groupedKeys = new Set<string>();
+	for (const ref of onlineRefs) {
+		const project = findProjectForSession(ref.session, projects, ref.nodeID);
+		if (!project) continue;
+		const list = assigned.get(project.key);
+		if (list) list.push(ref);
+		else assigned.set(project.key, [ref]);
+		groupedKeys.add(sessionKey(ref.nodeID, ref.session.id));
+	}
+
 	const groups = projects.map((project) => {
-		const projectNodeIDs = new Set(project.nodes.map((node) => node.node_id));
-		const sorted = sortSessionsByActivity(
-			selectProjectSessions(
-				onlineRefs.filter((ref) => projectNodeIDs.has(ref.nodeID)),
-				project.key,
-				project.canonical,
-			),
-			archivedOf,
-		);
-		for (const ref of sorted) groupedKeys.add(sessionKey(ref.nodeID, ref.session.id));
+		const sorted = sortSessionsByActivity(assigned.get(project.key) ?? [], archivedOf);
 		return {
 			project,
-			recent: selectRecent(sorted, stateOf, isArchived),
+			recent: selectRecent(sorted, stateOf, isArchived, selectedKey),
 			total: sorted.length,
 			lastActivityAt: latestActivity(sorted, isArchived),
 		};
@@ -89,7 +93,7 @@ export function buildSidebarGroups(
 			ungrouped.length === 0
 				? null
 				: {
-						recent: selectRecent(ungrouped, stateOf, isArchived),
+						recent: selectRecent(ungrouped, stateOf, isArchived, selectedKey),
 						total: ungrouped.length,
 						lastActivityAt: latestActivity(ungrouped, isArchived),
 					},
@@ -116,11 +120,13 @@ function latestActivity(
 }
 
 // selectRecent 在活动序基础上把等待审批的未归档会话提前，并按名额截断；
-// 归档会话只用剩余名额，即使正在等待审批也不插队。
+// 归档会话只用剩余名额，即使正在等待审批也不插队。选中的会话即使不在名额内
+// 也要渲染，否则侧栏没有可高亮的行，看起来像右侧对话与侧栏不同步。
 function selectRecent(
 	sorted: SessionRef[],
 	stateOf?: (nodeID: string, sessionID: string) => SessionState | undefined,
 	isArchived?: (nodeID: string, sessionID: string) => boolean,
+	selectedKey?: string | null,
 ): SessionRef[] {
 	const archived = (ref: SessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
 	const active = sorted.filter((ref) => !archived(ref));
@@ -133,7 +139,11 @@ function selectRecent(
 		(ref) => stateOf?.(ref.nodeID, ref.session.id) !== "waiting_permission",
 	);
 	const picked = [...waiting, ...rest].slice(0, RECENT_SESSION_LIMIT);
-	return [...picked, ...archivedRefs.slice(0, RECENT_SESSION_LIMIT - picked.length)];
+	const recent = [...picked, ...archivedRefs.slice(0, RECENT_SESSION_LIMIT - picked.length)];
+	if (!selectedKey) return recent;
+	const selected = sorted.find((ref) => sessionKey(ref.nodeID, ref.session.id) === selectedKey);
+	if (!selected || recent.includes(selected)) return recent;
+	return [...recent, selected];
 }
 
 /**

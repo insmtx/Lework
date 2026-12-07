@@ -72,13 +72,34 @@ export function sessionMatchesProject(
 	return session.projectID === projectKey;
 }
 
-/** selectProjectSessions 取属于该项目的会话，保留原顺序。 */
-export function selectProjectSessions(
-	refs: SessionRef[],
-	projectKey: string,
-	canonical: string,
-): SessionRef[] {
-	return refs.filter((ref) => sessionMatchesProject(ref.session, projectKey, canonical));
+/**
+ * findProjectForSession 反查会话属于哪个聚合项目，取最深匹配。
+ *
+ * 传入 nodeID 时只看该节点上的项目，避免把别的机器上的同名目录算进来。
+ * OpenCode 会为同一目录保留多个 project id（仓库重建、根提交改写后旧记录
+ * 仍在），而项目列表按 canonical 去重只留一个；projectID 没命中时按目录前缀
+ * 兜底，否则这些会话会掉进「未分组」。global 项目本来就靠目录区分。
+ */
+export function findProjectForSession(
+	session: Session,
+	projects: ProjectSummary[],
+	nodeID?: string,
+): ProjectSummary | null {
+	const candidates = nodeID ? projectsOnNode(projects, nodeID) : projects;
+	let best: ProjectSummary | null = null;
+	for (const project of candidates) {
+		if (!sessionMatchesProject(session, project.key, project.canonical)) continue;
+		if (!best || project.canonical.length > best.canonical.length) best = project;
+	}
+	if (best) return best;
+
+	const directory = session.directory ?? "";
+	if (!directory) return null;
+	for (const project of candidates) {
+		if (!isPathPrefix(project.canonical, directory)) continue;
+		if (!best || project.canonical.length > best.canonical.length) best = project;
+	}
+	return best;
 }
 
 /**
@@ -107,22 +128,6 @@ export function sortSessionsByActivity<T extends { session: Session }>(
 		}
 		return rightTime - leftTime;
 	});
-}
-
-/**
- * findProjectForSession 反查会话属于哪个聚合项目。global 被多个无提交仓库
- * 共享，所以取目录匹配且 canonical 最深的那一个；返回 null 表示项目尚未聚合出来。
- */
-export function findProjectForSession(
-	session: Session,
-	projects: ProjectSummary[],
-): ProjectSummary | null {
-	let best: ProjectSummary | null = null;
-	for (const project of projects) {
-		if (!sessionMatchesProject(session, project.key, project.canonical)) continue;
-		if (!best || project.canonical.length > best.canonical.length) best = project;
-	}
-	return best;
 }
 
 /**

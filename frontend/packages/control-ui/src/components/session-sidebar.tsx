@@ -62,19 +62,19 @@ export function SessionSidebar({
 	embedded = false,
 }: SessionSidebarProps): ReactElement {
 	const onlineNodeIDs = nodes.filter((node) => node.connected).map((node) => node.id);
+	const selectedKey =
+		selectedNodeID !== null && selectedSessionID !== null
+			? sessionKey(selectedNodeID, selectedSessionID)
+			: null;
 	const { groups, ungrouped } = buildSidebarGroups(
 		projects,
 		sessions,
 		onlineNodeIDs,
 		stateOf,
 		archivedOf,
+		selectedKey,
 	);
 	const visibleGroups = groups.filter((group) => group.total > 0);
-
-	const selectedKey =
-		selectedNodeID !== null && selectedSessionID !== null
-			? sessionKey(selectedNodeID, selectedSessionID)
-			: null;
 
 	const renderRecent = (recent: SessionRef[]) =>
 		recent.map((ref) => {

@@ -203,13 +203,33 @@ describe("buildSidebarGroups", () => {
 			{ nodeID: "node-1", session: session("mine", "2026-11-14T10:00:00Z") },
 			{
 				nodeID: "node-1",
-				session: session("other", "2026-11-14T11:00:00Z", { projectID: "proj-b" }),
+				session: session("other", "2026-11-14T11:00:00Z", {
+					projectID: "proj-b",
+					directory: "/work/b",
+				}),
 			},
 		];
 
 		const [group] = buildSidebarGroups([project()], sessions, ["node-1"]);
 
 		expect(group.recent.map((row) => row.session.id)).toEqual(["mine"]);
+	});
+
+	it("projectID 未命中但目录在项目下时仍归入该项目", () => {
+		const sessions = [
+			{
+				nodeID: "node-1",
+				session: session("stale", "2026-11-14T10:00:00Z", {
+					projectID: "old-id",
+					directory: "/work/a/sub",
+				}),
+			},
+		];
+
+		const [group] = buildSidebarGroups([project()], sessions, ["node-1"]);
+
+		expect(group.recent.map((row) => row.session.id)).toEqual(["stale"]);
+		expect(group.total).toBe(1);
 	});
 
 	it("等待审批的会话即使排第 4 也进入 recent", () => {

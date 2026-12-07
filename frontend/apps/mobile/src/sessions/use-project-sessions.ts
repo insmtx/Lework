@@ -2,8 +2,9 @@ import type { ProjectSummary, Session } from "@lework/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createClient } from "../api/client";
+import { findProjectForSession } from "../projects/model";
 import type { Settings } from "../settings/settings";
-import { type ProjectSessionRef, selectProjectSessions, sortSessionsByActivity } from "./select";
+import { type ProjectSessionRef, sortSessionsByActivity } from "./select";
 
 export interface ProjectSessionsState {
 	rows: ProjectSessionRef[];
@@ -29,8 +30,6 @@ export function useProjectSessions(
 	const [error, setError] = useState<string | null>(null);
 
 	const nodeKey = nodeIDs.join(",");
-	const projectKey = project?.key ?? "";
-	const canonical = project?.canonical ?? "";
 
 	const refresh = useCallback(() => {
 		if (!settings || !project) {
@@ -61,10 +60,14 @@ export function useProjectSessions(
 			.then((groups) => {
 				if (okCount === 0) setError("无法读取节点会话");
 				const all = groups.flat();
-				setFetchedRows(selectProjectSessions(all, projectKey, canonical));
+				setFetchedRows(
+					all.filter(
+						(ref) => findProjectForSession(ref.session, [project], ref.nodeID)?.key === project.key,
+					),
+				);
 			})
 			.finally(() => setLoading(false));
-	}, [settings, project, nodeKey, projectKey, canonical]);
+	}, [settings, project, nodeKey]);
 
 	// 归档只改变排序，不需要重新拉取会话：把排序放在派生层，切换归档不触发请求。
 	const rows = useMemo(

@@ -523,7 +523,7 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 					) : (
 						<div className="lework-card overflow-hidden">
 							{recent.map((ref) => {
-								const project = findProjectForSession(ref.session, projects);
+								const project = findProjectForSession(ref.session, projects, ref.nodeID);
 								const rowNode = nodes.find((node) => node.id === ref.nodeID);
 								const dot = nodeColorStyle(rowNode?.color)?.dot;
 								const pendingCount = pendingOf(ref.nodeID, ref.session.id);

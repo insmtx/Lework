@@ -107,6 +107,33 @@ describe("projects/model", () => {
 		).toBe("inner");
 	});
 
+	it("projectID 未命中任何项目时按最深目录兜底", () => {
+		const outer = project({ key: "outer", canonical: "/work" });
+		const inner = project({ key: "inner", canonical: "/work/repo" });
+		expect(
+			findProjectForSession(
+				session({ directory: "/work/repo/src", projectID: "stale-id" }),
+				[outer, inner],
+				"node-1",
+			)?.key,
+		).toBe("inner");
+	});
+
+	it("兜底只看会话所在节点的项目", () => {
+		const remote = project({
+			key: "remote",
+			canonical: "/work/a",
+			nodes: [{ node_id: "node-2", online: true, last_seen: "" }],
+		});
+		expect(
+			findProjectForSession(
+				session({ directory: "/work/a", projectID: "stale-id" }),
+				[remote],
+				"node-1",
+			),
+		).toBeNull();
+	});
+
 	it("离线或缺能力时不能新建", () => {
 		expect(nodeCanCreateSession({ connected: false })).toBe(false);
 		expect(nodeCanCreateSession({ connected: true })).toBe(true);

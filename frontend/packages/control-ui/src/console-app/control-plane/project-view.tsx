@@ -29,9 +29,9 @@ import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
 import {
+	findProjectForSession,
 	projectDisplayName,
 	type SessionRef,
-	selectProjectSessions,
 	sessionKey,
 	sortSessionsByActivity,
 } from "../../projects/model";
@@ -78,6 +78,7 @@ export function ProjectView({
 	const { client } = useControlApi();
 	const [project, setProject] = useState<ProjectSummary | null>(null);
 	const [nodes, setNodes] = useState<NodeView[]>([]);
+	const [allProjects, setAllProjects] = useState<ProjectSummary[]>([]);
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export function ProjectView({
 		const errors: string[] = [];
 		if (projectResult.status === "fulfilled") {
 			setProjectsError(null);
+			setAllProjects(projectResult.value);
 			setProject(projectResult.value.find((item) => item.key === projectKey) ?? null);
 		} else {
 			setProjectsError(loadErrorMessage(projectResult.reason, "无法加载项目"));
@@ -162,7 +164,9 @@ export function ProjectView({
 
 	const projectSessions = project
 		? sortSessionsByActivity(
-				selectProjectSessions(sessions, project.key, project.canonical),
+				sessions.filter(
+					(ref) => findProjectForSession(ref.session, allProjects, ref.nodeID)?.key === project.key,
+				),
 				(ref) => isArchived(ref.nodeID, ref.session.id),
 			)
 		: [];

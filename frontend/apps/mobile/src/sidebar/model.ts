@@ -1,11 +1,7 @@
 import type { ProjectSummary, SessionState } from "@lework/api";
 
-import { orderProjects } from "../projects/model";
-import {
-	type ProjectSessionRef,
-	selectProjectSessions,
-	sortSessionsByActivity,
-} from "../sessions/select";
+import { findProjectForSession, orderProjects } from "../projects/model";
+import { type ProjectSessionRef, sortSessionsByActivity } from "../sessions/select";
 
 /** RECENT_SESSION_LIMIT 是侧边栏每个项目最多露出的会话数。 */
 export const RECENT_SESSION_LIMIT = 3;
@@ -49,15 +45,20 @@ export function buildSidebarGroups(
 	const online = new Set(onlineNodeIDs);
 	const archivedOf = (ref: ProjectSessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
 
+	// 先给每条会话定一个归属：目录兜底可能命中多层项目，按最深的那条算，
+	// 避免同一会话同时出现在父项目和子项目里。
+	const assigned = new Map<string, ProjectSessionRef[]>();
+	for (const ref of sessions) {
+		if (!online.has(ref.nodeID)) continue;
+		const project = findProjectForSession(ref.session, projects, ref.nodeID);
+		if (!project) continue;
+		const list = assigned.get(project.key);
+		if (list) list.push(ref);
+		else assigned.set(project.key, [ref]);
+	}
+
 	const groups = orderProjects(projects, inboxKey).map((project) => {
-		const projectNodeIDs = new Set(project.nodes.map((node) => node.node_id));
-		const candidates = sessions.filter(
-			(ref) => online.has(ref.nodeID) && projectNodeIDs.has(ref.nodeID),
-		);
-		const sorted = sortSessionsByActivity(
-			selectProjectSessions(candidates, project.key, project.canonical),
-			archivedOf,
-		);
+		const sorted = sortSessionsByActivity(assigned.get(project.key) ?? [], archivedOf);
 
 		return {
 			project,

@@ -52,7 +52,7 @@ import { statusColor, statusTone } from "../../../src/session/status";
 import { SessionStatusIcon } from "../../../src/session/status-icon";
 import { keepVisibleContent, useAutoFollow } from "../../../src/session/use-auto-follow";
 import { useSession } from "../../../src/session/use-session";
-import { selectSiblingSessions } from "../../../src/sessions/select";
+import { selectSiblingSessions, sortSessionsByActivity } from "../../../src/sessions/select";
 import { useNodeSessions } from "../../../src/sessions/use-node-sessions";
 import { formatRelativeTime } from "../../../src/sidebar/model";
 import { useCatalog } from "../../../src/skills/use-catalog";
@@ -277,8 +277,8 @@ export default function SessionScreen() {
 	// dsh 审批只接受 accept/decline，不提供 always；按会话引擎裁剪按钮。
 	const allowAlways = hasAlwaysApproval(sessionEngine(current ?? {}));
 	const project = useMemo(
-		() => (current ? findProjectForSession(current, projects.projects) : null),
-		[current, projects.projects],
+		() => (current ? findProjectForSession(current, projects.projects, nodeID) : null),
+		[current, projects.projects, nodeID],
 	);
 	const title = current?.title || "会话";
 	useScreenTitle(title);
@@ -325,19 +325,28 @@ export default function SessionScreen() {
 
 	const siblings = useMemo(() => {
 		if (!current) return [];
+		if (project) {
+			const refs = nodeSessions.sessions
+				.filter(
+					(session) =>
+						findProjectForSession(session, projects.projects, nodeID)?.key === project.key,
+				)
+				.map((session) => ({ nodeID, session }));
+			return sortSessionsByActivity(refs, (ref) => projects.isArchived(nodeID, ref.session.id)).map(
+				(ref) => ref.session,
+			);
+		}
 		// 项目还没聚合出来时退回会话自身的 projectID 与目录，至少不跨项目。
 		const key =
-			project?.key ??
-			(current.projectID === "global"
+			current.projectID === "global"
 				? `global:${current.directory ?? ""}`
-				: (current.projectID ?? ""));
-		// 会话目录就在这台节点上，前缀匹配必须用该节点自己的检出路径。
-		const canonical = project ? projectDirectoryOnNode(project, nodeID) : (current.directory ?? "");
+				: (current.projectID ?? "");
+		const canonical = current.directory ?? "";
 		if (!key && !canonical) return [current];
 		return selectSiblingSessions(nodeSessions.sessions, key, canonical, (session) =>
 			projects.isArchived(nodeID, session.id),
 		);
-	}, [current, project, nodeID, nodeSessions.sessions, projects.isArchived]);
+	}, [current, project, nodeID, nodeSessions.sessions, projects.isArchived, projects.projects]);
 
 	const [draft, setDraft] = useState("");
 	const [attachments, setAttachments] = useState<PickedAttachment[]>([]);

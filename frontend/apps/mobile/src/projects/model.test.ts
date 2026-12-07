@@ -245,6 +245,25 @@ describe("findProjectForSession", () => {
 		expect(findProjectForSession(session, [repo])?.key).toBe("repo");
 	});
 
+	it("projectID 未命中任何项目时按最深目录兜底", () => {
+		const outer = project({ key: "outer", canonical: "/w/repo" });
+		const inner = project({ key: "inner", canonical: "/w/repo/pkg" });
+		const session: Session = { id: "s1", projectID: "stale", directory: "/w/repo/pkg/src" };
+
+		expect(findProjectForSession(session, [outer, inner], "n1")?.key).toBe("inner");
+	});
+
+	it("兜底只看会话所在节点的项目", () => {
+		const session: Session = { id: "s1", projectID: "stale", directory: "/w/repo" };
+		const remote = project({
+			key: "remote",
+			canonical: "/w/repo",
+			nodes: [{ node_id: "n2", online: true, last_seen: "" }],
+		});
+
+		expect(findProjectForSession(session, [remote], "n1")).toBeNull();
+	});
+
 	it("匹配不到返回 null，调用方可以退回会话自身的 projectID", () => {
 		expect(findProjectForSession({ id: "s1", projectID: "missing" }, [])).toBeNull();
 	});

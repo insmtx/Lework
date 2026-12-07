@@ -266,7 +266,8 @@ export function shouldRouteTask(input: {
 	if (input.hasCommand) return false;
 	if (input.engine !== "opencode") return false;
 	if (input.selection?.projectKey || input.selection?.pendingProject) return false;
-	if (input.target.pendingName || input.target.reason !== "ok" || !input.target.nodeID) return false;
+	if (input.target.pendingName || input.target.reason !== "ok" || !input.target.nodeID)
+		return false;
 
 	const inbox = input.dirByNode[input.target.nodeID]?.trim();
 	if (!inbox) return false;
@@ -274,7 +275,7 @@ export function shouldRouteTask(input: {
 	return clean(input.target.directory) === clean(inbox);
 }
 
-/** 刚创建的空项目；OpenCode 要到第一条会话才登记它。 */export interface PendingProject {
+/** 刚创建的空项目；OpenCode 要到第一条会话才登记它。 */ export interface PendingProject {
 	name: string;
 	directory: string;
 }
@@ -368,17 +369,21 @@ export function resolveDefaultProjectSelection(
  * findProjectForSession 反查会话属于哪个聚合项目。
  *
  * 会话只带 OpenCode 的 projectID，而「global」被多个无提交仓库共享，
- * 因此 global 还要用目录前缀挑出最深的那一个。返回 null 表示项目尚未
- * 聚合出来（例如刚创建完会话、控制面还没来得及刷新）。
+ * 因此 global 还要用目录前缀挑出最深的那一个。传入 nodeID 时只看该节点
+ * 上的项目。同一目录可能残留多个 project id，项目列表按 canonical 去重后
+ * 只留一个；projectID 没命中时按目录兜底，否则会话会从分组里消失。
+ * 返回 null 表示项目尚未聚合出来（例如刚创建完会话、控制面还没来得及刷新）。
  */
 export function findProjectForSession(
 	session: Session,
 	projects: ProjectSummary[],
+	nodeID?: string,
 ): ProjectSummary | null {
 	const directory = session.directory ?? "";
+	const candidates = nodeID ? projectsOnNode(projects, nodeID) : projects;
 	let best: ProjectSummary | null = null;
 
-	for (const project of projects) {
+	for (const project of candidates) {
 		const sameProject = session.projectID
 			? session.projectID === "global"
 				? project.id === "global" && isPathPrefix(project.canonical, directory)
@@ -387,7 +392,13 @@ export function findProjectForSession(
 		if (!sameProject) continue;
 		if (!best || project.canonical.length > best.canonical.length) best = project;
 	}
+	if (best) return best;
 
+	if (!directory) return null;
+	for (const project of candidates) {
+		if (!isPathPrefix(project.canonical, directory)) continue;
+		if (!best || project.canonical.length > best.canonical.length) best = project;
+	}
 	return best;
 }
 

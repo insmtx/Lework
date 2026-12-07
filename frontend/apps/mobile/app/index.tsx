@@ -290,7 +290,7 @@ export default function HomeScreen() {
 	const recentRows = useMemo(
 		() =>
 			recentSessions.map((ref) => {
-				const project = findProjectForSession(ref.session, projects.projects);
+				const project = findProjectForSession(ref.session, projects.projects, ref.nodeID);
 				return {
 					key: `${ref.nodeID}:${ref.session.id}`,
 					ref,
