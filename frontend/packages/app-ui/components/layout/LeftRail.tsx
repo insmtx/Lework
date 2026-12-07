@@ -9,10 +9,9 @@ import {
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	CalendarClock,
-	ChevronsLeft,
-	ChevronsRight,
 	FolderGit2,
 	MessageSquare,
+	MessagesSquare,
 	Network,
 	RefreshCcw,
 	Server,
@@ -35,11 +34,14 @@ export type AppNavigation = {
 	currentPath: string;
 	goToRoute: (route: AppRoute) => void;
 	goToPath?: (path: string) => void;
+	/** 只改地址不改历史；控制台内切换会话用它。 */
+	replacePath?: (path: string) => void;
 };
 
 const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; icon: ReactNode }> =
 	[
 		{ route: "chat", label: "新任务", icon: <MessageSquare className="size-5" /> },
+		{ route: "console", label: "会话", icon: <MessagesSquare className="size-5" /> },
 		{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
 		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 		{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
@@ -66,8 +68,7 @@ export function LeftRail({
 	slotRef?: (element: HTMLDivElement | null) => void;
 }) {
 	const { logo: customBrandLogo, name: brandName } = useBrandIdentity();
-	const { leftRailCollapsed, leftRailWidth, setLeftRailCollapsed, setLeftRailWidth } =
-		useLayoutStore((s) => s);
+	const { leftRailCollapsed, leftRailWidth, setLeftRailWidth } = useLayoutStore((s) => s);
 
 	/* ── Desktop update notifier ── */
 	const [promptOpen, setPromptOpen] = useState(false);
@@ -278,20 +279,6 @@ export function LeftRail({
 						</div>
 						<div className="lework-brand-version">{brandVersionLabel}</div>
 					</div>
-				</div>
-				<div className="lework-brand-actions flex shrink-0 items-center gap-0.5">
-					<button
-						type="button"
-						className="lework-sidebar-toggle"
-						aria-label={leftRailCollapsed ? "展开侧边栏" : "收起侧边栏"}
-						onClick={() => setLeftRailCollapsed(!leftRailCollapsed)}
-					>
-						{leftRailCollapsed ? (
-							<ChevronsRight className="size-[18px]" />
-						) : (
-							<ChevronsLeft className="size-[18px]" />
-						)}
-					</button>
 				</div>
 			</div>
 

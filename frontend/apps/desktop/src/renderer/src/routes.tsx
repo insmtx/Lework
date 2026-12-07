@@ -85,15 +85,9 @@ function ProjectViewRoute() {
 
 function ConsoleRoute() {
 	const [search] = useSearchParams();
-	const navigate = useNavigate();
 
 	return (
-		<ControlConsole
-			initialNodeID={search.get("node")}
-			initialSessionID={search.get("session")}
-			onNewTask={() => navigate(consoleRoutes.chat)}
-			onOpenProject={(key) => navigate(workspacePath(key))}
-		/>
+		<ControlConsole initialNodeID={search.get("node")} initialSessionID={search.get("session")} />
 	);
 }
 

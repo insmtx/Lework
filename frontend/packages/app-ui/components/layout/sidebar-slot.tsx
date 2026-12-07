@@ -6,6 +6,7 @@ type SidebarSlotValue = {
 	element: HTMLElement | null;
 	collapsed: boolean;
 	expand: () => void;
+	toggle: () => void;
 };
 
 const SidebarSlotContext = createContext<SidebarSlotValue | undefined>(undefined);
@@ -15,16 +16,23 @@ export function SidebarSlotProvider({
 	element,
 	collapsed = false,
 	expand,
+	toggle,
 	children,
 }: {
 	element: HTMLElement | null;
 	collapsed?: boolean;
 	expand?: () => void;
+	toggle?: () => void;
 	children: ReactNode;
 }) {
 	const value = useMemo(
-		() => ({ element, collapsed, expand: expand ?? (() => undefined) }),
-		[element, collapsed, expand],
+		() => ({
+			element,
+			collapsed,
+			expand: expand ?? (() => undefined),
+			toggle: toggle ?? (() => undefined),
+		}),
+		[element, collapsed, expand, toggle],
 	);
 	return <SidebarSlotContext.Provider value={value}>{children}</SidebarSlotContext.Provider>;
 }
@@ -34,6 +42,7 @@ export function useSidebarSlot(): {
 	element: HTMLElement | null;
 	collapsed: boolean;
 	expand: () => void;
+	toggle: () => void;
 } {
 	const value = useContext(SidebarSlotContext);
 	return {
@@ -41,5 +50,6 @@ export function useSidebarSlot(): {
 		element: value?.element ?? null,
 		collapsed: value?.collapsed ?? false,
 		expand: value?.expand ?? (() => undefined),
+		toggle: value?.toggle ?? (() => undefined),
 	};
 }

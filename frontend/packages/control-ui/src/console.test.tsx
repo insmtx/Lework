@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import type { AppNavigation } from "@lework/app-ui";
 import { SidebarSlotProvider } from "@lework/app-ui/sidebar-slot";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ControlConsole } from "./console";
+import { ControlConsole, type ControlConsoleProps } from "./console";
+import { ConsoleSidebarBridge } from "./console-app/console-sidebar";
+import { ConsoleWorkspaceProvider } from "./console-app/workspace-provider";
 
 const { mockClient } = vi.hoisted(() => ({
 	mockClient: {
@@ -34,7 +37,42 @@ Object.defineProperty(window, "matchMedia", {
 	}),
 });
 
+function makeNav(currentPath = "/workspaces/console"): AppNavigation {
+	return {
+		currentPath,
+		goToRoute: vi.fn(),
+		goToPath: vi.fn(),
+		replacePath: vi.fn(),
+	};
+}
+
+function SlotHost({ children }: { children: ReactNode }) {
+	const [element, setElement] = useState<HTMLDivElement | null>(null);
+	return (
+		<SidebarSlotProvider element={element} collapsed={false} toggle={() => undefined}>
+			<div data-testid="sidebar-slot" ref={setElement} />
+			{children}
+		</SidebarSlotProvider>
+	);
+}
+
+function consoleTree(props: ControlConsoleProps = {}, nav = makeNav()) {
+	return (
+		<ConsoleWorkspaceProvider navigation={nav}>
+			<SlotHost>
+				<ConsoleSidebarBridge />
+				<ControlConsole {...props} />
+			</SlotHost>
+		</ConsoleWorkspaceProvider>
+	);
+}
+
+function renderConsole(props: ControlConsoleProps = {}, nav = makeNav()) {
+	return render(consoleTree(props, nav));
+}
+
 beforeEach(() => {
+	localStorage.clear();
 	mockClient.listNodes.mockResolvedValue([
 		{ id: "n1", name: "本机", connected: true, capabilities: [] },
 	]);
@@ -73,44 +111,31 @@ afterEach(() => {
 
 describe("ControlConsole", () => {
 	it("有侧栏挂载点时把会话列表挂进去，只渲染一份", async () => {
-		function SlotHost({ children }: { children: ReactNode }) {
-			const [element, setElement] = useState<HTMLDivElement | null>(null);
-			return (
-				<SidebarSlotProvider element={element}>
-					<div data-testid="sidebar-slot" ref={setElement} />
-					{children}
-				</SidebarSlotProvider>
-			);
-		}
-
-		render(
-			<SlotHost>
-				<ControlConsole onNewTask={vi.fn()} />
-			</SlotHost>,
-		);
+		renderConsole();
 
 		await screen.findByText("演示");
 		expect(within(screen.getByTestId("sidebar-slot")).getByText("演示")).toBeTruthy();
 		expect(screen.getAllByText("演示")).toHaveLength(1);
 	});
 
-	it("侧栏显示项目与会话，不显示节点列表", async () => {
-		render(<ControlConsole onNewTask={vi.fn()} onOpenProject={vi.fn()} />);
+	it("侧栏显示最近会话，不重复新任务和节点列表", async () => {
+		renderConsole();
 		expect(await screen.findByText("演示")).toBeTruthy();
-		expect(screen.getByText("＋ 新任务")).toBeTruthy();
+		expect(screen.getByText("最近会话")).toBeTruthy();
+		expect(screen.queryByText("＋ 新任务")).toBeNull();
 		expect(screen.queryByText("Nodes")).toBeNull();
 	});
 
 	it("节点加载时显示中文占位", async () => {
 		mockClient.listNodes.mockReturnValue(new Promise(() => undefined));
 
-		render(<ControlConsole onNewTask={vi.fn()} />);
+		renderConsole();
 
 		expect(await screen.findByText("正在加载控制台…")).toBeTruthy();
 	});
 
 	it("选中会话会加载对应节点的消息", async () => {
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
 	});
 
@@ -154,7 +179,7 @@ describe("ControlConsole", () => {
 					],
 		);
 
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		fireEvent.click(await screen.findByText("迁移脚本"));
 
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n2", "s2"));
@@ -191,7 +216,7 @@ describe("ControlConsole", () => {
 				: [],
 		);
 
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		expect(await screen.findByText("需要执行命令")).toBeTruthy();
 
 		fireEvent.click(screen.getByText("写文档"));
@@ -217,17 +242,17 @@ describe("ControlConsole", () => {
 			},
 		]);
 
-		const { rerender } = render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		const { rerender } = renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
 
 		// 朗读提示条跳回原文只改地址，不经过侧栏点击。
-		rerender(<ControlConsole initialNodeID="n1" initialSessionID="s2" />);
+		rerender(consoleTree({ initialNodeID: "n1", initialSessionID: "s2" }));
 
 		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s2"));
 	});
 
 	it("侧栏归档按钮写入偏好", async () => {
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		fireEvent.click(await screen.findByLabelText("归档会话"));
 		await waitFor(() =>
 			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1"),
@@ -237,7 +262,7 @@ describe("ControlConsole", () => {
 	it("已归档会话发送成功后取消归档", async () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockResolvedValue("ok");
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		const input = await screen.findByPlaceholderText(/让 Agent/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
 		fireEvent.click(screen.getByLabelText("发送"));
@@ -249,7 +274,7 @@ describe("ControlConsole", () => {
 	it("发送失败不取消归档", async () => {
 		mockClient.getPreferences.mockResolvedValue({ "session.archived.n1.s1": "1" });
 		mockClient.sendPrompt.mockRejectedValue(new Error("boom"));
-		render(<ControlConsole initialNodeID="n1" initialSessionID="s1" />);
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		const input = await screen.findByPlaceholderText(/让 Agent/);
 		fireEvent.change(input, { target: { value: "继续验证" } });
 		fireEvent.click(screen.getByLabelText("发送"));

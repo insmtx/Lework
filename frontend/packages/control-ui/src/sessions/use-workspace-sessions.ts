@@ -35,6 +35,8 @@ export async function fetchWorkspaceSessions(
 
 export interface WorkspaceSessionsState extends WorkspaceSessionsResult {
 	loading: boolean;
+	/** 最近一次拉取对应的节点集合；用来判断会话列表是否已覆盖当前在线节点。 */
+	loadedKey: string | null;
 	refresh: () => void;
 }
 
@@ -47,6 +49,7 @@ export interface WorkspaceSessionsState extends WorkspaceSessionsResult {
 export function useWorkspaceSessions(client: ApiClient, nodeIDs: string[]): WorkspaceSessionsState {
 	const [state, setState] = useState<WorkspaceSessionsResult>({ sessions: [], error: null });
 	const [loading, setLoading] = useState(true);
+	const [loadedKey, setLoadedKey] = useState<string | null>(null);
 	const [token, setToken] = useState(0);
 	const key = nodeIDs.join(",");
 
@@ -57,6 +60,7 @@ export function useWorkspaceSessions(client: ApiClient, nodeIDs: string[]): Work
 			if (cancelled) return;
 			setState(result);
 			setLoading(false);
+			setLoadedKey(key);
 		});
 		return () => {
 			cancelled = true;
@@ -66,5 +70,5 @@ export function useWorkspaceSessions(client: ApiClient, nodeIDs: string[]): Work
 
 	const refresh = useCallback(() => setToken((value) => value + 1), []);
 
-	return { ...state, loading, refresh };
+	return { ...state, loading, loadedKey, refresh };
 }

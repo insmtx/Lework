@@ -568,27 +568,9 @@ html.dark {
 		color: color-mix(in srgb, var(--lework-primary) 78%, var(--lework-text-strong));
 	}
 
-	.lework-sidebar-toggle {
-		display: inline-flex;
-		height: 32px;
-		width: 32px;
-		flex-shrink: 0;
-		cursor: pointer;
-		align-items: center;
-		justify-content: center;
-		border-radius: 999px;
-		color: var(--lework-text-subtle);
-		transition:
-			background 160ms ease,
-			color 160ms ease,
-			box-shadow 160ms ease;
-	}
-
-	.lework-sidebar-toggle:hover,
-	.lework-sidebar-toggle:focus-visible {
-		background: color-mix(in srgb, var(--lework-text) 8%, transparent);
-		color: var(--lework-text);
-		outline: none;
+	.lework-sidebar-sessions {
+		margin-top: 8px;
+		border-top: 1px solid color-mix(in srgb, var(--lework-sidebar-border) 70%, transparent);
 	}
 
 	.lework-nav {

@@ -48,6 +48,7 @@ export function Shell({
 			element={sidebarSlotElement}
 			collapsed={leftRailCollapsed}
 			expand={() => setLeftRailCollapsed(false)}
+			toggle={() => setLeftRailCollapsed(!leftRailCollapsed)}
 		>
 			<div className="lework-app-shell">
 				<LeftRail

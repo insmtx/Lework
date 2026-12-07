@@ -107,13 +107,28 @@ describe("SessionSidebar", () => {
 		expect(onSelectSession).toHaveBeenCalledWith("n2", "s1");
 	});
 
-	it("新任务与项目链接走宿主回调", () => {
+	it("非嵌入侧栏保留新任务，项目名不再可点", () => {
 		const onNewTask = vi.fn();
-		const onOpenProject = vi.fn();
-		render(sidebar({ onNewTask, onOpenProject }));
+		render(sidebar({ onNewTask }));
 		fireEvent.click(screen.getByText("＋ 新任务"));
-		fireEvent.click(screen.getByText("demo"));
 		expect(onNewTask).toHaveBeenCalledOnce();
+		expect(screen.queryByRole("button", { name: "demo" })).toBeNull();
+	});
+
+	it("会话超出预览条数时，查看全部仍进项目页", () => {
+		const onOpenProject = vi.fn();
+		const many = Array.from({ length: 7 }, (_, index) => ({
+			nodeID: "n1",
+			session: {
+				id: `many-${index}`,
+				title: `批量会话 ${index}`,
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: `2026-11-2${index}T10:00:00Z`,
+			} as Session,
+		}));
+		render(sidebar({ sessions: many, onOpenProject }));
+		fireEvent.click(screen.getByText("查看全部"));
 		expect(onOpenProject).toHaveBeenCalledWith("p1");
 	});
 

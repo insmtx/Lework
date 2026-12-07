@@ -1,10 +1,19 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SidebarSlotProvider, useSidebarSlot } from "./sidebar-slot";
+
+afterEach(cleanup);
 
 function Probe() {
 	const slot = useSidebarSlot();
-	return <span>{`${slot.available ? "yes" : "no"}:${slot.element?.id ?? "none"}`}</span>;
+	return (
+		<div>
+			<span>{`${slot.available ? "yes" : "no"}:${slot.element?.id ?? "none"}`}</span>
+			<button type="button" onClick={slot.toggle}>
+				切换侧栏
+			</button>
+		</div>
+	);
 }
 
 describe("SidebarSlot", () => {
@@ -22,5 +31,16 @@ describe("SidebarSlot", () => {
 			</SidebarSlotProvider>,
 		);
 		expect(screen.getByText("yes:slot")).toBeTruthy();
+	});
+
+	it("toggle 透传给宿主", () => {
+		const toggle = vi.fn();
+		render(
+			<SidebarSlotProvider element={null} toggle={toggle}>
+				<Probe />
+			</SidebarSlotProvider>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "切换侧栏" }));
+		expect(toggle).toHaveBeenCalledOnce();
 	});
 });

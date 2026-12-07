@@ -1,4 +1,4 @@
-import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
+import { ConsoleShell, createConsoleNavigation, workspacePath } from "@lework/control-ui";
 import {
 	CLIENT_UPGRADE_REQUIRED_EVENT,
 	type ClientUpdatePolicy,
@@ -61,10 +61,16 @@ function DesktopShell({ children }: { children: ReactNode }) {
 	const navigation = createConsoleNavigation({
 		pathname: location.pathname,
 		push: navigate,
+		replace: (path) => navigate(path, { replace: true }),
 	});
 
 	return (
-		<ConsoleShell navigation={navigation} canEditServerAddress onReload={reloadDesktopRenderer}>
+		<ConsoleShell
+			navigation={navigation}
+			canEditServerAddress
+			onReload={reloadDesktopRenderer}
+			onOpenProject={(key) => navigate(workspacePath(key))}
+		>
 			{children}
 		</ConsoleShell>
 	);

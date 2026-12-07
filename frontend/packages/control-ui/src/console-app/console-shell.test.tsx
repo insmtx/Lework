@@ -18,6 +18,12 @@ vi.mock("@lework/api", async (importOriginal) => {
 				me,
 				logout: vi.fn(),
 				listMessages: vi.fn(),
+				listNodes: vi.fn().mockResolvedValue([]),
+				listProjects: vi.fn().mockResolvedValue([]),
+				listSessions: vi.fn().mockResolvedValue([]),
+				getOverview: vi.fn().mockResolvedValue([]),
+				getPreferences: vi.fn().mockResolvedValue({}),
+				setPreference: vi.fn().mockResolvedValue(undefined),
 				getAuthMethods: vi
 					.fn()
 					.mockResolvedValue({ initialized: true, registration_mode: "closed" }),
@@ -33,6 +39,9 @@ vi.mock("@lework/app-ui", () => ({
 vi.mock("../components/control-account-menu", () => ({
 	ControlAccountMenu: () => <div>account</div>,
 }));
+
+vi.mock("@lework/ui/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("../use-control-events", () => ({ useControlEvents: () => ({ connected: false }) }));
 
 // 命名空间哈希走 crypto.subtle，会占用线程池；本文件只验证接线，固定命名空间
 // 保证断言不受并行测试调度影响（哈希本身在 keys.test.ts 覆盖）。

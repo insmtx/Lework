@@ -10,6 +10,7 @@ import { consoleRoutes } from "./routes";
 export function createConsoleNavigation(input: {
 	pathname: string;
 	push: (path: string) => void;
+	replace?: (path: string) => void;
 }): AppNavigation {
 	const push = input.push;
 
@@ -21,11 +22,13 @@ export function createConsoleNavigation(input: {
 		goToPath(path) {
 			push(path);
 		},
+		replacePath: input.replace,
 	};
 }
 
 const viewPaths = {
 	chat: consoleRoutes.chat,
+	console: consoleRoutes.workspacesConsole,
 	workspaces: consoleRoutes.workspaces,
 	schedules: consoleRoutes.schedules,
 	nodes: consoleRoutes.nodes,

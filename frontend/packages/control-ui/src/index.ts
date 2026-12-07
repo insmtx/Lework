@@ -36,6 +36,10 @@ export { WorkspacesView } from "./console-app/control-plane/workspaces-view";
 export { createConsoleNavigation } from "./console-app/navigation";
 export * from "./console-app/routes";
 export {
+	ConsoleWorkspaceProvider,
+	useConsoleWorkspace,
+} from "./console-app/workspace-provider";
+export {
 	type ControlApiContextValue,
 	ControlApiProvider,
 	defaultPtyUrl,

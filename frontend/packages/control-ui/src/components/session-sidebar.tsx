@@ -114,6 +114,7 @@ export function SessionSidebar({
 									</span>
 									{unread ? (
 										<span
+											role="img"
 											aria-label="未读"
 											className="size-1.5 shrink-0 rounded-full bg-[var(--lework-primary)]"
 										/>
@@ -165,13 +166,14 @@ export function SessionSidebar({
 		<aside
 			className={cn(
 				"flex h-full w-full flex-col overflow-hidden",
+				embedded && "lework-sidebar-sessions",
 				!embedded && "bg-[var(--lework-sidebar-bg)]/50 md:w-80 md:min-w-80",
 			)}
 		>
 			<div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-				<h2 className="text-sm font-semibold tracking-tight">会话</h2>
+				<h2 className="text-sm font-semibold tracking-tight">{embedded ? "最近会话" : "会话"}</h2>
 				<div className="flex items-center gap-1">
-					{onNewTask ? (
+					{onNewTask && !embedded ? (
 						<Button variant="ghost" size="xs" onClick={onNewTask}>
 							＋ 新任务
 						</Button>
@@ -190,7 +192,9 @@ export function SessionSidebar({
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
 				{visibleGroups.length === 0 && !ungrouped ? (
-					<p className="px-2 py-3 text-xs text-muted-foreground">还没有会话，点「新任务」开始</p>
+					<p className="px-2 py-3 text-xs text-muted-foreground">
+						{embedded ? "还没有会话" : "还没有会话，点「新任务」开始"}
+					</p>
 				) : null}
 
 				{visibleGroups.map((group) => (
@@ -199,7 +203,6 @@ export function SessionSidebar({
 							label={projectDisplayName(group.project)}
 							total={group.total}
 							icon={<FolderGit2 className="size-3.5" />}
-							onOpen={onOpenProject ? () => onOpenProject(group.project.key) : undefined}
 						/>
 						<div className="mt-1 space-y-0.5">{renderRecent(group.recent)}</div>
 						{onOpenProject && group.total > group.recent.length ? (
@@ -234,35 +237,15 @@ export function SessionSidebar({
  * GroupHeading 用一条淡靛蓝色带标出项目分组。
  *
  * 侧栏不再用分割线切块，分组只靠这条底色带和上下间距区分；总数收进右侧小胶囊，
- * 避免和项目名抢注意力。项目名可点时整条带只有名字是按钮，保持语义简单。
+ * 避免和项目名抢注意力。分组名只做标签，进入项目页走组尾的「查看全部」。
  */
-function GroupHeading({
-	label,
-	total,
-	icon,
-	onOpen,
-}: {
-	label: string;
-	total: number;
-	icon: ReactNode;
-	onOpen?: () => void;
-}) {
+function GroupHeading({ label, total, icon }: { label: string; total: number; icon: ReactNode }) {
 	return (
 		<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
 			<span className="shrink-0 text-muted-foreground">{icon}</span>
-			{onOpen ? (
-				<button
-					type="button"
-					onClick={onOpen}
-					className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-[var(--lework-text-strong)] transition-colors hover:text-[var(--lework-primary)]"
-				>
-					{label}
-				</button>
-			) : (
-				<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
-					{label}
-				</span>
-			)}
+			<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
+				{label}
+			</span>
 			<span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
 				{total}
 			</span>

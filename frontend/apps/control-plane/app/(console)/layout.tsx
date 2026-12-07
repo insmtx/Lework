@@ -2,6 +2,7 @@
 
 import {
 	ConsoleShell,
+	consoleRoutes,
 	createConsoleNavigation,
 	SpeechIndicator,
 	ThemeProvider,
@@ -19,7 +20,14 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 	return (
 		<ThemeProvider>
 			<ConsoleShell
-				navigation={createConsoleNavigation({ pathname, push: (path) => router.push(path) })}
+				navigation={createConsoleNavigation({
+					pathname,
+					push: (path) => router.push(path),
+					replace: (path) => router.replace(path),
+				})}
+				onOpenProject={(key) =>
+					router.push(`${consoleRoutes.workspaces}?project=${encodeURIComponent(key)}`)
+				}
 			>
 				{children}
 			</ConsoleShell>

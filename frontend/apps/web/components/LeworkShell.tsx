@@ -1,7 +1,7 @@
 "use client";
 
 import type { AppNavigation } from "@lework/app-ui";
-import { ConsoleShell, createConsoleNavigation } from "@lework/control-ui";
+import { ConsoleShell, createConsoleNavigation, workspacePath } from "@lework/control-ui";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -15,8 +15,13 @@ const ptyUrl = wsBaseUrl
 	: undefined;
 
 export function LeworkShell({ children }: { children: ReactNode }) {
+	const router = useRouter();
 	return (
-		<ConsoleShell navigation={useWebNavigation()} ptyUrl={ptyUrl}>
+		<ConsoleShell
+			navigation={useWebNavigation()}
+			ptyUrl={ptyUrl}
+			onOpenProject={(key) => router.push(workspacePath(key))}
+		>
 			{children}
 		</ConsoleShell>
 	);
@@ -29,5 +34,6 @@ export function useWebNavigation(): AppNavigation {
 	return createConsoleNavigation({
 		pathname,
 		push: (path) => router.push(path),
+		replace: (path) => router.replace(path),
 	});
 }

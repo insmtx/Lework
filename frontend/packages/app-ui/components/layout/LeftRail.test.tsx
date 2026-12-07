@@ -39,9 +39,16 @@ describe("LeftRail", () => {
 	it("renders the primary entry points", () => {
 		renderRail();
 
-		for (const label of ["新任务", "项目", "定时任务", "我的电脑", "待处理", "设置"]) {
+		for (const label of ["新任务", "会话", "项目", "定时任务", "我的电脑", "待处理", "设置"]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
+	});
+
+	it("控制台路径只高亮会话入口", () => {
+		renderRail("/workspaces/console");
+
+		expect(screen.getByText("会话").closest("button")).toHaveAttribute("aria-current", "page");
+		expect(screen.getByText("项目").closest("button")).not.toHaveAttribute("aria-current");
 	});
 
 	it("navigates to workspaces from the project entry", () => {

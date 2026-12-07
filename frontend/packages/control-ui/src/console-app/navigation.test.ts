@@ -7,6 +7,7 @@ describe("createConsoleNavigation", () => {
 		const nav = createConsoleNavigation({ pathname: "/chat", push: (p) => pushed.push(p) });
 
 		nav.goToRoute("chat");
+		nav.goToRoute("console");
 		nav.goToRoute("workspaces");
 		nav.goToRoute("schedules");
 		nav.goToRoute("nodes");
@@ -16,6 +17,7 @@ describe("createConsoleNavigation", () => {
 
 		expect(pushed).toEqual([
 			"/chat",
+			"/workspaces/console",
 			"/workspaces",
 			"/schedules",
 			"/nodes",
@@ -23,6 +25,19 @@ describe("createConsoleNavigation", () => {
 			"/settings",
 			"/x",
 		]);
+	});
+
+	it("透传 replace 给 replacePath", () => {
+		const replaced: string[] = [];
+		const nav = createConsoleNavigation({
+			pathname: "/workspaces/console",
+			push: () => undefined,
+			replace: (path) => replaced.push(path),
+		});
+
+		nav.replacePath?.("/workspaces/console?node=n1&session=s1");
+
+		expect(replaced).toEqual(["/workspaces/console?node=n1&session=s1"]);
 	});
 
 	it("keeps the host path as currentPath", () => {
