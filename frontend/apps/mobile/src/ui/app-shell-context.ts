@@ -1,8 +1,6 @@
-import type { OverviewNode, SessionState } from "@lework/api";
+import type { OverviewNode, SessionState, Watermarks } from "@lework/api";
 import { createContext, useContext, useEffect } from "react";
-
 import type { ProjectsState } from "../projects/use-projects";
-import type { Watermarks } from "@lework/api";
 import type { ProjectSessionRef } from "../sessions/select";
 import type { Settings } from "../settings/settings";
 import type { SidebarGroup } from "../sidebar/model";
@@ -34,7 +32,6 @@ export interface AppShellValue {
 	/** 跨项目按活动时间倒序的最近会话，供首页快捷入口。 */
 	recentSessions: ProjectSessionRef[];
 	sidebarLoading: boolean;
-	refreshSidebar: () => void;
 	drawerOpen: boolean;
 	openDrawer: () => void;
 	closeDrawer: () => void;

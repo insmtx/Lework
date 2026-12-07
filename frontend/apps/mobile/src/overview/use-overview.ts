@@ -15,13 +15,15 @@ import type { Settings } from "../settings/settings";
 //
 // 拉快照失败时保留旧数据并暴露错误：移动网络会抖，清空列表反而更差。
 // onStateEvent 复用同一条 SSE 把原始状态事件交给调用方（例如本地完成提醒），
-// 避免再开一条流。
+// 避免再开一条流。onResync 在重连或服务端 resync 时调用，让调用方的其他
+// 快照（如会话列表）一起对账。
 //
 // 这条流 keepAlive：App 切后台后只要进程还在，完成事件仍能到达并触发本地
 // 提醒；进程被系统冻结/回收时连接自然失效，回前台会重连并重拉快照。
 export function useOverview(
 	settings: Settings | null,
 	onStateEvent?: (event: ControlEvent) => void,
+	onResync?: () => void,
 ): {
 	nodes: OverviewNode[];
 	loading: boolean;
@@ -34,6 +36,9 @@ export function useOverview(
 	const [error, setError] = useState<string | null>(null);
 	const onStateEventRef = useRef(onStateEvent);
 	onStateEventRef.current = onStateEvent;
+	// 重连后总览自己会重拉；调用方的其他快照（如会话列表）也要一起对账。
+	const onResyncRef = useRef(onResync);
+	onResyncRef.current = onResync;
 
 	const refresh = useCallback(() => {
 		if (!settings) return;
@@ -65,7 +70,10 @@ export function useOverview(
 			if (isResyncEvent(event)) refresh();
 			setState((previous) => applyEvent(previous, event));
 		},
-		refresh,
+		() => {
+			refresh();
+			onResyncRef.current?.();
+		},
 		{ keepAlive: true },
 	);
 

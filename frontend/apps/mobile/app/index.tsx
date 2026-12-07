@@ -5,7 +5,7 @@ import {
 	type ModelRef,
 	parseCommand,
 } from "@lework/api";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Alert,
@@ -93,15 +93,8 @@ export default function HomeScreen() {
 	useScreenTitle("新任务");
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
-	const {
-		settings,
-		settingsLoading,
-		projects,
-		newTaskSeq,
-		recentSessions,
-		sessionState,
-		refreshSidebar,
-	} = useAppShell();
+	const { settings, settingsLoading, projects, newTaskSeq, recentSessions, sessionState } =
+		useAppShell();
 	const insets = useSafeAreaInsets();
 	const store = useMemo(() => createSecureDraftStore(), []);
 	const targetStore = useMemo(() => createSecureTargetStore(), []);
@@ -463,14 +456,6 @@ export default function HomeScreen() {
 		const timer = setTimeout(() => inputRef.current?.focus(), 60);
 		return () => clearTimeout(timer);
 	}, [newTaskSeq]);
-
-	// 回到首页时刷新会话快照：状态由事件流实时更新，列表成员与标题靠这次拉取。
-	useFocusEffect(
-		useCallback(() => {
-			if (!settings?.sessionToken) return;
-			refreshSidebar();
-		}, [settings?.sessionToken, refreshSidebar]),
-	);
 
 	const changeText = useCallback(
 		(text: string) => {

@@ -20,6 +20,21 @@ export function isResyncEvent(event: ControlEvent, nodeID?: string): boolean {
 	return event.type === RESYNC_EVENT && (!nodeID || event.node_id === nodeID);
 }
 
+/**
+ * isSessionListEvent 判断事件是否改变会话列表的成员或标题。
+ *
+ * 列表不参与 overview 增量：只有重拉快照才能看到新会话与改名。重连后的
+ * resync 同理，断档期间可能刚好新建或删除过会话。
+ */
+export function isSessionListEvent(event: ControlEvent): boolean {
+	if (event.type === RESYNC_EVENT) return true;
+	return (
+		event.type === "session.created" ||
+		event.type === "session.updated" ||
+		event.type === "session.deleted"
+	);
+}
+
 function permissionKey(nodeID: string, sessionID: string, permissionID: string): string {
 	return `${nodeID}${SEP}${sessionID}${SEP}${permissionID}`;
 }

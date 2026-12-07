@@ -1,6 +1,13 @@
 import type { ControlEvent, OverviewNode } from "@lework/api";
 import { describe, expect, it } from "vitest";
-import { applyEvent, createOverviewState, derivedState, isResyncEvent } from "./merge";
+import {
+	applyEvent,
+	createOverviewState,
+	derivedState,
+	isResyncEvent,
+	isSessionListEvent,
+	RESYNC_EVENT,
+} from "./merge";
 
 const base: OverviewNode[] = [
 	{
@@ -348,5 +355,23 @@ describe("applyEvent", () => {
 		expect(input).toEqual(snapshot);
 		expect(state.nodes.map((n) => n.node_id)).toEqual(["node_1", "node_2"]);
 		expect(state.nodes[0]?.sessions.map((s) => s.session_id)).toEqual(["new", "old"]);
+	});
+});
+
+describe("isSessionListEvent", () => {
+	it("会话增改删要重拉侧栏列表", () => {
+		for (const type of ["session.created", "session.updated", "session.deleted"]) {
+			expect(isSessionListEvent(event({ type }))).toBe(true);
+		}
+	});
+
+	it("消息、审批与表单事件不改变列表成员", () => {
+		for (const type of ["message.part.updated", "permission.asked", "form.created"]) {
+			expect(isSessionListEvent(event({ type }))).toBe(false);
+		}
+	});
+
+	it("重连后的 resync 也要对账列表", () => {
+		expect(isSessionListEvent(event({ type: RESYNC_EVENT }))).toBe(true);
 	});
 });

@@ -3,7 +3,7 @@ import { isUnread as computeUnread, watermarkKey } from "@lework/api";
 import { router } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "../api/client";
-import { derivedState } from "../events/merge";
+import { derivedState, isSessionListEvent } from "../events/merge";
 import { useOverview } from "../overview/use-overview";
 import { useProjects } from "../projects/use-projects";
 import { completionAlertFrom } from "../push/completion-alert";
@@ -27,6 +27,10 @@ import { AppShellContext, type AppShellValue } from "./app-shell-context";
  * 放在根布局而不是每个页面：侧边栏是全局导航，页面切换时不能重新拉一遍
  * 项目与会话；同时 SSE 只保留总览和项目两条流，避免每页各开一条。
  */
+
+/** SIDEBAR_REFRESH_DEBOUNCE_MS 把一串会话事件合并成一次列表重拉。 */
+const SIDEBAR_REFRESH_DEBOUNCE_MS = 300;
+
 export function AppShell({ children }: { children: ReactNode }) {
 	const { settings, loading: settingsLoading, reload: reloadSettings } = useSettings();
 	const settingsStore = useMemo(() => createSecureSettingsStore(), []);
@@ -103,22 +107,44 @@ export function AppShell({ children }: { children: ReactNode }) {
 		if (alert) void notifyCompletion(alert);
 	}, []);
 
-	const {
-		nodes: overviewNodes,
-		loading: overviewLoading,
-		error: overviewError,
-		refresh: refreshOverview,
-	} = useOverview(sessionSettings, alertCompletion);
-	overviewNodesRef.current = overviewNodes;
-	const [drawerOpen, setDrawerOpen] = useState(false);
-	const [screenTitle, setScreenTitle] = useState("新任务");
-	const [newTaskSeq, setNewTaskSeq] = useState(0);
-
 	const onlineNodeIDs = useMemo(
 		() => projects.nodes.filter((node) => node.connected).map((node) => node.id),
 		[projects.nodes],
 	);
 	const sidebar = useSidebarSessions(sessionSettings, onlineNodeIDs);
+
+	// 会话列表的成员与标题只能靠重拉快照：状态走 overview 增量，列表由事件
+	// 驱动刷新。页面不再自己拉列表，否则侧栏与会话页会各拿一份快照。
+	const sidebarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (sidebarTimer.current) clearTimeout(sidebarTimer.current);
+		},
+		[],
+	);
+	const handleStateEvent = useCallback(
+		(event: ControlEvent) => {
+			alertCompletion(event);
+			if (!isSessionListEvent(event)) return;
+			if (sidebarTimer.current) clearTimeout(sidebarTimer.current);
+			sidebarTimer.current = setTimeout(() => {
+				sidebarTimer.current = null;
+				sidebar.refresh();
+			}, SIDEBAR_REFRESH_DEBOUNCE_MS);
+		},
+		[alertCompletion, sidebar.refresh],
+	);
+
+	const {
+		nodes: overviewNodes,
+		loading: overviewLoading,
+		error: overviewError,
+		refresh: refreshOverview,
+	} = useOverview(sessionSettings, handleStateEvent, sidebar.refresh);
+	overviewNodesRef.current = overviewNodes;
+	const [drawerOpen, setDrawerOpen] = useState(false);
+	const [screenTitle, setScreenTitle] = useState("新任务");
+	const [newTaskSeq, setNewTaskSeq] = useState(0);
 
 	// 未读水位按「最近可见会话」剪枝：抽屉与项目页用到的键优先保留。
 	const visibleReadKeys = useMemo(
@@ -192,16 +218,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 	const openDrawer = useCallback(() => {
 		setDrawerOpen(true);
-		// 侧边栏是快照的展示面：每次打开都刷新，避免列出已结束的会话。
-		sidebar.refresh();
-	}, [sidebar]);
+	}, []);
 
 	const closeDrawer = useCallback(() => setDrawerOpen(false), []);
-
-	const refreshSidebar = useCallback(() => {
-		sidebar.refresh();
-		projects.refresh();
-	}, [sidebar.refresh, projects.refresh]);
 
 	const startNewTask = useCallback(() => {
 		setDrawerOpen(false);
@@ -228,7 +247,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 			groups,
 			recentSessions,
 			sidebarLoading: sidebar.loading,
-			refreshSidebar,
 			drawerOpen,
 			openDrawer,
 			closeDrawer,
@@ -254,7 +272,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 			groups,
 			recentSessions,
 			sidebar.loading,
-			refreshSidebar,
 			drawerOpen,
 			openDrawer,
 			closeDrawer,

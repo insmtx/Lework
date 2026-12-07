@@ -30,6 +30,16 @@ export function sessionMatchesProject(
 	return isPathPrefix(canonical, session.directory ?? "");
 }
 
+/**
+ * selectNodeSessions 取出某节点上的会话。
+ *
+ * 会话页不再自己拉列表：根布局持有的会话列表已经由事件驱动刷新，页面只
+ * 按节点过滤。这样标题、兄弟会话与侧栏永远来自同一份快照。
+ */
+export function selectNodeSessions(refs: ProjectSessionRef[], nodeID: string): Session[] {
+	return refs.filter((ref) => ref.nodeID === nodeID).map((ref) => ref.session);
+}
+
 /** selectProjectSessions 过滤出属于该项目的会话，保持服务端顺序。 */
 export function selectProjectSessions(
 	refs: ProjectSessionRef[],

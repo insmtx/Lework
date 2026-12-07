@@ -52,8 +52,11 @@ import { statusColor, statusTone } from "../../../src/session/status";
 import { SessionStatusIcon } from "../../../src/session/status-icon";
 import { keepVisibleContent, useAutoFollow } from "../../../src/session/use-auto-follow";
 import { useSession } from "../../../src/session/use-session";
-import { selectSiblingSessions, sortSessionsByActivity } from "../../../src/sessions/select";
-import { useNodeSessions } from "../../../src/sessions/use-node-sessions";
+import {
+	selectNodeSessions,
+	selectSiblingSessions,
+	sortSessionsByActivity,
+} from "../../../src/sessions/select";
 import { formatRelativeTime } from "../../../src/sidebar/model";
 import { useCatalog } from "../../../src/skills/use-catalog";
 import type { Theme } from "../../../src/theme/theme";
@@ -246,8 +249,16 @@ export default function SessionScreen() {
 	const sessionID = param(params.id);
 	const deepForm = param(params.form);
 
-	const { settings, settingsLoading, projects, overviewNodes, sessionState, markRead } =
-		useAppShell();
+	const {
+		settings,
+		settingsLoading,
+		projects,
+		overviewNodes,
+		sessionState,
+		markRead,
+		recentSessions,
+		sidebarLoading,
+	} = useAppShell();
 	const {
 		messages,
 		permissions,
@@ -269,10 +280,15 @@ export default function SessionScreen() {
 		jumpToLatest,
 	} = useSession(settings, nodeID, sessionID);
 
-	const nodeSessions = useNodeSessions(settings, nodeID);
+	// 会话列表来自根布局的事件驱动快照：页面不再自拉，标题与兄弟会话永远
+	// 和侧栏一致。
+	const nodeSessions = useMemo(
+		() => selectNodeSessions(recentSessions, nodeID),
+		[recentSessions, nodeID],
+	);
 	const current = useMemo(
-		() => nodeSessions.sessions.find((session) => session.id === sessionID) ?? null,
-		[nodeSessions.sessions, sessionID],
+		() => nodeSessions.find((session) => session.id === sessionID) ?? null,
+		[nodeSessions, sessionID],
 	);
 	// dsh 审批只接受 accept/decline，不提供 always；按会话引擎裁剪按钮。
 	const allowAlways = hasAlwaysApproval(sessionEngine(current ?? {}));
@@ -326,7 +342,7 @@ export default function SessionScreen() {
 	const siblings = useMemo(() => {
 		if (!current) return [];
 		if (project) {
-			const refs = nodeSessions.sessions
+			const refs = nodeSessions
 				.filter(
 					(session) =>
 						findProjectForSession(session, projects.projects, nodeID)?.key === project.key,
@@ -343,10 +359,10 @@ export default function SessionScreen() {
 				: (current.projectID ?? "");
 		const canonical = current.directory ?? "";
 		if (!key && !canonical) return [current];
-		return selectSiblingSessions(nodeSessions.sessions, key, canonical, (session) =>
+		return selectSiblingSessions(nodeSessions, key, canonical, (session) =>
 			projects.isArchived(nodeID, session.id),
 		);
-	}, [current, project, nodeID, nodeSessions.sessions, projects.isArchived, projects.projects]);
+	}, [current, project, nodeID, nodeSessions, projects.isArchived, projects.projects]);
 
 	const [draft, setDraft] = useState("");
 	const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
@@ -488,10 +504,6 @@ export default function SessionScreen() {
 	useEffect(() => {
 		resetFollow();
 	}, [nodeID, sessionID, resetFollow]);
-
-	useEffect(() => {
-		if (switcherOpen) nodeSessions.refresh();
-	}, [switcherOpen, nodeSessions.refresh]);
 
 	const submit = async () => {
 		const text = draft.trim();
@@ -762,7 +774,7 @@ export default function SessionScreen() {
 					sessions={siblings}
 					currentID={sessionID}
 					archivedOf={(session) => projects.isMarkedArchived(nodeID, session.id)}
-					loading={nodeSessions.loading}
+					loading={sidebarLoading}
 					onPick={(id) => {
 						setSwitcherOpen(false);
 						if (id !== sessionID) router.replace(sessionRoute(nodeID, id));

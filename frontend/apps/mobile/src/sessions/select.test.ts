@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	nextRecentLimit,
 	recentProjectOptions,
+	selectNodeSessions,
 	selectProjectSessions,
 	selectSiblingSessions,
 	sortSessionsByActivity,
@@ -11,6 +12,17 @@ import {
 function session(overrides: Partial<Session> & { id: string }): Session {
 	return { ...overrides } as Session;
 }
+
+describe("selectNodeSessions", () => {
+	it("只保留该节点的会话，保持传入顺序", () => {
+		const refs = [
+			{ nodeID: "n1", session: session({ id: "s1" }) },
+			{ nodeID: "n2", session: session({ id: "s2" }) },
+			{ nodeID: "n1", session: session({ id: "s3" }) },
+		];
+		expect(selectNodeSessions(refs, "n1").map((item) => item.id)).toEqual(["s1", "s3"]);
+	});
+});
 
 describe("selectProjectSessions", () => {
 	it("优先按 projectID 匹配，包含项目子目录里的会话", () => {
