@@ -6,7 +6,11 @@ import Markdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { isExternalHttpLink, openExternalLink } from "../../utils/open-external-link";
+import {
+	isExternalHttpLink,
+	isLocalPreviewLink,
+	openExternalLink,
+} from "../../utils/open-external-link";
 import { CodeBlock } from "./CodeBlock";
 import { PlanBlock } from "./PlanBlock";
 import { rehypeFileLinks } from "./rehype-file-links";
@@ -16,6 +20,8 @@ type MarkdownRendererProps = {
 	className?: string;
 	onPlanOpen?: (fileId: string) => void;
 	onPlanCopy?: (fileId: string) => Promise<void>;
+	/** 传入后，回环链接交给桌面端建立隧道；不传时按外链打开。 */
+	localPreview?: (url: string) => void;
 	/** 传入后，正文里的文件路径可点开；不传时渲染结果与之前一致。 */
 	fileLinks?: {
 		directory: string;
@@ -99,7 +105,10 @@ function processContent(content: string): { text: string; planBlocks: PlanDirect
 	return segments;
 }
 
-function buildMarkdownComponents(fileLinks?: MarkdownRendererProps["fileLinks"]): Components {
+function buildMarkdownComponents(
+	fileLinks?: MarkdownRendererProps["fileLinks"],
+	localPreview?: MarkdownRendererProps["localPreview"],
+): Components {
 	return {
 		a: ({ href, children, ...props }) => {
 			const target = fileLinks ? resolveWorkspaceTarget(href ?? "", fileLinks.directory) : null;
@@ -111,6 +120,21 @@ function buildMarkdownComponents(fileLinks?: MarkdownRendererProps["fileLinks"])
 						onClick={(event) => {
 							event.preventDefault();
 							fileLinks.onOpen(target);
+						}}
+						{...props}
+					>
+						{children}
+					</a>
+				);
+			}
+
+			if (localPreview && isLocalPreviewLink(href)) {
+				return (
+					<a
+						href={href}
+						onClick={(event) => {
+							event.preventDefault();
+							localPreview(href);
 						}}
 						{...props}
 					>
@@ -157,9 +181,13 @@ export function MarkdownRenderer({
 	onPlanOpen,
 	onPlanCopy,
 	fileLinks,
+	localPreview,
 }: MarkdownRendererProps) {
 	const segments = useMemo(() => processContent(content), [content]);
-	const components = useMemo(() => buildMarkdownComponents(fileLinks), [fileLinks]);
+	const components = useMemo(
+		() => buildMarkdownComponents(fileLinks, localPreview),
+		[fileLinks, localPreview],
+	);
 	const rehypePlugins = useMemo(
 		() =>
 			fileLinks
