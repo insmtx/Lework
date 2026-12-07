@@ -29,7 +29,7 @@ import {
 	hasModelSelection,
 } from "../../src/session/engine";
 import { groupModels, isCurrentModel } from "../../src/session/model";
-import { useProjectSessions } from "../../src/sessions/use-project-sessions";
+import { selectProjectSessionRefs } from "../../src/sessions/select";
 import { useCatalog } from "../../src/skills/use-catalog";
 import type { Theme } from "../../src/theme/theme";
 import { useThemedStyles } from "../../src/theme/use-theme";
@@ -46,7 +46,15 @@ export default function ProjectScreen() {
 	const styles = useThemedStyles(createStyles);
 	const projectKey = Array.isArray(params.key) ? (params.key[0] ?? "") : (params.key ?? "");
 
-	const { settings, settingsLoading, projects: projectsState, sessionState } = useAppShell();
+	const {
+		settings,
+		settingsLoading,
+		projects: projectsState,
+		sessionState,
+		recentSessions,
+		sidebarLoading,
+		refreshSessions,
+	} = useAppShell();
 	const {
 		projects,
 		nodes,
@@ -83,7 +91,16 @@ export default function ProjectScreen() {
 		() => (project?.nodes ?? []).filter((node) => node.online).map((node) => node.node_id),
 		[project],
 	);
-	const sessions = useProjectSessions(settings, project, onlineProjectNodes, isArchived);
+	// 会话来自根布局的事件驱动快照：只按项目过滤，不再自己拉一份。
+	const sessions = useMemo(
+		() =>
+			project
+				? selectProjectSessionRefs(recentSessions, project, (ref) =>
+						isArchived(ref.nodeID, ref.session.id),
+					)
+				: [],
+		[project, recentSessions, isArchived],
+	);
 	const schedules = useProjectSchedules(settings, project?.key ?? undefined);
 	const openScheduleSession = useCallback((scheduleNodeID: string, sessionID: string) => {
 		router.push(sessionRoute(scheduleNodeID, sessionID));
@@ -243,7 +260,6 @@ export default function ProjectScreen() {
 			await store.save({ projectKey: scopeProjectKey, nodeID: scopeNodeID }, "");
 			setDraft("");
 			setAttachments([]);
-			sessions.refresh();
 			router.push(`/session/${encodeURIComponent(nodeID)}/${encodeURIComponent(session.id)}`);
 		} catch (caught) {
 			Alert.alert("发送失败", caught instanceof Error ? caught.message : "请稍后重试");
@@ -263,7 +279,6 @@ export default function ProjectScreen() {
 		model,
 		catalog,
 		store,
-		sessions,
 	]);
 
 	const pickFiles = useCallback(async () => {
@@ -329,14 +344,14 @@ export default function ProjectScreen() {
 			<FlatList
 				style={styles.list}
 				contentContainerStyle={styles.listContent}
-				data={sessions.rows}
+				data={sessions}
 				keyExtractor={(row) => `${row.nodeID}:${row.session.id}`}
 				refreshControl={
 					<RefreshControl
-						refreshing={loading || sessions.loading || schedules.loading}
+						refreshing={loading || sidebarLoading || schedules.loading}
 						onRefresh={() => {
 							refresh();
-							sessions.refresh();
+							refreshSessions();
 							schedules.refresh();
 						}}
 					/>
@@ -364,7 +379,6 @@ export default function ProjectScreen() {
 							<Text style={styles.warn}>节点离线，会话列表不可读</Text>
 						) : null}
 						{error ? <Text style={styles.error}>{error}</Text> : null}
-						{sessions.error ? <Text style={styles.error}>{sessions.error}</Text> : null}
 					</View>
 				}
 				renderItem={({ item }) => {
@@ -384,7 +398,7 @@ export default function ProjectScreen() {
 				ListEmptyComponent={
 					<View style={styles.empty}>
 						<Text style={styles.hint}>
-							{sessions.loading
+							{sidebarLoading
 								? "正在加载会话…"
 								: onlineProjectNodes.length === 0
 									? "节点离线，暂时读不到会话。"

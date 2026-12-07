@@ -28,9 +28,6 @@
   第二套状态容器只会再分叉一次。
 - 重连兜底放在 owner 里，不要塞回页面 focus。
 
-已知例外（待收敛，不要照抄）：`apps/mobile/app/projects/[key].tsx` 仍用
-`useProjectSessions` 自拉项目会话，应并入 AppShell 的会话列表。
-
 ## 其它前端约定
 
 - 移动端是一等公民：新功能先保证手机可用，网页入口是补充。
