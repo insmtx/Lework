@@ -65,6 +65,7 @@ export function sessionMatchesProject(
 	canonical: string,
 ): boolean {
 	const directory = session.directory ?? "";
+	if (session.project_key && session.project_key === projectKey) return true;
 	if (!session.projectID) return isPathPrefix(canonical, directory);
 	if (projectKey.startsWith("global:")) {
 		return session.projectID === "global" && isPathPrefix(canonical, directory);
@@ -86,6 +87,11 @@ export function findProjectForSession(
 	nodeID?: string,
 ): ProjectSummary | null {
 	const candidates = nodeID ? projectsOnNode(projects, nodeID) : projects;
+	if (session.project_key) {
+		// 服务端已解析归属：命中现有卡就用它，对不上再退回旧的 projectID/目录逻辑。
+		const exact = candidates.find((project) => project.key === session.project_key);
+		if (exact) return exact;
+	}
 	let best: ProjectSummary | null = null;
 	for (const project of candidates) {
 		if (!sessionMatchesProject(session, project.key, project.canonical)) continue;

@@ -21,6 +21,7 @@ export function sessionMatchesProject(
 	projectKey: string,
 	canonical: string,
 ): boolean {
+	if (session.project_key && session.project_key === projectKey) return true;
 	if (session.projectID) {
 		if (projectKey.startsWith("global:")) {
 			return session.projectID === "global" && isPathPrefix(canonical, session.directory ?? "");

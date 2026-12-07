@@ -34,6 +34,18 @@ describe("selectProjectSessions", () => {
 		expect(selected.map((ref) => ref.session.id)).toEqual(["s1"]);
 	});
 
+	it("project_key 与服务端卡片一致时纳入，即使 projectID 指向别名", () => {
+		const refs = [
+			{
+				nodeID: "n1",
+				session: session({ id: "s1", projectID: "old", project_key: "new", directory: "/w/repo" }),
+			},
+			{ nodeID: "n1", session: session({ id: "s2", projectID: "other", directory: "/w/other" }) },
+		];
+		const selected = selectProjectSessions(refs, "new", "/w/repo");
+		expect(selected.map((ref) => ref.session.id)).toEqual(["s1"]);
+	});
+
 	it("缺少 projectID 时退回 canonical 前缀", () => {
 		const refs = [
 			{ nodeID: "n1", session: session({ id: "s1", directory: "/w/repo/src" }) },

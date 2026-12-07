@@ -381,6 +381,11 @@ export function findProjectForSession(
 ): ProjectSummary | null {
 	const directory = session.directory ?? "";
 	const candidates = nodeID ? projectsOnNode(projects, nodeID) : projects;
+	if (session.project_key) {
+		// 服务端已解析归属：命中现有卡就用它，对不上再退回旧的 projectID/目录逻辑。
+		const exact = candidates.find((project) => project.key === session.project_key);
+		if (exact) return exact;
+	}
 	let best: ProjectSummary | null = null;
 
 	for (const project of candidates) {

@@ -119,6 +119,35 @@ describe("projects/model", () => {
 		).toBe("inner");
 	});
 
+	it("project_key 命中时直接归到该卡，即使 projectID 指向别名", () => {
+		const card = project({ key: "new", canonical: "/work/repo" });
+		const alias = project({ key: "old", canonical: "/work/repo" });
+		expect(
+			findProjectForSession(
+				session({ directory: "/work/repo", projectID: "old", project_key: "new" }),
+				[alias, card],
+				"node-1",
+			)?.key,
+		).toBe("new");
+	});
+
+	it("project_key 指向不存在的卡时退回目录兜底", () => {
+		const outer = project({ key: "outer", canonical: "/work" });
+		const inner = project({ key: "inner", canonical: "/work/repo" });
+		expect(
+			findProjectForSession(
+				session({ directory: "/work/repo/src", projectID: "stale-id", project_key: "gone" }),
+				[outer, inner],
+				"node-1",
+			)?.key,
+		).toBe("inner");
+	});
+
+	it("project_key 与卡片一致时直接匹配", () => {
+		const s = session({ projectID: "old", project_key: "new" });
+		expect(sessionMatchesProject(s, "new", "/work/repo")).toBe(true);
+	});
+
 	it("兜底只看会话所在节点的项目", () => {
 		const remote = project({
 			key: "remote",

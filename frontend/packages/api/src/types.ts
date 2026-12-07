@@ -112,6 +112,8 @@ export interface Session {
 	updatedAt?: string;
 	/** OpenCode 的项目 id；老控制面可能不返回。 */
 	projectID?: string;
+	/** 控制面解析出的项目卡 key；老控制面不返回，客户端退回 projectID/目录匹配。 */
+	project_key?: string;
 	/** 会话在项目根之下的相对路径；在项目根创建时为空。 */
 	subpath?: string;
 	/** 节点当前是否仍有未结束的执行（OpenCode time.busy > time.idle）。 */

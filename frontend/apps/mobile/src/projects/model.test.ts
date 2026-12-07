@@ -253,6 +253,32 @@ describe("findProjectForSession", () => {
 		expect(findProjectForSession(session, [outer, inner], "n1")?.key).toBe("inner");
 	});
 
+	it("project_key 命中时直接归到该卡，即使 projectID 指向别名", () => {
+		const card = project({ key: "new", canonical: "/w/repo" });
+		const alias = project({ key: "old", canonical: "/w/repo" });
+		const session: Session = {
+			id: "s1",
+			projectID: "old",
+			project_key: "new",
+			directory: "/w/repo",
+		};
+
+		expect(findProjectForSession(session, [alias, card], "n1")?.key).toBe("new");
+	});
+
+	it("project_key 指向不存在的卡时退回目录兜底", () => {
+		const outer = project({ key: "outer", canonical: "/w/repo" });
+		const inner = project({ key: "inner", canonical: "/w/repo/pkg" });
+		const session: Session = {
+			id: "s1",
+			projectID: "stale",
+			project_key: "gone",
+			directory: "/w/repo/pkg/src",
+		};
+
+		expect(findProjectForSession(session, [outer, inner], "n1")?.key).toBe("inner");
+	});
+
 	it("兜底只看会话所在节点的项目", () => {
 		const session: Session = { id: "s1", projectID: "stale", directory: "/w/repo" };
 		const remote = project({
