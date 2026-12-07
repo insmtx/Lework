@@ -114,6 +114,7 @@ export function SessionSidebar({
 									</span>
 									{unread ? (
 										<span
+											role="img"
 											aria-label="未读"
 											className="size-1.5 shrink-0 rounded-full bg-[var(--lework-primary)]"
 										/>
@@ -234,7 +235,8 @@ export function SessionSidebar({
  * GroupHeading 用一条淡靛蓝色带标出项目分组。
  *
  * 侧栏不再用分割线切块，分组只靠这条底色带和上下间距区分；总数收进右侧小胶囊，
- * 避免和项目名抢注意力。项目名可点时整条带只有名字是按钮，保持语义简单。
+ * 避免和项目名抢注意力。可点时整条带都是按钮，和下方「查看全部」走同一个回调，
+ * 免得用户以为只有文字才点得到。
  */
 function GroupHeading({
 	label,
@@ -247,25 +249,33 @@ function GroupHeading({
 	icon: ReactNode;
 	onOpen?: () => void;
 }) {
-	return (
-		<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
+	const body = (
+		<>
 			<span className="shrink-0 text-muted-foreground">{icon}</span>
-			{onOpen ? (
-				<button
-					type="button"
-					onClick={onOpen}
-					className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-[var(--lework-text-strong)] transition-colors hover:text-[var(--lework-primary)]"
-				>
-					{label}
-				</button>
-			) : (
-				<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
-					{label}
-				</span>
-			)}
+			<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
+				{label}
+			</span>
 			<span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
 				{total}
 			</span>
-		</div>
+		</>
+	);
+
+	if (!onOpen) {
+		return (
+			<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
+				{body}
+			</div>
+		);
+	}
+
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			className="flex w-full items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5 text-left transition-colors hover:bg-[var(--lework-primary-softer)]"
+		>
+			{body}
+		</button>
 	);
 }

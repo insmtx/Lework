@@ -112,7 +112,8 @@ describe("SessionSidebar", () => {
 		const onOpenProject = vi.fn();
 		render(sidebar({ onNewTask, onOpenProject }));
 		fireEvent.click(screen.getByText("＋ 新任务"));
-		fireEvent.click(screen.getByText("demo"));
+		// 整条项目分组带都是按钮，点名字或计数都应和「查看全部」一样打开项目。
+		fireEvent.click(screen.getByRole("button", { name: /demo/ }));
 		expect(onNewTask).toHaveBeenCalledOnce();
 		expect(onOpenProject).toHaveBeenCalledWith("p1");
 	});
