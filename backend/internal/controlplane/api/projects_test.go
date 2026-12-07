@@ -642,6 +642,39 @@ func TestListProjectsOfflineIndexSkipsAliasRows(t *testing.T) {
 	}
 }
 
+func TestListProjectsOfflineDedupesCanonicalAfterCardFlip(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, _, _ := env.addNode("node-a")
+	old := time.Now().Add(-time.Hour)
+	now := time.Now()
+
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		// 代表卡翻转后，旧代表行仍是 ProjectKey==CardKey，但 canonical 已属于新卡。
+		{ProjectKey: "old", NodeID: rec.ID, ProjectID: "old", Canonical: "/w/repo", CardKey: "old", LastSeen: old},
+		{ProjectKey: "new", NodeID: rec.ID, ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		// 改造前的遗留行与改造后的新代表行也不能在同一目录出两张卡。
+		{ProjectKey: "legacy", NodeID: rec.ID, ProjectID: "legacy", Canonical: "/w/x", LastSeen: old},
+		{ProjectKey: "fresh", NodeID: rec.ID, ProjectID: "fresh", Canonical: "/w/x", CardKey: "fresh", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(rec.ID)
+
+	httpRec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, httpRec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, httpRec)
+	if len(body.Projects) != 2 {
+		t.Fatalf("projects = %#v, want one card per canonical", body.Projects)
+	}
+	keys := map[string]bool{}
+	for _, project := range body.Projects {
+		keys[project.Key] = true
+	}
+	if !keys["new"] || !keys["fresh"] {
+		t.Fatalf("projects = %#v, want new and fresh", body.Projects)
+	}
+}
+
 func TestBuildProjectAlias(t *testing.T) {
 	t.Run("aliases share the representative card", func(t *testing.T) {
 		live := []projectRecord{

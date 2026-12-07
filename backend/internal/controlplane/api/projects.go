@@ -745,10 +745,10 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	// 索引兜底：只补在线节点本次没成功拉取的情形；在线且成功的节点以
 	// 实时结果为准，避免已删除的项目被索引永久复活。索引里属于别人节点的
 	// 行在这里直接跳过，否则项目路径与节点 ID 会绕过成员过滤泄漏出去。
-	// 同一节点同一目录可能因历史遗留存在多行，ListProjectIndex 已按 last_seen
-	// 倒序，保留先出现的一条即可。
-	seenLegacyCanonical := make(map[string]bool)
-	seenCardKey := make(map[string]bool)
+	// 同一节点同一目录可能因代表卡翻转、项目被删或改造前遗留存在多行：
+	// 统一按 canonical 去重（无目录时退回项目 key），只留 ListProjectIndex
+	// 倒序里先出现的一条，保证每个目录只出一张卡。
+	seenCanonical := make(map[string]bool)
 	for _, row := range index {
 		if _, ok := visibleNodes[row.NodeID]; !ok {
 			continue
@@ -756,31 +756,24 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		if seenNode[row.NodeID] {
 			continue
 		}
-		if row.CardKey == "" {
-			// 改造前的索引行没有代表卡：沿用按 canonical 去重的旧语义。
-			if row.Canonical != "" {
-				dirKey := row.NodeID + "\x00" + row.Canonical
-				if seenLegacyCanonical[dirKey] {
-					continue
-				}
-				seenLegacyCanonical[dirKey] = true
-			}
-			addProjectNode(aggregated, row.ProjectKey, projectRecord{
-				ID:        row.ProjectID,
-				Canonical: row.Canonical,
-				VCS:       row.VCS,
-			}, row.NodeID, online[row.NodeID], row.LastSeen)
-			continue
-		}
-		if row.ProjectKey != row.CardKey {
+		if row.CardKey != "" && row.ProjectKey != row.CardKey {
 			continue // 别名行由代表行代表，不能在离线兜底里重复出卡
 		}
-		dirKey := row.NodeID + "\x00" + row.CardKey
-		if seenCardKey[dirKey] {
+		key := row.CardKey
+		if key == "" {
+			// 改造前的索引行没有代表卡：沿用按 project key 出卡的旧语义。
+			key = row.ProjectKey
+		}
+		dirKey := row.Canonical
+		if dirKey == "" {
+			dirKey = key
+		}
+		dirKey = row.NodeID + "\x00" + dirKey
+		if seenCanonical[dirKey] {
 			continue
 		}
-		seenCardKey[dirKey] = true
-		addProjectNode(aggregated, row.CardKey, projectRecord{
+		seenCanonical[dirKey] = true
+		addProjectNode(aggregated, key, projectRecord{
 			ID:        row.ProjectID,
 			Canonical: row.Canonical,
 			VCS:       row.VCS,

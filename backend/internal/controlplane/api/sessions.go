@@ -55,7 +55,8 @@ type sessionListParams struct {
 
 // sessionView 是 /api/sessions 的投影：镜像 agent 已知字段并追加 project_key。
 //
-// Model 用 RawMessage 原样透传，避免未来 agent 新增字段被控制面吞掉。
+// Model 用 RawMessage 保留模型对象原样；其余字段是白名单，agent 新增字段
+// 必须同步这里，否则会被控制面吞掉。
 type sessionView struct {
 	ID         string          `json:"id"`
 	Directory  string          `json:"directory,omitempty"`
