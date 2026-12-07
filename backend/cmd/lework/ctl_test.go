@@ -182,3 +182,67 @@ func TestCtlExitCodeNodeUnclaimed(t *testing.T) {
 		t.Fatalf("exitCode(node_unclaimed) = %d, want 3", got)
 	}
 }
+
+func TestCtlScheduleRunsUsesLimit(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["projects","schedules","run","runs","output"]}}`))
+		case "/api/ctl/v1/schedules/sch_1/runs":
+			gotQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"data":[{"id":7,"trigger":"scheduled","status":"sent","at":"2026-12-05T21:00:00Z"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"schedule", "runs", "sch_1", "--limit", "5",
+		"--server", srv.URL, "--credential", writeTempCredential(t, "secret"), "--json"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if gotQuery != "limit=5" {
+		t.Fatalf("query = %q, want limit=5", gotQuery)
+	}
+	if !strings.Contains(out.String(), `"trigger":"scheduled"`) {
+		t.Fatalf("output = %s", out.String())
+	}
+}
+
+func TestCtlScheduleOutputPrintsReplyOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["projects","schedules","run","runs","output"]}}`))
+		case "/api/ctl/v1/schedules/sch_1/output":
+			_, _ = w.Write([]byte(`{"data":{"run_id":7,"status":"sent","at":"2026-12-05T21:00:00Z","session_id":"s1","reply":"# 日报\n- 完成 A"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out, stderr bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"schedule", "output", "sch_1",
+		"--server", srv.URL, "--credential", writeTempCredential(t, "secret")})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if out.String() != "# 日报\n- 完成 A\n" {
+		t.Fatalf("stdout = %q, want reply only", out.String())
+	}
+	if !strings.Contains(stderr.String(), "运行 7") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
@@ -258,6 +259,32 @@ func (c *Client) RunSchedule(ctx context.Context, id string) (ctlapi.Run, error)
 		return ctlapi.Run{}, err
 	}
 	return run, nil
+}
+
+// ListScheduleRuns 读取一个计划的触发历史，新的在前。
+func (c *Client) ListScheduleRuns(ctx context.Context, id string, limit int) ([]ctlapi.Run, error) {
+	path := schedulePath(id) + "/runs"
+	if limit > 0 {
+		path += "?" + url.Values{"limit": {strconv.Itoa(limit)}}.Encode()
+	}
+	var runs []ctlapi.Run
+	if err := c.do(ctx, http.MethodGet, path, nil, &runs); err != nil {
+		return nil, err
+	}
+	return runs, nil
+}
+
+// ScheduleOutput 读取一次计划运行的最终回复；runID 为 0 时取最近一次运行。
+func (c *Client) ScheduleOutput(ctx context.Context, id string, runID uint) (ctlapi.ScheduleOutput, error) {
+	path := schedulePath(id) + "/output"
+	if runID > 0 {
+		path += "?" + url.Values{"run": {strconv.FormatUint(uint64(runID), 10)}}.Encode()
+	}
+	var out ctlapi.ScheduleOutput
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return ctlapi.ScheduleOutput{}, err
+	}
+	return out, nil
 }
 
 func schedulePath(id string) string {

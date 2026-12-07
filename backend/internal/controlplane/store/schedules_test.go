@@ -270,3 +270,27 @@ func TestUpdateScheduleForKeepsSchedulerOwnedColumns(t *testing.T) {
 		t.Fatalf("last run = %v, want %v", got.LastRunAt, lastRun)
 	}
 }
+
+func TestListScheduleRunsForReturnsNewestFirst(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 5, 21, 0, 0, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		if _, err := s.UpsertScheduleRun(ctx, ScheduleRun{
+			ScheduleID: "sch_1", OccurrenceKey: time.Duration(i).String(), Trigger: "scheduled",
+			Status: ScheduleRunSent, ScheduledAt: base.Add(time.Duration(i) * time.Hour),
+		}); err != nil {
+			t.Fatalf("upsert run %d: %v", i, err)
+		}
+	}
+	rows, err := s.ListScheduleRunsFor(ctx, "sch_1", 2)
+	if err != nil {
+		t.Fatalf("list runs: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if !rows[0].ScheduledAt.After(rows[1].ScheduledAt) {
+		t.Fatalf("runs not newest first: %+v", rows)
+	}
+}

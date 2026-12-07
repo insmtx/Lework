@@ -401,6 +401,25 @@ func (s *Store) ListLastRunsFor(ctx context.Context, scheduleIDs []string) (map[
 	return out, nil
 }
 
+// ListScheduleRunsFor 返回某个计划最近的触发记录，新的在前。
+//
+// 计划详情只带 last_run 不够回答「昨天跑没跑、为什么失败」，而日报/周报这类
+// 场景恰恰要回看历史；limit 由调用方收窄，避免一次拉全表。
+func (s *Store) ListScheduleRunsFor(ctx context.Context, scheduleID string, limit int) ([]ScheduleRun, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	var rows []ScheduleRun
+	if err := s.db.WithContext(ctx).
+		Where("schedule_id = ?", scheduleID).
+		Order("id DESC").
+		Limit(limit).
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list schedule runs: %w", err)
+	}
+	return rows, nil
+}
+
 // ListProjectIndexByKey 返回见过某个项目的全部节点索引，最新出现的排在前面。
 func (s *Store) ListProjectIndexByKey(ctx context.Context, projectKey string) ([]ProjectIndex, error) {
 	rows := make([]ProjectIndex, 0)

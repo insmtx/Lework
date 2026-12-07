@@ -16,6 +16,8 @@ const (
 	FeatureSchedules = "schedules"
 	FeatureProjects  = "projects"
 	FeatureRun       = "run"
+	FeatureRuns      = "runs"
+	FeatureOutput    = "output"
 )
 
 const (
@@ -94,11 +96,26 @@ type Schedule struct {
 
 // Run 是一次触发尝试；Error 由错误码与文案拼成，便于直接展示。
 type Run struct {
+	ID        uint      `json:"id,omitempty"`
+	Trigger   string    `json:"trigger,omitempty"`
 	Status    string    `json:"status"`
 	At        time.Time `json:"at"`
 	NodeID    string    `json:"node_id"`
 	SessionID string    `json:"session_id"`
 	Error     string    `json:"error"`
+}
+
+// ScheduleOutput 是一次计划运行的产物视图。
+//
+// 只取该次会话最后一条助手回复，不暴露完整消息历史：日报/周报场景要的是
+// 最终结果，而计划触发的会话可能包含工具调用等无关内容。
+type ScheduleOutput struct {
+	RunID     uint      `json:"run_id"`
+	Status    string    `json:"status"`
+	At        time.Time `json:"at"`
+	NodeID    string    `json:"node_id"`
+	SessionID string    `json:"session_id"`
+	Reply     string    `json:"reply"`
 }
 
 // ScheduleInput 是创建请求体，与服务端 scheduleInput 同形。

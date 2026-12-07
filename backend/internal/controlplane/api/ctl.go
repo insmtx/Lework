@@ -1,15 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/node"
 	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
@@ -29,6 +32,8 @@ var ctlFeatures = []string{
 	ctlapi.FeatureSchedules,
 	ctlapi.FeatureProjects,
 	ctlapi.FeatureRun,
+	ctlapi.FeatureRuns,
+	ctlapi.FeatureOutput,
 }
 
 // RegisterCtl 挂载节点凭证认证的 ctl 路由。
@@ -45,6 +50,8 @@ func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleUpdate))
 	mux.HandleFunc("DELETE /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleDelete))
 	mux.HandleFunc("POST /api/ctl/v1/schedules/{id}/run", a.ctl(a.handleCtlScheduleRun))
+	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}/runs", a.ctl(a.handleCtlScheduleRuns))
+	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}/output", a.ctl(a.handleCtlScheduleOutput))
 }
 
 // ctlBearer 只接受 Bearer；ctl 路由不使用 cookie 或 enrollment token。
@@ -472,6 +479,224 @@ func (a *API) handleCtlScheduleRun(w http.ResponseWriter, r *http.Request, p aut
 	writeCtlData(w, ctlRunOf(run))
 }
 
+// ctlRunsDefaultLimit 与 ctlRunsMaxLimit 收窄触发历史的单次读取量。
+const (
+	ctlRunsDefaultLimit = 10
+	ctlRunsMaxLimit     = 100
+	// ctlOutputMessages 只取最近若干条消息，足够覆盖最后一轮回复。
+	ctlOutputMessages = 50
+)
+
+// ctlScheduleVisible 读取 owner 名下、且在本节点有项目的计划。
+func (a *API) ctlScheduleVisible(ctx context.Context, p authz.Principal, id string) (store.Schedule, bool, error) {
+	sch, ok, err := a.store.GetScheduleFor(ctx, p.UserID, id)
+	if err != nil || !ok {
+		return store.Schedule{}, ok, err
+	}
+	onNode, err := a.projectVisibleOnNode(ctx, p.NodeID, sch.ProjectKey)
+	if err != nil {
+		return store.Schedule{}, false, err
+	}
+	return sch, onNode, nil
+}
+
+// handleCtlScheduleRuns 返回计划的触发历史，新的在前；用于核对日报/周报是否跑过。
+func (a *API) handleCtlScheduleRuns(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	sch, ok, err := a.ctlScheduleVisible(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+	limit := ctlRunsDefaultLimit
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > ctlRunsMaxLimit {
+			writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "limit must be 1..100")
+			return
+		}
+		limit = parsed
+	}
+	rows, err := a.store.ListScheduleRunsFor(r.Context(), sch.ID, limit)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	out := make([]ctlapi.Run, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ctlRunOf(row))
+	}
+	writeCtlData(w, out)
+}
+
+// handleCtlScheduleOutput 读取一次运行会话的最后一条助手回复。
+//
+// 只允许读取本节点执行、owner 名下的计划产物：节点凭证不能借计划去翻看其他
+// 节点或任意会话的内容。run 缺省取最近一次触发。
+func (a *API) handleCtlScheduleOutput(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlScheduleRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	sch, ok, err := a.ctlScheduleVisible(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+		return
+	}
+
+	var run store.ScheduleRun
+	if raw := strings.TrimSpace(r.URL.Query().Get("run")); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "run must be a schedule run id")
+			return
+		}
+		found, ok, err := a.store.GetScheduleRun(r.Context(), uint(parsed))
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		if !ok || found.ScheduleID != sch.ID {
+			writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule run not found")
+			return
+		}
+		run = found
+	} else {
+		rows, err := a.store.ListScheduleRunsFor(r.Context(), sch.ID, 1)
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		if len(rows) == 0 {
+			writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule has no runs")
+			return
+		}
+		run = rows[0]
+	}
+
+	if run.SessionID == "" {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "run has no session")
+		return
+	}
+	if run.NodeID != p.NodeID {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "run belongs to another node")
+		return
+	}
+
+	raw, err := a.callAgent(r.Context(), run.NodeID, "session.messages", struct {
+		SessionID string `json:"session_id"`
+		Limit     int    `json:"limit"`
+	}{SessionID: run.SessionID, Limit: ctlOutputMessages})
+	if err != nil {
+		writeCtlAgentError(w, err)
+		return
+	}
+	writeCtlData(w, ctlapi.ScheduleOutput{
+		RunID:     run.ID,
+		Status:    run.Status,
+		At:        run.ScheduledAt,
+		NodeID:    run.NodeID,
+		SessionID: run.SessionID,
+		Reply:     lastAssistantReply(raw),
+	})
+}
+
+// writeCtlAgentError 把节点转发错误折成稳定的 ctl 错误码。
+func writeCtlAgentError(w http.ResponseWriter, err error) {
+	var remote *node.RemoteError
+	switch {
+	case errors.Is(err, node.ErrNodeOffline), errors.Is(err, node.ErrConnectionClosed),
+		errors.Is(err, context.DeadlineExceeded):
+		writeCtlError(w, http.StatusServiceUnavailable, ctlapi.CodeUnavailable, "node is offline")
+	case errors.As(err, &remote):
+		message := remote.Message
+		if message == "" {
+			message = "agent returned an error"
+		}
+		writeCtlError(w, http.StatusBadGateway, ctlapi.CodeUnavailable, message)
+	default:
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+	}
+}
+
+// lastAssistantReply 取最后一条助手回复，并保留原有换行与列表格式。
+//
+// push.AssistantReply 会把空白压成一行，适合 120 字通知；日报/周报贴到终端
+// 时不能这样，否则 Markdown 结构全丢。这里只做兼容解析，不改写正文。
+type ctlReplyPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type ctlReplyMessage struct {
+	Role  string         `json:"role"`
+	Text  string         `json:"text"`
+	Parts []ctlReplyPart `json:"parts"`
+}
+
+func lastAssistantReply(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var messages []ctlReplyMessage
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		if err := json.Unmarshal(raw, &messages); err != nil {
+			return ""
+		}
+	} else {
+		var page struct {
+			Messages []ctlReplyMessage `json:"messages"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return ""
+		}
+		messages = page.Messages
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role != "assistant" {
+			continue
+		}
+		if text := strings.TrimSpace(msg.Text); text != "" {
+			return text
+		}
+		return strings.TrimSpace(joinCtlReplyParts(msg.Parts))
+	}
+	return ""
+}
+
+// joinCtlReplyParts 优先只拼 type=="text" 的片段；旧负载可能不带 type，只有在
+// 找不到任何带类型正文时才退回这些片段。
+func joinCtlReplyParts(parts []ctlReplyPart) string {
+	var typed, untyped []string
+	for _, part := range parts {
+		if strings.TrimSpace(part.Text) == "" {
+			continue
+		}
+		switch part.Type {
+		case "text":
+			typed = append(typed, part.Text)
+		case "":
+			untyped = append(untyped, part.Text)
+		}
+	}
+	if len(typed) > 0 {
+		return strings.Join(typed, "")
+	}
+	return strings.Join(untyped, "")
+}
+
 // projectVisibleOnNode 判断项目是否出现在该节点的索引里；计划只对本节点可见。
 func (a *API) projectVisibleOnNode(ctx context.Context, nodeID, projectKey string) (bool, error) {
 	rows, err := a.store.ListProjectIndexByKey(ctx, projectKey)
@@ -525,6 +750,8 @@ func ctlRunOf(run store.ScheduleRun) ctlapi.Run {
 		errText = run.ErrorMsg
 	}
 	return ctlapi.Run{
+		ID:        run.ID,
+		Trigger:   run.Trigger,
 		Status:    run.Status,
 		At:        run.ScheduledAt,
 		NodeID:    run.NodeID,

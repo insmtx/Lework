@@ -427,9 +427,9 @@ lework opencode /home/me/projects
 `/api/**` 的认证顺序不变。
 
 作用域固定为「本节点 + owner 名下」：可以读节点、项目与计划，可以增删改本节点
-上的计划并立即执行；不能认领/删除节点、不能管理设备或偏好、不能看其他节点的
-计划。凭证无效返回 `unauthenticated`，节点未归属账号返回 `node_unclaimed`，
-两者退出码都是 3。
+上的计划并立即执行，可以读取本节点上计划运行的最终回复；不能认领/删除节点、
+不能管理设备或偏好、不能看其他节点的计划或会话内容。凭证无效返回
+`unauthenticated`，节点未归属账号返回 `node_unclaimed`，两者退出码都是 3。
 
 服务端地址解析顺序 `--server` > `LEWORK_SERVER` > agent 发布的
 `$XDG_STATE_HOME/lework/control-plane.json`（裸 `lework` 组合启动也会发布）。
@@ -450,8 +450,16 @@ lework ctl schedule create --project demo --name 日报 --instruction 汇总 --d
 lework ctl schedule create --project demo --name 周报 --instruction 汇总 --weekly "mon,wed 09:00"
 lework ctl schedule update sch_1 --every 90m --disable
 lework ctl schedule run sch_1 --json
+lework ctl schedule runs sch_1 --limit 7      # 触发历史，新的在前
+lework ctl schedule output sch_1 > daily.md   # 最近一次运行的最终回复
+lework ctl schedule output sch_1 --run 42     # 指定历史运行
 lework ctl schedule delete sch_1
 ```
+
+日报/周报这类场景可以只用 CLI 校验与取件：`schedule runs` 核对是否按点触发、
+是否 `skipped`/`failed`，`schedule output` 打印该次运行的最后一条助手回复
+（stdout 只有正文，便于重定向成文件）。注意触发时没有在线节点会记 `skipped`
+且不补跑；`sent` 只代表 prompt 已下发，完成状态仍以会话与推送通知为准。
 
 `--every` 只接受整数加 `m`/`h`/`d`（最小 5 分钟、最大 7 天）；`--every`、
 `--daily`、`--weekly` 互斥。`--dry-run` 只打印请求行与 JSON body，不发任何请求。

@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/controlplane/authn"
+	"github.com/insmtx/lework/backend/internal/controlplane/node"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
@@ -21,7 +24,16 @@ import (
 func (e *testEnv) claimNodeForUser(name, userID string) (store.Node, string) {
 	e.t.Helper()
 
-	node, _, _ := e.addNode(name)
+	node, _, _, raw := e.claimNodeForUserWithAgent(name, userID)
+	return node, raw
+}
+
+// claimNodeForUserWithAgent 与 claimNodeForUser 相同，但把假 agent 与连接交给
+// 调用方，供需要模拟 agent 应答的用例使用。
+func (e *testEnv) claimNodeForUserWithAgent(name, userID string) (store.Node, *fakeAgent, *node.Connection, string) {
+	e.t.Helper()
+
+	node, agent, conn := e.addNode(name)
 	raw, hash, err := authn.NewToken()
 	if err != nil {
 		e.t.Fatalf("new token: %v", err)
@@ -38,7 +50,7 @@ func (e *testEnv) claimNodeForUser(name, userID string) (store.Node, string) {
 			e.t.Fatalf("add node owner: %v", err)
 		}
 	}
-	return node, raw
+	return node, agent, conn, raw
 }
 
 // decodeCtlEnvelope 解析统一信封，调用方再按用例解析可选的 data/error。
@@ -249,4 +261,125 @@ func TestCtlMetaRejectsInvalidCredential(t *testing.T) {
 		envelope.Error == nil || envelope.Error.Code != ctlapi.CodeUnauthenticated {
 		t.Fatalf("envelope = %+v", envelope)
 	}
+}
+
+// seedCtlSchedule 写入一条可被 ctl 看到的计划：节点上有项目索引，计划属于 owner。
+func seedCtlSchedule(t *testing.T, env *testEnv, nodeID string) store.Schedule {
+	t.Helper()
+
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: nodeID, ProjectID: "p1",
+		Canonical: "/w/p1", CardKey: "p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatalf("seed project index: %v", err)
+	}
+	sch, err := env.store.CreateSchedule(context.Background(), store.Schedule{
+		ID: "sch_1", UserID: "u1", ProjectKey: "p1", Name: "日报",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("seed schedule: %v", err)
+	}
+	return sch
+}
+
+// replyNextAgentRequest 对下一条 agent 请求回固定结果。
+func replyNextAgentRequest(agent *fakeAgent, conn *node.Connection, result string) {
+	go func() {
+		select {
+		case frame := <-agent.frames:
+			conn.Deliver(protocol.Frame{Type: protocol.FrameResponse, ID: frame.ID, Result: json.RawMessage(result)})
+		case <-time.After(5 * time.Second):
+		}
+	}()
+}
+
+func TestCtlScheduleRunsReturnsNewestFirst(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	rec, raw := env.claimNodeForUser("n1", "u1")
+	seedCtlSchedule(t, env, rec.ID)
+
+	base := time.Date(2026, 12, 5, 21, 0, 0, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		if _, err := env.store.UpsertScheduleRun(context.Background(), store.ScheduleRun{
+			ScheduleID: "sch_1", OccurrenceKey: fmt.Sprintf("k%d", i), Trigger: "scheduled",
+			UserID: "u1", ProjectKey: "p1", NodeID: rec.ID, Status: store.ScheduleRunSent,
+			ScheduledAt: base.Add(time.Duration(i) * time.Hour),
+		}); err != nil {
+			t.Fatalf("seed run %d: %v", i, err)
+		}
+	}
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_1/runs?limit=2", "")
+	requireStatus(t, resp, http.StatusOK)
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	var runs []ctlapi.Run
+	if err := json.Unmarshal(envelope.Data, &runs); err != nil {
+		t.Fatalf("decode runs: %v", err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("runs = %d, want 2", len(runs))
+	}
+	if !runs[0].At.After(runs[1].At) {
+		t.Fatalf("runs not newest first: %+v", runs)
+	}
+	if runs[0].Trigger != "scheduled" || runs[0].Status != store.ScheduleRunSent || runs[0].ID == 0 {
+		t.Fatalf("run = %+v", runs[0])
+	}
+
+	bad := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_1/runs?limit=999", "")
+	requireStatus(t, bad, http.StatusBadRequest)
+	if env := decodeCtlEnvelope(t, bad.Body.Bytes()); env.Error == nil || env.Error.Code != ctlapi.CodeInvalidArgument {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestCtlScheduleOutputReturnsLastReply(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	rec, agent, conn, raw := env.claimNodeForUserWithAgent("n1", "u1")
+	seedCtlSchedule(t, env, rec.ID)
+
+	run, err := env.store.UpsertScheduleRun(context.Background(), store.ScheduleRun{
+		ScheduleID: "sch_1", OccurrenceKey: "k1", Trigger: "scheduled",
+		UserID: "u1", ProjectKey: "p1", NodeID: rec.ID, SessionID: "s1",
+		Status: store.ScheduleRunSent, ScheduledAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	replyNextAgentRequest(agent, conn, `{"messages":[
+		{"role":"user","text":"生成日报"},
+		{"role":"assistant","parts":[{"type":"text","text":"# 日报\n"},{"type":"text","text":"- 完成 A"}]}
+	]}`)
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_1/output", "")
+	requireStatus(t, resp, http.StatusOK)
+	envelope := decodeCtlEnvelope(t, resp.Body.Bytes())
+	var out ctlapi.ScheduleOutput
+	if err := json.Unmarshal(envelope.Data, &out); err != nil {
+		t.Fatalf("decode output: %v", err)
+	}
+	if out.RunID != run.ID || out.SessionID != "s1" || out.Status != store.ScheduleRunSent {
+		t.Fatalf("output = %+v", out)
+	}
+	if out.Reply != "# 日报\n- 完成 A" {
+		t.Fatalf("reply = %q, want newlines preserved", out.Reply)
+	}
+}
+
+func TestCtlScheduleOutputRejectsRunFromAnotherNode(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	rec, raw := env.claimNodeForUser("n1", "u1")
+	seedCtlSchedule(t, env, rec.ID)
+
+	if _, err := env.store.UpsertScheduleRun(context.Background(), store.ScheduleRun{
+		ScheduleID: "sch_1", OccurrenceKey: "k1", Trigger: "scheduled",
+		UserID: "u1", ProjectKey: "p1", NodeID: "other-node", SessionID: "s1",
+		Status: store.ScheduleRunSent, ScheduledAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/schedules/sch_1/output", "")
+	requireStatus(t, resp, http.StatusForbidden)
 }

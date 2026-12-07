@@ -314,12 +314,14 @@ func (o *ctlOptions) printDryRun(cmd *cobra.Command, method, path string, body a
 	return nil
 }
 
-func ensureMeta(ctx context.Context, client *ctlclient.Client) error {
+func ensureMeta(ctx context.Context, client *ctlclient.Client, required ...string) error {
+	if len(required) == 0 {
+		required = []string{ctlapi.FeatureSchedules, ctlapi.FeatureProjects, ctlapi.FeatureRun}
+	}
 	meta, err := client.Meta(ctx)
 	if err != nil {
 		return err
 	}
-	required := []string{ctlapi.FeatureSchedules, ctlapi.FeatureProjects, ctlapi.FeatureRun}
 	var missing []string
 	for _, feature := range required {
 		if !slices.Contains(meta.Features, feature) {
@@ -462,6 +464,8 @@ func newCtlScheduleCommand(o *ctlOptions) *cobra.Command {
 		newCtlScheduleUpdateCommand(o),
 		newCtlScheduleDeleteCommand(o),
 		newCtlScheduleRunCommand(o),
+		newCtlScheduleRunsCommand(o),
+		newCtlScheduleOutputCommand(o),
 	)
 	return cmd
 }
@@ -774,6 +778,115 @@ func runCtlScheduleRun(cmd *cobra.Command, o *ctlOptions, id string) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "已触发计划 %s: %s\n", id, orDash(run.Status))
 	return nil
+}
+
+func newCtlScheduleRunsCommand(o *ctlOptions) *cobra.Command {
+	var limit int
+	cmd := silence(&cobra.Command{
+		Use:   "runs ID",
+		Short: "List recent runs of a schedule",
+		Args:  o.exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.report(cmd, runCtlScheduleRuns(cmd, o, args[0], limit))
+		},
+	})
+	cmd.Flags().IntVar(&limit, "limit", 10, "how many runs to show (1..100)")
+	return cmd
+}
+
+// runCtlScheduleRuns 输出触发历史，用来回答「昨天跑没跑、为什么没跑」。
+func runCtlScheduleRuns(cmd *cobra.Command, o *ctlOptions, id string, limit int) error {
+	if limit < 1 || limit > 100 {
+		return &exitError{code: 2, err: errors.New("--limit must be between 1 and 100")}
+	}
+	path := schedulePath(id) + "/runs?" + url.Values{"limit": {strconv.Itoa(limit)}}.Encode()
+	if o.dryRun {
+		return o.printDryRun(cmd, http.MethodGet, path, nil)
+	}
+	client, err := o.session(0)
+	if err != nil {
+		return err
+	}
+	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureRuns); err != nil {
+		return err
+	}
+	runs, err := client.ListScheduleRuns(cmd.Context(), id, limit)
+	if err != nil {
+		return err
+	}
+	if o.json {
+		return o.writeJSON(cmd, runs)
+	}
+	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\t时间\t触发\t状态\t会话\t错误")
+	for _, run := range runs {
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n",
+			run.ID, run.At.Local().Format("2006-01-02 15:04"), describeTrigger(run.Trigger),
+			run.Status, orDash(run.SessionID), run.Error)
+	}
+	return tw.Flush()
+}
+
+func newCtlScheduleOutputCommand(o *ctlOptions) *cobra.Command {
+	var runID uint64
+	cmd := silence(&cobra.Command{
+		Use:   "output ID",
+		Short: "Print the last assistant reply of a schedule run",
+		Long: `Print the last assistant reply produced by a schedule run.
+
+Defaults to the latest run; use --run to read an older run from "schedule runs".
+Plain output is the reply text only, so it can be piped or redirected.`,
+		Args: o.exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.report(cmd, runCtlScheduleOutput(cmd, o, args[0], uint(runID)))
+		},
+	})
+	cmd.Flags().Uint64Var(&runID, "run", 0, "read this run id instead of the latest run")
+	return cmd
+}
+
+// runCtlScheduleOutput 打印计划运行的最终回复；回复为空表示任务可能仍在执行。
+func runCtlScheduleOutput(cmd *cobra.Command, o *ctlOptions, id string, runID uint) error {
+	path := schedulePath(id) + "/output"
+	if runID > 0 {
+		path += "?" + url.Values{"run": {strconv.FormatUint(uint64(runID), 10)}}.Encode()
+	}
+	if o.dryRun {
+		return o.printDryRun(cmd, http.MethodGet, path, nil)
+	}
+	client, err := o.session(0)
+	if err != nil {
+		return err
+	}
+	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureOutput); err != nil {
+		return err
+	}
+	out, err := client.ScheduleOutput(cmd.Context(), id, runID)
+	if err != nil {
+		return err
+	}
+	if o.json {
+		return o.writeJSON(cmd, out)
+	}
+	// 运行信息走 stderr，stdout 只留正文，方便重定向成日报文件。
+	fmt.Fprintf(cmd.ErrOrStderr(), "运行 %d · %s · %s\n", out.RunID, out.Status, out.At.Local().Format("2006-01-02 15:04"))
+	if strings.TrimSpace(out.Reply) == "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "（这次运行还没有回复，可能仍在执行）")
+		return nil
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), strings.TrimRight(out.Reply, "\n"))
+	return nil
+}
+
+func describeTrigger(trigger string) string {
+	switch trigger {
+	case "scheduled":
+		return "定时"
+	case "manual":
+		return "手动"
+	default:
+		return orDash(trigger)
+	}
 }
 
 func schedulePath(id string) string {
