@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
 // createSessionRequest 是 POST /api/sessions 的请求体。
@@ -48,6 +51,38 @@ type permissionReplyRequest struct {
 // 以下参数结构与 agentd/handler 的协议参数一一对应，字段名不可随意更改。
 type sessionListParams struct {
 	Directory string `json:"directory"`
+}
+
+// sessionView 是 /api/sessions 的投影：镜像 agent 已知字段并追加 project_key。
+//
+// Model 用 RawMessage 原样透传，避免未来 agent 新增字段被控制面吞掉。
+type sessionView struct {
+	ID         string          `json:"id"`
+	Directory  string          `json:"directory,omitempty"`
+	ProjectID  string          `json:"projectID,omitempty"`
+	ProjectKey string          `json:"project_key,omitempty"`
+	Subpath    string          `json:"subpath,omitempty"`
+	ParentID   string          `json:"parentID,omitempty"`
+	Title      string          `json:"title,omitempty"`
+	UpdatedAt  string          `json:"updatedAt,omitempty"`
+	Running    bool            `json:"running,omitempty"`
+	Engine     string          `json:"engine,omitempty"`
+	Model      json.RawMessage `json:"model,omitempty"`
+}
+
+// annotateProjectKeys 用项目索引给会话补 project_key；无法解析的会话留空，
+// 由客户端旧逻辑兜底。
+func annotateProjectKeys(sessions []sessionView, rows []store.ProjectIndex) {
+	alias := buildProjectAlias(nil, nil, rows)
+	for i := range sessions {
+		key, ok := alias.keyFor(sessionRecord{
+			ProjectID: sessions[i].ProjectID,
+			Directory: sessions[i].Directory,
+		})
+		if ok {
+			sessions[i].ProjectKey = key
+		}
+	}
 }
 
 // sessionChildrenParams 对应 agentd 的 session.children：按父会话查子会话。
@@ -166,7 +201,20 @@ func (a *API) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		a.writeAgentError(w, err)
 		return
 	}
-	writeRawJSON(w, http.StatusOK, result)
+	if len(result) == 0 || string(result) == "null" {
+		writeRawJSON(w, http.StatusOK, result)
+		return
+	}
+	var sessions []sessionView
+	if err := json.Unmarshal(result, &sessions); err != nil {
+		// 无法投影时退回原样透传，注解失败不能影响会话列表本身。
+		writeRawJSON(w, http.StatusOK, result)
+		return
+	}
+	if rows, err := a.store.ListProjectIndexByNode(r.Context(), nodeID); err == nil {
+		annotateProjectKeys(sessions, rows)
+	}
+	writeJSON(w, http.StatusOK, sessions)
 }
 
 // handleListSessionChildren 透传节点按父会话列子会话的结果。
