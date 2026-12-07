@@ -1,6 +1,6 @@
-import type { Session } from "@lework/api";
+import type { ProjectSummary, Session } from "@lework/api";
 
-import { isPathPrefix } from "../projects/model";
+import { findProjectForSession, isPathPrefix } from "../projects/model";
 
 /** SessionRef 把一个会话与其所在节点绑定，避免跨节点 id 冲突。 */
 export interface ProjectSessionRef {
@@ -39,6 +39,24 @@ export function sessionMatchesProject(
  */
 export function selectNodeSessions(refs: ProjectSessionRef[], nodeID: string): Session[] {
 	return refs.filter((ref) => ref.nodeID === nodeID).map((ref) => ref.session);
+}
+
+/**
+ * selectProjectSessionRefs 从跨节点会话列表里挑出属于该项目的行。
+ *
+ * 项目页与会话页共用根布局的同一份会话快照，避免各自拉取后在页面上不同步。
+ */
+export function selectProjectSessionRefs(
+	refs: ProjectSessionRef[],
+	project: ProjectSummary,
+	isArchived?: (ref: ProjectSessionRef) => boolean,
+): ProjectSessionRef[] {
+	return sortSessionsByActivity(
+		refs.filter(
+			(ref) => findProjectForSession(ref.session, [project], ref.nodeID)?.key === project.key,
+		),
+		isArchived,
+	);
 }
 
 /** selectProjectSessions 过滤出属于该项目的会话，保持服务端顺序。 */

@@ -1,9 +1,10 @@
-import type { Session } from "@lework/api";
+import type { ProjectSummary, Session } from "@lework/api";
 import { describe, expect, it } from "vitest";
 import {
 	nextRecentLimit,
 	recentProjectOptions,
 	selectNodeSessions,
+	selectProjectSessionRefs,
 	selectProjectSessions,
 	selectSiblingSessions,
 	sortSessionsByActivity,
@@ -12,6 +13,59 @@ import {
 function session(overrides: Partial<Session> & { id: string }): Session {
 	return { ...overrides } as Session;
 }
+
+function project(key: string): ProjectSummary {
+	return {
+		key,
+		id: key,
+		canonical: `/w/${key}`,
+		nodes: [{ node_id: "n1", online: true, last_seen: "2026-11-12T00:00:00Z" }],
+		last_seen: "2026-11-12T00:00:00Z",
+	} as ProjectSummary;
+}
+
+describe("selectProjectSessionRefs", () => {
+	it("从跨节点列表挑出该项目的会话，按活动倒序", () => {
+		const refs = [
+			{
+				nodeID: "n1",
+				session: session({ id: "old", projectID: "repo", updatedAt: "2026-11-12T00:00:00Z" }),
+			},
+			{
+				nodeID: "n1",
+				session: session({ id: "other", projectID: "other", updatedAt: "2026-11-12T00:03:00Z" }),
+			},
+			{
+				nodeID: "n1",
+				session: session({ id: "new", projectID: "repo", updatedAt: "2026-11-12T00:02:00Z" }),
+			},
+		];
+
+		expect(selectProjectSessionRefs(refs, project("repo")).map((ref) => ref.session.id)).toEqual([
+			"new",
+			"old",
+		]);
+	});
+
+	it("归档会话排在未归档之后", () => {
+		const refs = [
+			{
+				nodeID: "n1",
+				session: session({ id: "recent", projectID: "repo", updatedAt: "2026-11-12T00:02:00Z" }),
+			},
+			{
+				nodeID: "n1",
+				session: session({ id: "older", projectID: "repo", updatedAt: "2026-11-12T00:00:00Z" }),
+			},
+		];
+
+		expect(
+			selectProjectSessionRefs(refs, project("repo"), (ref) => ref.session.id === "recent").map(
+				(ref) => ref.session.id,
+			),
+		).toEqual(["older", "recent"]);
+	});
+});
 
 describe("selectNodeSessions", () => {
 	it("只保留该节点的会话，保持传入顺序", () => {

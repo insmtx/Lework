@@ -32,6 +32,8 @@ export interface AppShellValue {
 	/** 跨项目按活动时间倒序的最近会话，供首页快捷入口。 */
 	recentSessions: ProjectSessionRef[];
 	sidebarLoading: boolean;
+	/** refreshSessions 立即重拉会话列表；常规更新走事件，这里只给下拉刷新用。 */
+	refreshSessions: () => void;
 	drawerOpen: boolean;
 	openDrawer: () => void;
 	closeDrawer: () => void;
