@@ -451,15 +451,16 @@ lework ctl schedule create --project demo --name 周报 --instruction 汇总 --w
 lework ctl schedule update sch_1 --every 90m --disable
 lework ctl schedule run sch_1 --json
 lework ctl schedule runs sch_1 --limit 7      # 触发历史，新的在前
-lework ctl schedule output sch_1 > daily.md   # 最近一次运行的最终回复
-lework ctl schedule output sch_1 --run 42     # 指定历史运行
+lework ctl schedule output sch_1 > daily.md   # 最近一次运行会话的最终回复
+lework ctl schedule output sch_1 --run 42     # 指定运行所用会话的最新回复
 lework ctl schedule delete sch_1
 ```
 
 日报/周报这类场景可以只用 CLI 校验与取件：`schedule runs` 核对是否按点触发、
-是否 `skipped`/`failed`，`schedule output` 打印该次运行的最后一条助手回复
-（stdout 只有正文，便于重定向成文件）。注意触发时没有在线节点会记 `skipped`
-且不补跑；`sent` 只代表 prompt 已下发，完成状态仍以会话与推送通知为准。
+是否 `skipped`/`failed`，`schedule output` 打印该次运行所用会话的最后一条助手回复
+（stdout 只有正文，便于重定向成文件；计划复用会话，因此历史运行读到的是会话最新
+回复）。注意触发时没有在线节点会记 `skipped` 且不补跑；`sent` 只代表 prompt 已下发，
+完成状态仍以会话与推送通知为准。
 
 `--every` 只接受整数加 `m`/`h`/`d`（最小 5 分钟、最大 7 天）；`--every`、
 `--daily`、`--weekly` 互斥。`--dry-run` 只打印请求行与 JSON body，不发任何请求。

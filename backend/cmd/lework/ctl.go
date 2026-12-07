@@ -832,20 +832,24 @@ func newCtlScheduleOutputCommand(o *ctlOptions) *cobra.Command {
 	cmd := silence(&cobra.Command{
 		Use:   "output ID",
 		Short: "Print the last assistant reply of a schedule run",
-		Long: `Print the last assistant reply produced by a schedule run.
+		Long: `Print the last assistant reply of the session a schedule run used.
 
-Defaults to the latest run; use --run to read an older run from "schedule runs".
-Plain output is the reply text only, so it can be piped or redirected.`,
+Defaults to the latest run; use --run to pick an older run's session.
+
+The reply is the session's newest assistant message, not a snapshot taken at
+run time: schedules reuse their session, so an older run shows the same
+session's latest reply. Plain output is the reply text only, so it can be
+piped or redirected.`,
 		Args: o.exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.report(cmd, runCtlScheduleOutput(cmd, o, args[0], uint(runID)))
 		},
 	})
-	cmd.Flags().Uint64Var(&runID, "run", 0, "read this run id instead of the latest run")
+	cmd.Flags().Uint64Var(&runID, "run", 0, "use the session of this run id instead of the latest run")
 	return cmd
 }
 
-// runCtlScheduleOutput 打印计划运行的最终回复；回复为空表示任务可能仍在执行。
+// runCtlScheduleOutput 打印运行会话的最终回复；回复为空表示该轮可能仍在执行。
 func runCtlScheduleOutput(cmd *cobra.Command, o *ctlOptions, id string, runID uint) error {
 	path := schedulePath(id) + "/output"
 	if runID > 0 {

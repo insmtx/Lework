@@ -49,7 +49,7 @@ lework ctl schedule update ID [--name|--instruction|--timezone|--every|--daily|-
 lework ctl schedule delete ID
 lework ctl schedule run ID               # 立即触发一次，返回 Run
 lework ctl schedule runs ID [--limit N]  # 触发历史，新的在前（默认 10，最多 100）
-lework ctl schedule output ID [--run RUNID]  # 该次运行最后一条助手回复（默认最近一次）
+lework ctl schedule output ID [--run RUNID]  # 运行会话的最后一条助手回复（默认最近一次运行）
 ```
 
 ## 频率语法
@@ -100,7 +100,7 @@ lework ctl schedule runs sch_1 --limit 7
 # 读取最近一次的最终回复；stdout 只有正文，可直接落成文件
 lework ctl schedule output sch_1 > reports/daily-2026-12-07.md
 
-# 回看某一条历史运行（ID 来自 runs）
+# 查看某次历史运行所用会话的最新回复（ID 来自 runs）
 lework ctl schedule output sch_1 --run 42
 ```
 
@@ -108,7 +108,7 @@ lework ctl schedule output sch_1 --run 42
 
 - 触发时账号下没有在线节点、或错过宽限期 → 本次记 `skipped`，**不补跑**。笔记本合盖时段的日报会丢，需在 `runs` 里确认。
 - `runs` 只记录下发结果（`sent`/`failed`/`skipped`），**不代表执行已完成**；完成状态看会话与推送通知。
-- `output` 只返回该次运行的最后一条助手回复；回复为空说明可能仍在执行。刚触发的一轮还在跑时，可能读到上一轮的回复——用 `at` 和正文内容核对。完整会话内容用控制面界面查看。
+- `output` 返回该次运行所用**会话**的最后一条助手回复，不是运行当时快照。计划复用同一会话，所以 `--run` 旧记录也会显示会话最新回复；回复为空说明该轮可能仍在执行。完整会话内容用控制面界面查看。
 - 推送通知正文最多约 120 字，长日报/周报需要点开查看。
 - 定时会话可以复用同一计划的旧会话，长期运行会让上下文持续增长；把指令写成"最后输出完整正文"，避免结尾的客套话覆盖报告内容。
 

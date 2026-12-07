@@ -536,10 +536,11 @@ func (a *API) handleCtlScheduleRuns(w http.ResponseWriter, r *http.Request, p au
 	writeCtlData(w, out)
 }
 
-// handleCtlScheduleOutput 读取一次运行会话的最后一条助手回复。
+// handleCtlScheduleOutput 读取一次运行所用会话的最后一条助手回复。
 //
 // 只允许读取本节点执行、owner 名下的计划产物：节点凭证不能借计划去翻看其他
-// 节点或任意会话的内容。run 缺省取最近一次触发。
+// 节点或任意会话的内容。run 缺省取最近一次触发。计划会复用会话，因此取到的
+// 是会话当前最新回复，而不是运行当时的快照。
 func (a *API) handleCtlScheduleOutput(w http.ResponseWriter, r *http.Request, p authz.Principal) {
 	if !authz.CtlAllowed(p, authz.CtlScheduleRead) {
 		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
