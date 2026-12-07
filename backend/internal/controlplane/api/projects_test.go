@@ -563,6 +563,85 @@ func TestCreateProjectMapsAgentError(t *testing.T) {
 // replyProjectListAndSessions 先回复项目列表，再回复会话列表。
 //
 // 控制面顺序发出这两个请求；只回第一个会让用例等到请求超时。
+func TestListProjectsWritesAliasCardKeys(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, agent, conn := env.addNode("node-a")
+
+	replyProjectListAndSessions(t, agent, conn,
+		`[{"id":"new","canonical":"/w/repo"},{"id":"old","canonical":"/w/repo"}]`,
+		`[{"id":"s1","projectID":"old","directory":"/w/repo","title":"旧会话","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	httpRec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, httpRec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, httpRec)
+	if len(body.Projects) != 1 || body.Projects[0].Activity == nil || body.Projects[0].Activity.SessionCount != 1 {
+		t.Fatalf("projects = %#v, want one card owning the session", body.Projects)
+	}
+	cardKey := body.Projects[0].Key
+
+	rows, err := env.store.ListProjectIndexByNode(context.Background(), rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v, want alias and representative rows", rows)
+	}
+	for _, row := range rows {
+		if row.CardKey != cardKey {
+			t.Fatalf("row %#v card_key = %q, want %q", row, row.CardKey, cardKey)
+		}
+	}
+}
+
+func TestListProjectsResurrectsIndexedProjectWithSessions(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, agent, conn := env.addNode("node-a")
+
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{{
+		ProjectKey: "gone", NodeID: rec.ID, ProjectID: "gone", Canonical: "/w/gone", CardKey: "gone",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	replyProjectListAndSessions(t, agent, conn,
+		`[]`,
+		`[{"id":"s1","projectID":"gone","directory":"/w/gone","title":"残留会话","updatedAt":"2026-12-05T08:00:00Z"}]`)
+
+	httpRec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, httpRec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, httpRec)
+	if len(body.Projects) != 1 {
+		t.Fatalf("projects = %#v, want the indexed project resurrected", body.Projects)
+	}
+	project := body.Projects[0]
+	if project.Key != "gone" || project.Activity == nil || project.Activity.SessionCount != 1 {
+		t.Fatalf("project = %#v, want gone with one session", project)
+	}
+	if len(project.Nodes) != 1 || !project.Nodes[0].Online {
+		t.Fatalf("nodes = %#v, want one online entry", project.Nodes)
+	}
+}
+
+func TestListProjectsOfflineIndexSkipsAliasRows(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, _, _ := env.addNode("node-a")
+
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "new", NodeID: rec.ID, ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		{ProjectKey: "old", NodeID: rec.ID, ProjectID: "old", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(rec.ID)
+
+	httpRec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, httpRec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, httpRec)
+	if len(body.Projects) != 1 || body.Projects[0].Key != "new" {
+		t.Fatalf("projects = %#v, want one representative card", body.Projects)
+	}
+}
+
 func TestBuildProjectAlias(t *testing.T) {
 	t.Run("aliases share the representative card", func(t *testing.T) {
 		live := []projectRecord{
@@ -850,7 +929,7 @@ func TestListProjectsRefetchesActivityAfterTTL(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	_, agent, conn := env.addNode("node-a")
 	// TTL 在写入时就盖了过期时间；用负值让每个请求都视为已过期。
-	env.api.projectActivity.ttl = -time.Second
+	env.api.sessionCache.ttl = -time.Second
 	replyProjectListAndSessions(t, agent, conn, `[{"id":"abc","canonical":"/w/repo"}]`,
 		`[{"id":"s1","projectID":"abc","directory":"/w/repo","title":"旧标题","updatedAt":"2026-12-05T08:00:00Z"}]`)
 

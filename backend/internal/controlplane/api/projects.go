@@ -146,25 +146,27 @@ const projectActivityTimeout = 5 * time.Second
 // 项目刷新，没有这层缓存会把 session.list 打成高频调用。
 const projectActivityTTL = 15 * time.Second
 
-type activityEntry struct {
-	expires time.Time
-	byKey   map[string]projectActivity
+type sessionEntry struct {
+	expires  time.Time
+	sessions []sessionRecord
 }
 
-// activityCache 按节点缓存最近动态；失败结果也缓存，避免不支持的旧 agent
-// 每 300ms 被重试一次。
-type activityCache struct {
+// sessionCache 按节点缓存最近一次 session.list 的原始会话。
+//
+// 只缓存原始列表而不是聚合结果：别名表随 live 项目与索引变化，聚合必须在
+// 每次请求时用当前别名表重算。失败结果也缓存，避免不支持的旧 agent 被反复重试。
+type sessionCache struct {
 	ttl     time.Duration
 	mu      sync.Mutex
-	entries map[string]activityEntry
+	entries map[string]sessionEntry
 	flight  singleflight.Group
 }
 
-func newActivityCache(ttl time.Duration) *activityCache {
-	return &activityCache{ttl: ttl, entries: make(map[string]activityEntry)}
+func newSessionCache(ttl time.Duration) *sessionCache {
+	return &sessionCache{ttl: ttl, entries: make(map[string]sessionEntry)}
 }
 
-func (c *activityCache) get(nodeID string, now time.Time) (map[string]projectActivity, bool) {
+func (c *sessionCache) get(nodeID string, now time.Time) ([]sessionRecord, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -172,14 +174,14 @@ func (c *activityCache) get(nodeID string, now time.Time) (map[string]projectAct
 	if !ok || now.After(entry.expires) {
 		return nil, false
 	}
-	return entry.byKey, true
+	return entry.sessions, true
 }
 
-func (c *activityCache) put(nodeID string, byKey map[string]projectActivity, now time.Time) {
+func (c *sessionCache) put(nodeID string, sessions []sessionRecord, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.entries[nodeID] = activityEntry{expires: now.Add(c.ttl), byKey: byKey}
+	c.entries[nodeID] = sessionEntry{expires: now.Add(c.ttl), sessions: sessions}
 }
 
 // canonicalContains 判断 dir 是否在 root 之内；按 / 分段，避免 /w/repo 匹配
@@ -387,8 +389,11 @@ func sessionProjectKey(session sessionRecord, projects []projectRecord) (string,
 	return projectkey.Key(best.ID, best.Canonical), true
 }
 
-// aggregateProjectActivity 把一个节点上的会话聚合成按项目键索引的动态。
-func aggregateProjectActivity(projects []projectRecord, sessions []sessionRecord) map[string]projectActivity {
+// aggregateRawActivity 按 live 项目的原始 projectID 聚合会话数。
+//
+// 仅供 dedupeNodeProjects 选代表卡：别名合并会丢掉单个 projectID 的计数，
+// 而代表卡规则依赖「谁真正承载会话」。
+func aggregateRawActivity(projects []projectRecord, sessions []sessionRecord) map[string]projectActivity {
 	out := make(map[string]projectActivity)
 	for _, session := range sessions {
 		key, ok := sessionProjectKey(session, projects)
@@ -407,32 +412,52 @@ func aggregateProjectActivity(projects []projectRecord, sessions []sessionRecord
 	return out
 }
 
-// listProjectActivity 返回一个节点的项目动态，优先读缓存。
+// aggregateProjectActivity 按别名表把会话聚合成按卡片 key 索引的动态。
+func aggregateProjectActivity(alias projectAlias, sessions []sessionRecord) map[string]projectActivity {
+	out := make(map[string]projectActivity)
+	for _, session := range sessions {
+		key, ok := alias.keyFor(session)
+		if !ok {
+			continue
+		}
+		activity := out[key]
+		activity.SessionCount++
+		if session.Title != "" && (activity.RecentAt == nil || session.UpdatedAt.After(*activity.RecentAt)) {
+			at := session.UpdatedAt
+			activity.RecentTitle = session.Title
+			activity.RecentAt = &at
+		}
+		out[key] = activity
+	}
+	return out
+}
+
+// listNodeSessions 返回一个节点最近的会话列表，优先读缓存。
 //
 // 同一节点的并发请求用 singleflight 合并；失败也写缓存，避免旧 agent 不支持
 // session.list 时每个项目刷新都重试。
-func (a *API) listProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
-	if len(projects) == 0 || a.projectActivity == nil {
+func (a *API) listNodeSessions(ctx context.Context, nodeID string) []sessionRecord {
+	if a.sessionCache == nil {
 		return nil
 	}
-	if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+	if cached, ok := a.sessionCache.get(nodeID, time.Now()); ok {
 		return cached
 	}
 
-	value, _, _ := a.projectActivity.flight.Do(nodeID, func() (any, error) {
-		if cached, ok := a.projectActivity.get(nodeID, time.Now()); ok {
+	value, _, _ := a.sessionCache.flight.Do(nodeID, func() (any, error) {
+		if cached, ok := a.sessionCache.get(nodeID, time.Now()); ok {
 			return cached, nil
 		}
-		byKey := a.fetchProjectActivity(ctx, nodeID, projects)
-		a.projectActivity.put(nodeID, byKey, time.Now())
-		return byKey, nil
+		sessions := a.fetchNodeSessions(ctx, nodeID)
+		a.sessionCache.put(nodeID, sessions, time.Now())
+		return sessions, nil
 	})
-	byKey, _ := value.(map[string]projectActivity)
-	return byKey
+	sessions, _ := value.([]sessionRecord)
+	return sessions
 }
 
-// fetchProjectActivity 拉取一个节点的会话并聚合成项目动态；失败只丢动态。
-func (a *API) fetchProjectActivity(ctx context.Context, nodeID string, projects []projectRecord) map[string]projectActivity {
+// fetchNodeSessions 拉取一个节点的会话；失败返回 nil，调用方按「没有会话」降级。
+func (a *API) fetchNodeSessions(ctx context.Context, nodeID string) []sessionRecord {
 	// 单个客户端断开不应取消共享拉取并把空结果缓存 15 秒。
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), projectActivityTimeout)
 	defer cancel()
@@ -444,7 +469,56 @@ func (a *API) fetchProjectActivity(ctx context.Context, nodeID string, projects 
 	if err := json.Unmarshal(raw, &sessions); err != nil {
 		return nil
 	}
-	return aggregateProjectActivity(projects, sessions)
+	return sessions
+}
+
+// indexForNode 过滤出某节点的索引行，供别名表兜底。
+func indexForNode(rows []store.ProjectIndex, nodeID string) []store.ProjectIndex {
+	out := make([]store.ProjectIndex, 0, len(rows))
+	for _, row := range rows {
+		if row.NodeID == nodeID {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// representativeIndexRow 找到某节点上某张卡的代表索引行。
+//
+// 优先 ProjectKey==CardKey 的真实代表行，再按最近、再按 key 最小，保证同一份
+// 索引在多次请求里选出的卡身份稳定。
+func representativeIndexRow(rows []store.ProjectIndex, nodeID, cardKey string) (store.ProjectIndex, bool) {
+	var best store.ProjectIndex
+	found := false
+	for _, row := range rows {
+		if row.NodeID != nodeID {
+			continue
+		}
+		rowCard := row.CardKey
+		if rowCard == "" {
+			rowCard = row.ProjectKey
+		}
+		if rowCard != cardKey {
+			continue
+		}
+		if !found || indexRowPreferred(row, best, cardKey) {
+			best = row
+			found = true
+		}
+	}
+	return best, found
+}
+
+func indexRowPreferred(candidate, current store.ProjectIndex, cardKey string) bool {
+	candidateRep := candidate.ProjectKey == cardKey
+	currentRep := current.ProjectKey == cardKey
+	if candidateRep != currentRep {
+		return candidateRep
+	}
+	if !candidate.LastSeen.Equal(current.LastSeen) {
+		return candidate.LastSeen.After(current.LastSeen)
+	}
+	return candidate.ProjectKey < current.ProjectKey
 }
 
 type projectListResponse struct {
@@ -576,10 +650,12 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type nodeResult struct {
-		node     nodeView
-		projects []projectRecord
-		activity map[string]projectActivity
-		ok       bool
+		node        nodeView
+		rawProjects []projectRecord
+		projects    []projectRecord
+		cardKeys    map[string]string
+		activity    map[string]projectActivity
+		ok          bool
 	}
 	results := make([]nodeResult, len(nodes))
 	var wg sync.WaitGroup
@@ -601,8 +677,13 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			results[i].activity = a.listProjectActivity(ctx, nodeID, projects)
-			results[i].projects = dedupeNodeProjects(projects, results[i].activity)
+			sessions := a.listNodeSessions(ctx, nodeID)
+			reps := dedupeNodeProjects(projects, aggregateRawActivity(projects, sessions))
+			results[i].rawProjects = projects
+			results[i].projects = reps
+			results[i].cardKeys = cardKeyByRawKey(projects, reps)
+			results[i].activity = aggregateProjectActivity(
+				buildProjectAlias(projects, reps, indexForNode(index, nodeID)), sessions)
 			results[i].ok = true
 		}(i, view.ID)
 	}
@@ -627,17 +708,35 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		for _, project := range result.projects {
 			key := projectKeyOf(project.ID, project.Canonical)
 			addProjectNode(aggregated, key, project, result.node.ID, true, result.node.LastSeen)
+		}
+		for _, raw := range result.rawProjects {
+			key := projectKeyOf(raw.ID, raw.Canonical)
 			indexRows = append(indexRows, store.ProjectIndex{
 				ProjectKey: key,
 				NodeID:     result.node.ID,
-				ProjectID:  project.ID,
-				Canonical:  project.Canonical,
-				VCS:        project.VCS,
+				ProjectID:  raw.ID,
+				Canonical:  raw.Canonical,
+				VCS:        raw.VCS,
+				CardKey:    result.cardKeys[key],
 				LastSeen:   now,
 			})
 		}
-		for key, activity := range result.activity {
-			if view, ok := aggregated[key]; ok {
+		for cardKey, activity := range result.activity {
+			if view, ok := aggregated[cardKey]; ok {
+				addProjectActivity(view, activity)
+				continue
+			}
+			// 项目已从 project.list 消失但仍有会话引用它：用索引补一张在线卡。
+			row, ok := representativeIndexRow(index, result.node.ID, cardKey)
+			if !ok {
+				continue
+			}
+			addProjectNode(aggregated, cardKey, projectRecord{
+				ID:        row.ProjectID,
+				Canonical: row.Canonical,
+				VCS:       row.VCS,
+			}, result.node.ID, true, row.LastSeen)
+			if view, ok := aggregated[cardKey]; ok {
 				addProjectActivity(view, activity)
 			}
 		}
@@ -648,7 +747,8 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	// 行在这里直接跳过，否则项目路径与节点 ID 会绕过成员过滤泄漏出去。
 	// 同一节点同一目录可能因历史遗留存在多行，ListProjectIndex 已按 last_seen
 	// 倒序，保留先出现的一条即可。
-	seenCanonical := make(map[string]bool)
+	seenLegacyCanonical := make(map[string]bool)
+	seenCardKey := make(map[string]bool)
 	for _, row := range index {
 		if _, ok := visibleNodes[row.NodeID]; !ok {
 			continue
@@ -656,14 +756,31 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		if seenNode[row.NodeID] {
 			continue
 		}
-		if row.Canonical != "" {
-			dirKey := row.NodeID + "\x00" + row.Canonical
-			if seenCanonical[dirKey] {
-				continue
+		if row.CardKey == "" {
+			// 改造前的索引行没有代表卡：沿用按 canonical 去重的旧语义。
+			if row.Canonical != "" {
+				dirKey := row.NodeID + "\x00" + row.Canonical
+				if seenLegacyCanonical[dirKey] {
+					continue
+				}
+				seenLegacyCanonical[dirKey] = true
 			}
-			seenCanonical[dirKey] = true
+			addProjectNode(aggregated, row.ProjectKey, projectRecord{
+				ID:        row.ProjectID,
+				Canonical: row.Canonical,
+				VCS:       row.VCS,
+			}, row.NodeID, online[row.NodeID], row.LastSeen)
+			continue
 		}
-		addProjectNode(aggregated, row.ProjectKey, projectRecord{
+		if row.ProjectKey != row.CardKey {
+			continue // 别名行由代表行代表，不能在离线兜底里重复出卡
+		}
+		dirKey := row.NodeID + "\x00" + row.CardKey
+		if seenCardKey[dirKey] {
+			continue
+		}
+		seenCardKey[dirKey] = true
+		addProjectNode(aggregated, row.CardKey, projectRecord{
 			ID:        row.ProjectID,
 			Canonical: row.Canonical,
 			VCS:       row.VCS,

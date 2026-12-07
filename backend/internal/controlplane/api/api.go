@@ -77,8 +77,8 @@ type API struct {
 	newClaimCode func(length int) (string, error)
 
 	requestTimeout time.Duration
-	// projectActivity 按节点缓存最近动态，避免手机端事件刷新放大 session.list。
-	projectActivity *activityCache
+	// sessionCache 按节点缓存最近一次原始会话，避免手机端事件刷新放大 session.list。
+	sessionCache *sessionCache
 	// heartbeatTimeout 决定存储里的 LastSeen 多久之后算离线。跨实例部署时
 	// 节点可能连在别的实例上，因此在线判定不能只看本实例注册表。
 	heartbeatTimeout time.Duration
@@ -129,7 +129,7 @@ func New(
 		registerAttempts: newClaimAttemptLimiter(registerAttemptsPerIP, time.Minute),
 		newClaimCode:     authn.NewShortCode,
 		requestTimeout:   requestTimeout,
-		projectActivity:  newActivityCache(projectActivityTTL),
+		sessionCache:     newSessionCache(projectActivityTTL),
 		heartbeatTimeout: heartbeatTimeout,
 		eventsRefresh:    defaultEventsRefresh,
 		schedules:        schedules,
