@@ -74,6 +74,9 @@ const (
 	// ptyEventPrefix 标记易失的 PTY 事件：发布失败只影响当前终端视图。
 	ptyEventPrefix = "pty."
 
+	// tunnelEventPrefix 标记易失的预览隧道事件：与 PTY 同属一次性字节流。
+	tunnelEventPrefix = "tunnel."
+
 	// eventTypeNodeConnected 表示节点连接已就绪、可以接收转发请求。
 	eventTypeNodeConnected = "node.connected"
 
@@ -424,9 +427,9 @@ func (g *Gateway) serve(ctx context.Context, ws *websocket.Conn, mode authMode, 
 			_ = conn.Deliver(frame)
 		case protocol.FrameEvent:
 			if err := g.publishEvent(ctx, nodeID, frame.Event); err != nil {
-				// PTY 事件是易失数据，发布失败只影响当前终端视图；丢掉它们
-				// 不能让整个节点的会话事件一起中断。
-				if frame.Event != nil && strings.HasPrefix(frame.Event.Type, ptyEventPrefix) {
+				// PTY 与隧道的字节都是易失数据，发布失败只影响当前终端/页面；
+				// 丢掉它们不能让整个节点的会话事件一起中断。
+				if frame.Event != nil && isLossyEvent(frame.Event.Type) {
 					logs.Warnf("agentgw: node %s publish %s failed: %v", nodeID, frame.Event.Type, err)
 					continue
 				}
@@ -528,6 +531,15 @@ func (g *Gateway) publishEvent(ctx context.Context, nodeID string, ev *protocol.
 		return fmt.Errorf("publish %s: %w", published.Type, err)
 	}
 	return nil
+}
+
+// isLossyEvent 判断事件是否属于可丢弃的实时字节流。
+//
+// 这类事件没有持久化语义，发布失败（例如总线短暂拥塞）时跳过比断开节点
+// 连接更合理；下一条数据或用户刷新即可恢复。
+func isLossyEvent(eventType string) bool {
+	return strings.HasPrefix(eventType, ptyEventPrefix) ||
+		strings.HasPrefix(eventType, tunnelEventPrefix)
 }
 
 // publishLifecycle 发布连接生命周期事件。
