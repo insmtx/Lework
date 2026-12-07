@@ -1,7 +1,7 @@
 import type { ContentPart, Message } from "@lework/api";
+import { visibleReasoning } from "@lework/api";
 
 import type { ProcessDisplay, ToolDisplay } from "../settings/preferences";
-import { visibleReasoning } from "@lework/api";
 
 /**
  * messageText 优先用聚合文本；部分消息只带 parts，需要现场拼。
@@ -40,11 +40,12 @@ export function visibleToolParts(message: Message, toolDisplay: ToolDisplay): Co
 /**
  * rendersMarkdown 决定正文是否按 Markdown 渲染。
  *
- * 只有助手的回复是 Markdown；用户输入与合成状态保持纯文本，避免把用户打的
- * 星号、下划线当成格式吞掉。
+ * 除用户输入与 idle 结束标记外都按 Markdown 渲染：技能加载（skill）、合成
+ * 上下文（synthetic）与系统消息（system）携带的同样是 Markdown 正文，PC 端
+ * 也这样处理。用户输入保持纯文本，避免把用户打的星号、下划线当成格式吞掉。
  */
 export function rendersMarkdown(message: Message): boolean {
-	return message.role === "assistant";
+	return message.role !== "user" && message.role !== "idle";
 }
 
 function failedRun(message: Message): boolean {

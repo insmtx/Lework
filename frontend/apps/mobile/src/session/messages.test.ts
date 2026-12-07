@@ -54,6 +54,12 @@ describe("rendersMarkdown", () => {
 		expect(rendersMarkdown(message({ role: "assistant" }))).toBe(true);
 	});
 
+	it("技能、合成与系统消息也按 Markdown 渲染", () => {
+		expect(rendersMarkdown(message({ role: "skill", text: "# SKILL.md" }))).toBe(true);
+		expect(rendersMarkdown(message({ role: "synthetic", text: "**报告**" }))).toBe(true);
+		expect(rendersMarkdown(message({ role: "system", text: "## 指令" }))).toBe(true);
+	});
+
 	it("用户输入保持纯文本，不被 Markdown 改写", () => {
 		expect(rendersMarkdown(message({ role: "user" }))).toBe(false);
 	});

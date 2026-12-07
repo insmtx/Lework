@@ -100,7 +100,7 @@ export const MessageRow = memo(function MessageRow({
 
 	const isUser = message.role === "user";
 	const tools = visibleToolParts(message, preferences.toolDisplay);
-	// 助手回复可能是 Markdown；用户输入保持纯文本。
+	// 非用户正文按 Markdown 渲染；用户输入保持纯文本。
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
