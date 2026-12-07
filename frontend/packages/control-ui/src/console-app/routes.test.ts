@@ -5,6 +5,7 @@ describe("consoleRoutes", () => {
 	it("keeps every navigation entry mapped to one route", () => {
 		expect(Object.keys(consoleRoutes).sort()).toEqual([
 			"chat",
+			"models",
 			"nodes",
 			"pending",
 			"schedules",

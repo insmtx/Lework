@@ -4,6 +4,7 @@ export type AppRoute =
 	| "workspaces"
 	| "schedules"
 	| "nodes"
+	| "models"
 	| "pending"
 	| "settings";
 

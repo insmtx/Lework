@@ -3,6 +3,7 @@ import {
 	ControlSettingsView,
 	consoleRoutes,
 	consoleSessionPath,
+	ModelsView,
 	NewTaskView,
 	NodesView,
 	PendingView,
@@ -28,6 +29,7 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
 			<Route path={consoleRoutes.schedules} element={<SchedulesView />} />
 			<Route path={consoleRoutes.nodes} element={<NodesView />} />
+			<Route path={consoleRoutes.models} element={<ModelsView />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
 			<Route
 				path={consoleRoutes.settings}

@@ -26,6 +26,7 @@ export { ToolCard, ToolCardList } from "./components/tool-call/tool-card";
 export { ControlConsole, type ControlConsoleProps } from "./console";
 export { ConsoleShell } from "./console-app/console-shell";
 export { ControlSettingsView } from "./console-app/control-plane/control-settings-view";
+export { ModelsView } from "./console-app/control-plane/models-view";
 export { NewTaskView } from "./console-app/control-plane/new-task-view";
 export { NodesView } from "./console-app/control-plane/nodes-view";
 export { PendingView } from "./console-app/control-plane/pending-view";

@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import type { ApiClient, NodeModelConfig, NodeView } from "@lework/api";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ControlApiProvider } from "../../context";
+import { ModelsView } from "./models-view";
+
+const node: NodeView = {
+	id: "n1",
+	name: "本机",
+	os: "linux",
+	arch: "amd64",
+	agent_version: "1.0.0",
+	capabilities: ["model.snapshot"],
+	connected: true,
+	last_seen: "",
+};
+
+const snapshot: NodeModelConfig = {
+	service: {
+		running: true,
+		mode: "managed",
+		overlayActive: true,
+		managedConfig: true,
+		attachOnly: false,
+	},
+	default: { providerID: "my-proxy", modelID: "model-a" },
+	providers: [
+		{
+			id: "my-proxy",
+			name: "自建代理",
+			activation: "enabled",
+			managed: true,
+			hasKey: true,
+			baseURL: "https://api.example.com/v1",
+			modelID: "model-a",
+			modelName: "模型 A",
+		},
+		{ id: "openai", name: "OpenAI", activation: "enabled", managed: false, hasKey: false },
+	],
+	models: [
+		{ id: "my-proxy/model-a", providerID: "my-proxy", name: "模型 A" },
+		{ id: "openai/gpt-5", providerID: "openai", name: "GPT-5" },
+	],
+	credentials: [{ id: "cred1", integrationID: "my-proxy", label: "默认", active: true }],
+	integrations: [{ id: "anthropic", name: "Anthropic" }],
+};
+
+function fakeClient(overrides: Partial<ApiClient> = {}) {
+	return {
+		listNodes: vi.fn().mockResolvedValue([node]),
+		getNodeModelConfig: vi.fn().mockResolvedValue(snapshot),
+		setNodeDefaultModel: vi.fn().mockResolvedValue({
+			...snapshot,
+			default: { providerID: "openai", modelID: "gpt-5" },
+		}),
+		saveNodeProvider: vi.fn().mockResolvedValue(snapshot),
+		...overrides,
+	} as unknown as ApiClient;
+}
+
+function renderView(client: ApiClient) {
+	return render(
+		<ControlApiProvider client={client}>
+			<ModelsView />
+		</ControlApiProvider>,
+	);
+}
+
+afterEach(cleanup);
+
+describe("ModelsView", () => {
+	it("lists providers and models for the selected node", async () => {
+		renderView(fakeClient());
+
+		expect((await screen.findAllByText("自建代理")).length).toBeGreaterThan(0);
+		expect(screen.getAllByText("OpenAI").length).toBeGreaterThan(0);
+		expect(screen.getAllByText("GPT-5").length).toBeGreaterThan(0);
+		expect(screen.getAllByText("默认").length).toBeGreaterThan(0);
+	});
+
+	it("changes the default model", async () => {
+		const client = fakeClient();
+		renderView(client);
+
+		const select = await screen.findByLabelText("默认模型");
+		fireEvent.change(select, { target: { value: "openai/gpt-5" } });
+
+		await waitFor(() =>
+			expect(client.setNodeDefaultModel).toHaveBeenCalledWith("n1", "openai/gpt-5"),
+		);
+	});
+
+	it("adds a custom OpenAI-compatible provider", async () => {
+		const client = fakeClient();
+		renderView(client);
+
+		fireEvent.click(await screen.findByRole("button", { name: /自定义 OpenAI 兼容/ }));
+		fireEvent.change(screen.getByLabelText("Provider ID"), { target: { value: "my-proxy-2" } });
+		fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "新代理" } });
+		fireEvent.change(screen.getByLabelText("Base URL"), {
+			target: { value: "https://api.example.com/v1" },
+		});
+		fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "model-b" } });
+		fireEvent.change(screen.getByLabelText("模型显示名"), { target: { value: "模型 B" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+		await waitFor(() =>
+			expect(client.saveNodeProvider).toHaveBeenCalledWith("n1", "my-proxy-2", {
+				name: "新代理",
+				baseURL: "https://api.example.com/v1",
+				modelID: "model-b",
+				modelName: "模型 B",
+				key: undefined,
+			}),
+		);
+	});
+});
