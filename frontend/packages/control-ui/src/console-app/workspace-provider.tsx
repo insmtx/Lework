@@ -184,12 +184,15 @@ export function ConsoleWorkspaceProvider({
 	const sessionsKey = onlineNodeIDs.join(",");
 	// 会话列表为空的那一帧 loadedKey 还停留在上一个节点集合，不能据此判定会话已删除。
 	const sessionsReady = !sessionsLoading && sessionsKey !== "" && sessionsLoadedKey === sessionsKey;
+	// 刚新建的会话跳转时列表还没刷新；先重拉一次再判定「已删除」，避免选中被旧列表清掉。
+	const missingSelection = useRef<string | null>(null);
 
 	// 持久化选中必须等节点与会话都到位才能校验，否则会被空列表提前清掉。
 	useEffect(() => {
 		if (nodesLoading || !selection) return;
 		const node = nodes.find((item) => item.id === selection.nodeID);
 		if (!node || !node.connected) {
+			missingSelection.current = null;
 			setSelection(null);
 			clearPersistedSelection();
 			return;
@@ -198,10 +201,20 @@ export function ConsoleWorkspaceProvider({
 		const sessionExists = sessions.some(
 			(item) => item.nodeID === selection.nodeID && item.session.id === selection.sessionID,
 		);
-		if (sessionExists) return;
+		if (sessionExists) {
+			missingSelection.current = null;
+			return;
+		}
+		const key = `${selection.nodeID}/${selection.sessionID}`;
+		if (missingSelection.current !== key) {
+			missingSelection.current = key;
+			workspaceRefresh();
+			return;
+		}
+		missingSelection.current = null;
 		setSelection(null);
 		clearPersistedSelection();
-	}, [nodesLoading, sessionsReady, nodes, sessions, selection]);
+	}, [nodesLoading, sessionsReady, nodes, sessions, selection, workspaceRefresh]);
 
 	const updateSelection = useCallback((next: ConsoleSelection | null) => {
 		setSelection(next);
@@ -225,7 +238,10 @@ export function ConsoleWorkspaceProvider({
 			if (!nodeID || !sessionID) return;
 			const current = selectionRef.current;
 			if (current?.nodeID === nodeID && current.sessionID === sessionID) return;
-			updateSelection({ nodeID, sessionID });
+			const next = { nodeID, sessionID };
+			// 先同步到 ref：URL effect 与本次 effect 同批运行，读 state 会拿到旧选中。
+			selectionRef.current = next;
+			updateSelection(next);
 		},
 		[updateSelection],
 	);
@@ -272,8 +288,8 @@ export function ConsoleWorkspaceProvider({
 			lastWrittenPath.current = null;
 			return;
 		}
-		const next = selection
-			? consoleSessionPath(selection.nodeID, selection.sessionID)
+		const next = selectionRef.current
+			? consoleSessionPath(selectionRef.current.nodeID, selectionRef.current.sessionID)
 			: CONSOLE_PATH;
 		if (lastWrittenPath.current === next) return;
 		lastWrittenPath.current = next;

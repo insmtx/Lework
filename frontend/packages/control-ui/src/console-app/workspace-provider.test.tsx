@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { AppNavigation } from "@lework/app-ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { persistSelection } from "../sessions/selection-storage";
 import type { ControlEvent } from "../types";
@@ -38,9 +39,12 @@ function makeNav(currentPath = "/workspaces/console"): AppNavigation {
 	};
 }
 
+/** Harness 按 ControlConsole 的方式在 effect 里同步 URL 选中。 */
 function Harness({ nodeID, sessionID }: { nodeID?: string; sessionID?: string }) {
 	const workspace = useConsoleWorkspace();
-	workspace.syncRouteSelection(nodeID, sessionID);
+	useEffect(() => {
+		workspace.syncRouteSelection(nodeID, sessionID);
+	}, [nodeID, sessionID, workspace.syncRouteSelection]);
 	return (
 		<div>
 			<span data-testid="selection">
@@ -48,6 +52,7 @@ function Harness({ nodeID, sessionID }: { nodeID?: string; sessionID?: string })
 					? `${workspace.selection.nodeID}/${workspace.selection.sessionID}`
 					: "none"}
 			</span>
+			<span data-testid="session-count">{workspace.sessions.length}</span>
 			<button type="button" onClick={() => workspace.selectSession("n1", "s1")}>
 				选 s1
 			</button>
@@ -102,6 +107,31 @@ describe("ConsoleWorkspaceProvider", () => {
 		renderProvider(makeNav(), "n1", "s1");
 
 		await waitFor(() => expect(screen.getByTestId("selection").textContent).toBe("n1/s1"));
+	});
+
+	it("从新任务页跳转时 URL 选中不会被旧持久化选中覆盖", async () => {
+		persistSelection({ nodeID: "n1", sessionID: "s2" });
+		const nav = makeNav("/chat");
+
+		const tree = (path: string, nodeID?: string, sessionID?: string) => (
+			<ConsoleWorkspaceProvider navigation={{ ...nav, currentPath: path }}>
+				<Harness nodeID={nodeID} sessionID={sessionID} />
+			</ConsoleWorkspaceProvider>
+		);
+		const { rerender } = render(tree("/chat"));
+		await waitFor(() => expect(screen.getByTestId("selection").textContent).toBe("n1/s2"));
+		await waitFor(() => expect(screen.getByTestId("session-count").textContent).toBe("2"));
+
+		// 新会话刚创建，列表要等下一次拉取才包含它。
+		mockClient.listSessions.mockResolvedValue([
+			{ id: "s1", title: "修复登录", directory: "/work/demo", updatedAt: "2026-11-30T10:00:00Z" },
+			{ id: "s2", title: "写文档", directory: "/work/demo", updatedAt: "2026-11-29T10:00:00Z" },
+			{ id: "s3", title: "新任务", directory: "/work/demo", updatedAt: "2026-12-01T10:00:00Z" },
+		]);
+		rerender(tree("/workspaces/console", "n1", "s3"));
+
+		await waitFor(() => expect(screen.getByTestId("selection").textContent).toBe("n1/s3"));
+		expect(nav.replacePath).not.toHaveBeenCalledWith("/workspaces/console?node=n1&session=s2");
 	});
 
 	it("控制台内选会话只替换地址", async () => {
