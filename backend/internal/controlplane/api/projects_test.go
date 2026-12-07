@@ -99,6 +99,36 @@ func TestListProjectsDedupesSameDirectoryOnNode(t *testing.T) {
 	}
 }
 
+// TestListProjectsDedupesSameDirectoryBySessionOwner 固化「重复 project 记录
+// 时保留真正承载会话的那条」：另一条可能因为 worktree 子会话等原因拿到更新的
+// time_active，按它去重会让项目卡匹配不到任何会话并从侧边栏消失。
+func TestListProjectsDedupesSameDirectoryBySessionOwner(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	_, agent, conn := env.addNode("node-a")
+
+	replyProjectListAndSessions(t, agent, conn, `[
+		{"id":"empty","canonical":"/w/repo","vcs":"git","time":{"active":200}},
+		{"id":"real","canonical":"/w/repo","vcs":"git","time":{"active":100}}
+	]`, `[
+		{"id":"s1","projectID":"real","directory":"/w/repo","title":"真实会话","updatedAt":"2026-12-05T08:00:00Z"}
+	]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 {
+		t.Fatalf("projects = %#v, want one card per directory", body.Projects)
+	}
+	project := body.Projects[0]
+	if project.Key != "real" {
+		t.Fatalf("project = %#v, want the id that owns sessions", project)
+	}
+	if project.Activity == nil || project.Activity.SessionCount != 1 {
+		t.Fatalf("activity = %#v, want the session counted under the real id", project.Activity)
+	}
+}
+
 // TestListProjectsDedupesSameDirectoryInIndex 固化离线兜底同样按目录去重：
 // 历史遗留的多行索引不能把重复项目卡复活。
 func TestListProjectsDedupesSameDirectoryInIndex(t *testing.T) {

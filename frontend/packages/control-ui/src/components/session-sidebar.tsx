@@ -203,6 +203,7 @@ export function SessionSidebar({
 							label={projectDisplayName(group.project)}
 							total={group.total}
 							icon={<FolderGit2 className="size-3.5" />}
+							onOpen={onOpenProject ? () => onOpenProject(group.project.key) : undefined}
 						/>
 						<div className="mt-1 space-y-0.5">{renderRecent(group.recent)}</div>
 						{onOpenProject && group.total > group.recent.length ? (
@@ -237,11 +238,22 @@ export function SessionSidebar({
  * GroupHeading 用一条淡靛蓝色带标出项目分组。
  *
  * 侧栏不再用分割线切块，分组只靠这条底色带和上下间距区分；总数收进右侧小胶囊，
- * 避免和项目名抢注意力。分组名只做标签，进入项目页走组尾的「查看全部」。
+ * 避免和项目名抢注意力。可点时整条带都是按钮，和下方「查看全部」走同一个回调，
+ * 免得用户以为只有文字才点得到。
  */
-function GroupHeading({ label, total, icon }: { label: string; total: number; icon: ReactNode }) {
-	return (
-		<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
+function GroupHeading({
+	label,
+	total,
+	icon,
+	onOpen,
+}: {
+	label: string;
+	total: number;
+	icon: ReactNode;
+	onOpen?: () => void;
+}) {
+	const body = (
+		<>
 			<span className="shrink-0 text-muted-foreground">{icon}</span>
 			<span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--lework-text-strong)]">
 				{label}
@@ -249,6 +261,24 @@ function GroupHeading({ label, total, icon }: { label: string; total: number; ic
 			<span className="shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
 				{total}
 			</span>
-		</div>
+		</>
+	);
+
+	if (!onOpen) {
+		return (
+			<div className="flex items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5">
+				{body}
+			</div>
+		);
+	}
+
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			className="flex w-full items-center gap-1.5 rounded-lg bg-[var(--lework-primary-softer)]/70 px-2 py-1.5 text-left transition-colors hover:bg-[var(--lework-primary-softer)]"
+		>
+			{body}
+		</button>
 	);
 }

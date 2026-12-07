@@ -107,12 +107,15 @@ describe("SessionSidebar", () => {
 		expect(onSelectSession).toHaveBeenCalledWith("n2", "s1");
 	});
 
-	it("非嵌入侧栏保留新任务，项目名不再可点", () => {
+	it("非嵌入侧栏保留新任务，项目名整条可点开项目", () => {
 		const onNewTask = vi.fn();
-		render(sidebar({ onNewTask }));
+		const onOpenProject = vi.fn();
+		render(sidebar({ onNewTask, onOpenProject }));
 		fireEvent.click(screen.getByText("＋ 新任务"));
+		// 整条项目分组带都是按钮，点名字或计数都应和「查看全部」一样打开项目。
+		fireEvent.click(screen.getByRole("button", { name: /demo/ }));
 		expect(onNewTask).toHaveBeenCalledOnce();
-		expect(screen.queryByRole("button", { name: "demo" })).toBeNull();
+		expect(onOpenProject).toHaveBeenCalledWith("p1");
 	});
 
 	it("会话超出预览条数时，查看全部仍进项目页", () => {
