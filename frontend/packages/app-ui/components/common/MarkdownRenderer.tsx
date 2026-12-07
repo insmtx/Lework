@@ -1,12 +1,12 @@
 "use client";
 
+import { resolveWorkspaceTarget } from "@lework/api";
 import { type ReactNode, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { isExternalHttpLink, openExternalLink } from "../../utils/open-external-link";
-import { resolveWorkspaceTarget } from "@lework/api";
 import { CodeBlock } from "./CodeBlock";
 import { PlanBlock } from "./PlanBlock";
 import { rehypeFileLinks } from "./rehype-file-links";
@@ -143,6 +143,11 @@ function buildMarkdownComponents(fileLinks?: MarkdownRendererProps["fileLinks"])
 			);
 		},
 		pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+		table: ({ children }) => (
+			<div className="markdown-table-wrap">
+				<table>{children}</table>
+			</div>
+		),
 	};
 }
 

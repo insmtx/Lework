@@ -160,3 +160,12 @@ describe("MarkdownRenderer file links", () => {
 		expect(screen.queryByRole("link", { name: "src/a.ts" })).toBeNull();
 	});
 });
+
+describe("MarkdownRenderer tables", () => {
+	it("wraps GFM tables for horizontal scrolling", () => {
+		const { container } = render(<MarkdownRenderer content={"| a | b |\n| - | - |\n| 1 | 2 |"} />);
+		const wrap = container.querySelector(".markdown-table-wrap");
+		expect(wrap).not.toBeNull();
+		expect(wrap?.querySelector("table")).not.toBeNull();
+	});
+});
