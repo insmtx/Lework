@@ -100,9 +100,11 @@ type ProjectIndex struct {
 	ProjectID  string `gorm:"column:project_id"`
 	Canonical  string
 	VCS        string
-	LastSeen   time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// CardKey 是这条记录所属项目卡的聚合键；同一 canonical 的别名行都指向代表卡。
+	CardKey   string `gorm:"column:card_key"`
+	LastSeen  time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // ProjectPreference 保存用户对单个项目的偏好：主节点与显示别名。
@@ -405,7 +407,7 @@ func (s *Store) UpsertProjectIndex(ctx context.Context, rows []ProjectIndex) err
 	}
 	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "project_key"}, {Name: "node_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"project_id", "canonical", "vcs", "last_seen", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"project_id", "canonical", "vcs", "card_key", "last_seen", "updated_at"}),
 	}).Create(&rows).Error; err != nil {
 		return fmt.Errorf("upsert project index: %w", err)
 	}
@@ -417,6 +419,21 @@ func (s *Store) ListProjectIndex(ctx context.Context) ([]ProjectIndex, error) {
 	rows := make([]ProjectIndex, 0)
 	if err := s.db.WithContext(ctx).Order("last_seen DESC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list project index: %w", err)
+	}
+	return rows, nil
+}
+
+// ListProjectIndexByNode 返回某节点的全部项目索引，最新出现的排在前面。
+//
+// 同一 canonical 可能有别名行（同一目录残留多个 projectID），调用方按
+// card_key 归组，不能假设每个目录只有一行。
+func (s *Store) ListProjectIndexByNode(ctx context.Context, nodeID string) ([]ProjectIndex, error) {
+	rows := make([]ProjectIndex, 0)
+	if err := s.db.WithContext(ctx).
+		Where("node_id = ?", nodeID).
+		Order("last_seen DESC, project_key ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list project index for node %q: %w", nodeID, err)
 	}
 	return rows, nil
 }

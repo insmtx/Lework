@@ -408,6 +408,52 @@ func TestUpsertProjectIndexIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestProjectIndexStoresAndUpgradesCardKey(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+
+	rows := []ProjectIndex{
+		{ProjectKey: "new", NodeID: "node_1", ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		{ProjectKey: "old", NodeID: "node_1", ProjectID: "old", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+	}
+	if err := s.UpsertProjectIndex(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ListProjectIndexByNode(ctx, "node_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("rows = %#v, want two rows", got)
+	}
+	cardByKey := map[string]string{}
+	for _, row := range got {
+		cardByKey[row.ProjectKey] = row.CardKey
+	}
+	if cardByKey["new"] != "new" || cardByKey["old"] != "new" {
+		t.Fatalf("card keys = %#v, want old alias pointing at new", cardByKey)
+	}
+
+	if err := s.UpsertProjectIndex(ctx, []ProjectIndex{{
+		ProjectKey: "old", NodeID: "node_1", ProjectID: "old", Canonical: "/w/repo", CardKey: "new2", LastSeen: now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.ListProjectIndexByNode(ctx, "node_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardByKey = map[string]string{}
+	for _, row := range got {
+		cardByKey[row.ProjectKey] = row.CardKey
+	}
+	if cardByKey["old"] != "new2" {
+		t.Fatalf("card key = %q, want the upgraded new2", cardByKey["old"])
+	}
+}
+
 func TestListProjectIndexKeepsOfflineNodes(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
