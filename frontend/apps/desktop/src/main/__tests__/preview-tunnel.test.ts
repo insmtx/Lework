@@ -62,6 +62,7 @@ describe("tunnelWebSocketURL", () => {
 describe("describeTunnelHTTPError", () => {
 	it("explains login and the control-plane rejection codes", () => {
 		expect(describeTunnelHTTPError(401, "")).toContain("登录");
+		expect(describeTunnelHTTPError(404, '{"code":"not_found"}')).toContain("认领");
 		expect(describeTunnelHTTPError(409, '{"code":"node_offline"}')).toContain("离线");
 		expect(describeTunnelHTTPError(409, '{"code":"capability_unavailable"}')).toContain("升级");
 		expect(describeTunnelHTTPError(409, '{"code":"tunnel_limit"}')).toContain("连接过多");

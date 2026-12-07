@@ -88,6 +88,7 @@ export function describeTunnelHTTPError(status: number, body: string): string {
 	} catch {
 		// 非 JSON 响应按纯状态码处理。
 	}
+	if (code === "not_found") return "节点不存在或尚未认领，请先在 Lework 里认领该节点。";
 	if (code === "node_offline") return "节点已离线，请等节点重新连接后再试。";
 	if (code === "capability_unavailable") return "节点 agent 版本过旧，升级后再试。";
 	if (code === "tunnel_limit") return "该节点的预览连接过多，请关闭一些页面后再试。";
