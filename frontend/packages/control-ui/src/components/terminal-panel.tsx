@@ -1,7 +1,13 @@
 "use client";
 
+import {
+	desktopLocalPreview,
+	isLocalPreviewLink,
+	openExternalLink,
+} from "@lework/app-ui/utils/open-external-link";
 import { Button } from "@lework/ui/components/ui/button";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Loader2, RotateCcw, TerminalSquare } from "lucide-react";
@@ -64,6 +70,16 @@ export function TerminalPanel({ nodeID, sessionID, directory }: TerminalPanelPro
 		});
 		const fit = new FitAddon();
 		terminal.loadAddon(fit);
+		terminal.loadAddon(
+			new WebLinksAddon((_event, uri) => {
+				const preview = desktopLocalPreview(nodeID);
+				if (preview && isLocalPreviewLink(uri)) {
+					preview(uri);
+					return;
+				}
+				openExternalLink(uri);
+			}),
+		);
 		terminal.open(container);
 
 		const fitTerminal = () => {
