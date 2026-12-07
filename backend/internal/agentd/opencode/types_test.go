@@ -26,3 +26,18 @@ func TestSessionUnmarshalWithoutModelLeavesNil(t *testing.T) {
 		t.Fatalf("Model = %+v, want nil", got.Model)
 	}
 }
+
+func TestSessionUnmarshalCreatedAndOutcome(t *testing.T) {
+	raw := []byte(`{"id":"ses_1","outcome":"succeeded",
+		"location":{"directory":"/w"},"time":{"created":1796642168967,"updated":1796644451284}}`)
+	var got Session
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if got.Outcome != "succeeded" {
+		t.Fatalf("Outcome = %q", got.Outcome)
+	}
+	if got.CreatedAt.UnixMilli() != 1796642168967 {
+		t.Fatalf("CreatedAt = %v", got.CreatedAt)
+	}
+}

@@ -34,6 +34,8 @@ type Session struct {
 	ParentID  string    `json:"parentID,omitempty"`
 	Title     string    `json:"title,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	CreatedAt time.Time `json:"createdAt,omitempty"`
+	Outcome   string    `json:"outcome,omitempty"`
 	// Running 表示会话当前有一次执行尚未结束。OpenCode 的 time.busy 是
 	// 最近一次执行的开始时间，time.idle 是最近一次回到空闲的时间，因此
 	// busy > idle 就是「在跑」。手机端子代理页用它区分正在执行的子会话，
@@ -191,10 +193,12 @@ type sessionWire struct {
 	ProjectID string `json:"projectID"`
 	Subpath   string `json:"subpath"`
 	Title     string `json:"title"`
+	Outcome   string `json:"outcome"`
 	Location  struct {
 		Directory string `json:"directory"`
 	} `json:"location"`
 	Time struct {
+		Created float64 `json:"created"`
 		Updated float64 `json:"updated"`
 		Busy    float64 `json:"busy"`
 		Idle    float64 `json:"idle"`
@@ -215,8 +219,12 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Subpath = wire.Subpath
 	s.Title = wire.Title
 	s.Model = wire.Model
+	s.Outcome = wire.Outcome
 	if wire.Time.Updated > 0 {
 		s.UpdatedAt = time.UnixMilli(int64(wire.Time.Updated)).UTC()
+	}
+	if wire.Time.Created > 0 {
+		s.CreatedAt = time.UnixMilli(int64(wire.Time.Created)).UTC()
 	}
 	// busy > idle 表示最近一次执行开始后还没有回到空闲；新会话两者都是 0，
 	// 自然视为未运行。
