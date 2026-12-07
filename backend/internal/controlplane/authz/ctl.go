@@ -25,6 +25,7 @@ type CtlOp string
 const (
 	CtlNodeRead      CtlOp = "node.read"
 	CtlProjectRead   CtlOp = "project.read"
+	CtlTaskRead      CtlOp = "task.read"
 	CtlScheduleRead  CtlOp = "schedule.read"
 	CtlScheduleWrite CtlOp = "schedule.write"
 	CtlScheduleRun   CtlOp = "schedule.run"
@@ -68,7 +69,7 @@ func ResolveNodeCredential(ctx context.Context, st *store.Store, raw string) (Pr
 
 // CtlAllowed 回答节点主体能不能执行 op，default deny。
 //
-// 只有带 NodeID 的节点主体拿到五个只读/调度作用域；节点写入、设备写入与
+// 只有带 NodeID 的节点主体拿到节点/项目/任务只读与调度作用域；节点写入、设备写入与
 // 管理员操作属于浏览器面，节点凭证永远不参与。未知 Kind 与新增 op 一律拒绝，
 // 新增作用域必须显式接进来。
 func CtlAllowed(p Principal, op CtlOp) bool {
@@ -76,7 +77,7 @@ func CtlAllowed(p Principal, op CtlOp) bool {
 		return false
 	}
 	switch op {
-	case CtlNodeRead, CtlProjectRead, CtlScheduleRead, CtlScheduleWrite, CtlScheduleRun:
+	case CtlNodeRead, CtlProjectRead, CtlTaskRead, CtlScheduleRead, CtlScheduleWrite, CtlScheduleRun:
 		return true
 	default:
 		return false

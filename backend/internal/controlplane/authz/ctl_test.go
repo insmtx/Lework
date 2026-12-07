@@ -25,7 +25,7 @@ func TestCtlAllowedIsDefaultDeny(t *testing.T) {
 			t.Fatalf("%s must be denied", op)
 		}
 	}
-	for _, op := range []authz.CtlOp{authz.CtlNodeRead, authz.CtlProjectRead, authz.CtlScheduleRead, authz.CtlScheduleWrite, authz.CtlScheduleRun} {
+	for _, op := range []authz.CtlOp{authz.CtlNodeRead, authz.CtlProjectRead, authz.CtlTaskRead, authz.CtlScheduleRead, authz.CtlScheduleWrite, authz.CtlScheduleRun} {
 		if !authz.CtlAllowed(p, op) {
 			t.Fatalf("%s must be allowed", op)
 		}
