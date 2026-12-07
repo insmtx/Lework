@@ -1,6 +1,16 @@
 import { join } from "node:path";
 import { electronApp, is, optimizer } from "@electron-toolkit/utils";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	ipcMain,
+	Menu,
+	nativeImage,
+	session,
+	shell,
+	Tray,
+} from "electron";
 import {
 	type DesktopPolicyDocument,
 	desktopOpenExternalChannel,
@@ -13,6 +23,7 @@ import {
 	desktopTestServerConnectionChannel,
 	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
+import { desktopPreviewLocalURLChannel } from "../shared/desktop-preview";
 import {
 	isAppQuitPrepared,
 	isAppQuitting,
@@ -45,6 +56,7 @@ import {
 	parseLocalStorageSnapshot,
 	runBestEffortMigration,
 } from "./local-storage-migration";
+import { createPreviewTunnelManager, type PreviewTunnelManager } from "./preview-tunnel";
 import { configureTrayInteractions } from "./tray-interactions";
 import { resolveUpstreams } from "./upstreams";
 
@@ -54,6 +66,7 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let mainWindowHideInProgress = false;
 let localOrigin: LocalOrigin | null = null;
+let previewTunnels: PreviewTunnelManager | null = null;
 let localBackend: LocalBackend | null = null;
 let localBackendStart: Promise<LocalBackend | null> | null = null;
 let configDir = "";
@@ -384,6 +397,32 @@ function localBackendAvailable(): boolean {
 	return !is.dev && currentLocalBinary() !== null;
 }
 
+/** previewCookieSources 合并渲染源、控制面与本地源的 Cookie 来源。 */
+function previewCookieSources(): string[] {
+	return [
+		mainWindow?.webContents.getURL(),
+		currentUpstreams().controlPlaneBaseURL,
+		localOrigin?.origin,
+	].filter((value): value is string => Boolean(value));
+}
+
+/** previewTunnelManager 惰性创建；上游地址每次点击时读取，切换服务器后仍然正确。 */
+function previewTunnelManager(): PreviewTunnelManager {
+	if (previewTunnels) return previewTunnels;
+	previewTunnels = createPreviewTunnelManager({
+		controlPlaneBaseURL: () => currentUpstreams().controlPlaneBaseURL,
+		cookieSources: previewCookieSources,
+		cookiesFor: async (urls) => {
+			const ses = mainWindow?.webContents.session ?? session.defaultSession;
+			const lists = await Promise.all(urls.map((url) => ses.cookies.get({ url }).catch(() => [])));
+			return lists.flat();
+		},
+		openExternal: (url) => shell.openExternal(url),
+		showError: (title, message) => dialog.showErrorBox(title, message),
+	});
+	return previewTunnels;
+}
+
 /** currentUpstreams 按当前配置与 sidecar 状态解析上游，避免各 IPC 各自拼优先级。 */
 function currentUpstreams(): { apiBaseURL: string; controlPlaneBaseURL: string } {
 	const config = readDesktopConfig(configDir);
@@ -448,6 +487,11 @@ ipcMain.handle(desktopOpenExternalChannel, async (_event, url: unknown) => {
 
 	await shell.openExternal(url);
 	return true;
+});
+
+ipcMain.handle(desktopPreviewLocalURLChannel, async (_event, nodeID: unknown, url: unknown) => {
+	if (typeof nodeID !== "string" || typeof url !== "string") return false;
+	return previewTunnelManager().preview(nodeID, url);
 });
 
 ipcMain.handle(desktopGetServerAddressChannel, () => currentUpstreams().controlPlaneBaseURL);
@@ -622,6 +666,7 @@ app.on("before-quit", (event) => {
 		.then(async () => {
 			await shutdownLocalBackend();
 			await shutdownLocalOrigin();
+			await previewTunnels?.close();
 		})
 		.finally(() => {
 			app.quit();
