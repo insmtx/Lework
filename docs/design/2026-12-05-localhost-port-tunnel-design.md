@@ -108,8 +108,10 @@ localhost，因此打不开。
 - 拆除时先 `tunnel.close` 再关 WS；agent 侧连接被关闭后，后续写返回错误。
 - `tunnel.open` / `tunnel.write` / `tunnel.close` 必须加入
   `runner.Capabilities()`，控制面在升级前按 `nodeWithCapabilities` 门禁：
-  上报了能力但缺 `tunnel.open` 的 agent 返回 501「agent 版本过旧」；未上报
-  能力（老 agent）沿用现有约定放行，由 `method_not_found` 在 open 时暴露。
+  上报了能力但缺 `tunnel.open` 的 agent 返回 409 `capability_unavailable`
+  （「agent 版本过旧」）；未上报能力（老 agent）沿用现有约定放行，由
+  `method_not_found` 在 open 时暴露。WS 已升级后才失败的 `tunnel.open`
+  发一条文本错误帧，桌面端弹窗提示，不把内部错误透给页面。
 
 ### 6.2 agent → 控制面（事件）
 
@@ -247,9 +249,9 @@ localPreview: window.leworkDesktop?.previewLocalURL
 |---|---|
 | 桌面本机端口已被占用 | 不建隧道，直接打开本地 URL（可能不是远端页面） |
 | 同一端口已属于另一个节点 | 弹窗提示端口占用，不切换、不打开错误页面 |
-| 远端端口没有监听 | 控制面返回错误，主进程弹窗「节点上 5173 没有服务在监听」 |
+| 远端端口没有监听 | 控制面发文本错误帧，主进程弹窗「无法连接节点上的服务」 |
 | 节点离线 | 隧道升级前 409；已连接时收到 `node.offline` 后浏览器连接被断开 |
-| agent 版本过旧 | 升级前 501，弹窗提示升级 agent |
+| agent 版本过旧 | 升级前 409 `capability_unavailable`，弹窗提示升级 agent |
 | WS 握手 401 | 弹窗「请先登录」 |
 | agent 重连 | 隧道全部关闭；浏览器刷新后重建 |
 | 丢块 | 校验到 `seq` 缺口，立即断开，浏览器显示加载失败，刷新重试 |
@@ -279,7 +281,7 @@ Go：
   端口未监听、超限端口；断言读循环按 32 KiB 分块且 `seq` 连续。
 - `controlplane/api`：照 `pty_test.go` 用 `fakeForwarder` + `fakeCoreSub` 覆盖
   升级、open 失败、双向字节、`seq` 缺口断开、`node.offline` 断开；以及
-  capabilities 缺 `tunnel.open` 时升级前 501。
+  capabilities 缺 `tunnel.open` 时升级前 409 `capability_unavailable`。
 
 前端：
 
