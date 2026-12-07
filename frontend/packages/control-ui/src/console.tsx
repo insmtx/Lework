@@ -499,6 +499,16 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			loadingOlder={loadingOlder}
 			onLoadOlder={loadOlder}
 			offline={offline}
+			archived={Boolean(
+				selectedNodeID &&
+					selectedSessionID &&
+					workspace.markedArchivedOf(selectedNodeID, selectedSessionID),
+			)}
+			onToggleArchived={
+				selectedNodeID && selectedSessionID
+					? () => workspace.toggleArchived(selectedNodeID, selectedSessionID)
+					: undefined
+			}
 			onBack={isMobile ? closeSessionPane : undefined}
 		/>
 	);

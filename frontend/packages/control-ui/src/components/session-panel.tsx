@@ -5,6 +5,8 @@ import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import {
+	Archive,
+	ArchiveRestore,
 	ChevronLeft,
 	FileDiff,
 	FolderTree,
@@ -73,6 +75,9 @@ interface SessionPanelProps {
 	onLoadOlder: () => Promise<void>;
 	/** 离线时禁用发送、审批与中断。 */
 	offline?: boolean;
+	/** 当前会话是否已归档；与 onToggleArchived 成对出现。 */
+	archived?: boolean;
+	onToggleArchived?: () => void;
 	/** 手机端单栏模式下的返回按钮；桌面端不传。 */
 	onBack?: () => void;
 }
@@ -106,6 +111,8 @@ export function SessionPanel({
 	loadingOlder,
 	onLoadOlder,
 	offline = false,
+	archived = false,
+	onToggleArchived,
 	onBack,
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
@@ -279,6 +286,21 @@ export function SessionPanel({
 						>
 							{interrupting ? "停止中…" : "中断"}
 						</Button>
+						{onToggleArchived ? (
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label={archived ? "取消归档" : "归档会话"}
+								aria-pressed={archived}
+								onClick={onToggleArchived}
+							>
+								{archived ? (
+									<ArchiveRestore className="size-3.5" />
+								) : (
+									<Archive className="size-3.5" />
+								)}
+							</Button>
+						) : null}
 						<Button variant="ghost" size="icon-sm" onClick={onRefresh} aria-label="刷新会话">
 							<RefreshCw className="size-3.5" />
 						</Button>

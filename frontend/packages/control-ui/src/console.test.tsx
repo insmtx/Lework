@@ -253,7 +253,8 @@ describe("ControlConsole", () => {
 
 	it("侧栏归档按钮写入偏好", async () => {
 		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
-		fireEvent.click(await screen.findByLabelText("归档会话"));
+		const sidebar = await screen.findByTestId("sidebar-slot");
+		fireEvent.click(await within(sidebar).findByLabelText("归档会话"));
 		await waitFor(() =>
 			expect(mockClient.setPreference).toHaveBeenCalledWith("session.archived.n1.s1", "1"),
 		);
@@ -280,7 +281,8 @@ describe("ControlConsole", () => {
 		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() => expect(mockClient.sendPrompt).toHaveBeenCalled());
 		expect(mockClient.setPreference).not.toHaveBeenCalledWith("session.archived.n1.s1", "");
-		const toggle = await screen.findByLabelText("取消归档");
+		const sidebar = screen.getByTestId("sidebar-slot");
+		const toggle = await within(sidebar).findByLabelText("取消归档");
 		expect(toggle.getAttribute("aria-pressed")).toBe("true");
 	});
 });

@@ -60,6 +60,7 @@ import type { Theme } from "../../../src/theme/theme";
 import { useThemePreference } from "../../../src/theme/theme-context";
 import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../../src/ui/app-shell-context";
+import { ArchiveMark } from "../../../src/ui/archive-mark";
 import { GlobalComposer } from "../../../src/ui/global-composer";
 import { BrandSpinner, LoadingScreen } from "../../../src/ui/loading";
 import { OptionSheet, type OptionSheetItem } from "../../../src/ui/option-sheet";
@@ -173,6 +174,7 @@ function SessionSwitcher({
 	archivedOf,
 	loading,
 	onPick,
+	onToggleArchived,
 	onClose,
 }: {
 	sessions: Session[];
@@ -180,6 +182,7 @@ function SessionSwitcher({
 	archivedOf: (session: Session) => boolean;
 	loading: boolean;
 	onPick: (id: string) => void;
+	onToggleArchived: (id: string) => void;
 	onClose: () => void;
 }) {
 	const styles = useThemedStyles(createStyles);
@@ -194,19 +197,31 @@ function SessionSwitcher({
 					renderItem={({ item }) => {
 						const archived = archivedOf(item);
 						return (
-							<Pressable style={styles.sheetItem} onPress={() => onPick(item.id)}>
-								<Text
-									style={[
-										styles.sheetLabel,
-										item.id === currentID && styles.sheetLabelActive,
-										archived && styles.sheetLabelArchived,
-									]}
-									numberOfLines={1}
+							<View style={styles.sheetItem}>
+								<Pressable style={styles.sheetBody} onPress={() => onPick(item.id)}>
+									<Text
+										style={[
+											styles.sheetLabel,
+											item.id === currentID && styles.sheetLabelActive,
+											archived && styles.sheetLabelArchived,
+										]}
+										numberOfLines={1}
+									>
+										{item.title || item.id}
+									</Text>
+									<Text style={styles.sheetTime}>{formatRelativeTime(item.updatedAt)}</Text>
+								</Pressable>
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={archived ? "取消归档" : "归档会话"}
+									accessibilityState={{ selected: archived }}
+									hitSlop={4}
+									style={styles.sheetArchive}
+									onPress={() => onToggleArchived(item.id)}
 								>
-									{item.title || item.id}
-								</Text>
-								<Text style={styles.sheetTime}>{formatRelativeTime(item.updatedAt)}</Text>
-							</Pressable>
+									<ArchiveMark archived={archived} />
+								</Pressable>
+							</View>
 						);
 					}}
 					ListEmptyComponent={
@@ -267,6 +282,7 @@ export default function SessionScreen() {
 	);
 	const title = current?.title || "会话";
 	useScreenTitle(title);
+	const archived = projects.isMarkedArchived(nodeID, sessionID);
 
 	// 正文里的相对文件链接按会话目录解析；项目刚聚合出来、会话还没带上目录时，
 	// 退回该节点上的检出路径。
@@ -576,9 +592,21 @@ export default function SessionScreen() {
 					</View>
 				}
 				extra={
-					<Pressable style={styles.stopButton} onPress={() => void stop()}>
-						<Text style={styles.stopText}>停止</Text>
-					</Pressable>
+					<>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={archived ? "取消归档" : "归档会话"}
+							accessibilityState={{ selected: archived }}
+							hitSlop={4}
+							style={styles.archiveButton}
+							onPress={() => void projects.setArchived(nodeID, sessionID, !archived)}
+						>
+							<ArchiveMark archived={archived} />
+						</Pressable>
+						<Pressable style={styles.stopButton} onPress={() => void stop()}>
+							<Text style={styles.stopText}>停止</Text>
+						</Pressable>
+					</>
 				}
 			/>
 
@@ -730,6 +758,9 @@ export default function SessionScreen() {
 						setSwitcherOpen(false);
 						if (id !== sessionID) router.replace(sessionRoute(nodeID, id));
 					}}
+					onToggleArchived={(id) =>
+						void projects.setArchived(nodeID, id, !projects.isMarkedArchived(nodeID, id))
+					}
 					onClose={() => setSwitcherOpen(false)}
 				/>
 			</Modal>
@@ -749,6 +780,12 @@ function createStyles(theme: Theme) {
 		hint: { color: colors.textSecondary, textAlign: "center" },
 		error: { color: colors.danger, paddingHorizontal: 16, paddingTop: 8 },
 		stopButton: { paddingHorizontal: 6, paddingVertical: 6 },
+		archiveButton: {
+			minWidth: 36,
+			minHeight: 36,
+			alignItems: "center",
+			justifyContent: "center",
+		},
 		stopText: { fontSize: 13, color: colors.textSecondary },
 		messagesWrap: { flex: 1 },
 		messages: { flex: 1 },
@@ -846,12 +883,19 @@ function createStyles(theme: Theme) {
 		sheetItem: {
 			flexDirection: "row",
 			alignItems: "center",
-			justifyContent: "space-between",
-			gap: 12,
-			paddingVertical: 12,
+			gap: 8,
 			borderBottomWidth: 1,
 			borderBottomColor: colors.borderSubtle,
 		},
+		sheetBody: {
+			flex: 1,
+			flexDirection: "row",
+			alignItems: "center",
+			justifyContent: "space-between",
+			gap: 12,
+			paddingVertical: 12,
+		},
+		sheetArchive: { minWidth: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
 		sheetLabel: { flex: 1, fontSize: 15, color: colors.text },
 		sheetLabelActive: { fontWeight: "700", color: colors.accent },
 		sheetLabelArchived: { color: colors.textMuted, textDecorationLine: "line-through" },

@@ -41,6 +41,8 @@ function renderPanel(
 		messages?: Message[];
 		node?: NodeView;
 		client?: unknown;
+		archived?: boolean;
+		onToggleArchived?: () => void;
 	} = {},
 ) {
 	render(
@@ -64,6 +66,8 @@ function renderPanel(
 				loadingOlder={false}
 				onLoadOlder={noop}
 				offline={offline}
+				archived={extra.archived ?? false}
+				onToggleArchived={extra.onToggleArchived}
 			/>
 		</ControlApiProvider>,
 	);
@@ -151,5 +155,20 @@ describe("SessionPanel file links", () => {
 		fireEvent.click(screen.getByRole("link", { name: "src/a.ts" }));
 
 		expect(screen.getByTestId("file-browser")).toHaveAttribute("data-initial-path", "src/a.ts");
+	});
+});
+
+describe("SessionPanel 归档", () => {
+	it("顶栏归档按钮显示状态并触发切换", () => {
+		const onToggleArchived = vi.fn();
+		renderPanel({ id: "s1", title: "会话", directory: "/repo" }, false, {
+			archived: true,
+			onToggleArchived,
+		});
+
+		const button = screen.getByLabelText("取消归档");
+		expect(button).toHaveAttribute("aria-pressed", "true");
+		fireEvent.click(button);
+		expect(onToggleArchived).toHaveBeenCalledTimes(1);
 	});
 });
