@@ -55,8 +55,9 @@ type EventSource interface {
 // process; *handler.Handler is the production implementation.
 type RequestHandler interface {
 	Handle(ctx context.Context, method string, params json.RawMessage) (any, error)
-	PTYEvents() <-chan protocol.Event
+	StreamEvents() <-chan protocol.Event
 	ClosePTYs()
+	CloseTunnels()
 }
 
 // RunnerConfig describes the identity and liveness cadence of this agent.
@@ -150,6 +151,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer cancel()
 	if r.handler != nil {
 		defer r.handler.ClosePTYs()
+		defer r.handler.CloseTunnels()
 	}
 
 	frames, readErrs := r.readFrames(runCtx)
@@ -159,7 +161,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		go func() { workerErrs <- r.forwardEvents(runCtx) }()
 	}
 	if r.handler != nil {
-		go func() { workerErrs <- r.forwardPTYEvents(runCtx) }()
+		go func() { workerErrs <- r.forwardStreamEvents(runCtx) }()
 	}
 
 	for {
@@ -272,6 +274,9 @@ func Capabilities() []string {
 		"pty.write",
 		"pty.resize",
 		"pty.close",
+		"tunnel.open",
+		"tunnel.write",
+		"tunnel.close",
 		"model.snapshot",
 		"model.default.set",
 		"provider.save",
@@ -488,11 +493,11 @@ func (r *Runner) forwardEvents(ctx context.Context) error {
 	}
 }
 
-// forwardPTYEvents mirrors handler-owned terminal output onto the control-plane
+// forwardStreamEvents mirrors handler-owned terminal and tunnel output onto the control-plane
 // connection. The handler channel is intentionally never closed: a reconnect
 // reuses the same handler, and the runner's context ends this goroutine.
-func (r *Runner) forwardPTYEvents(ctx context.Context) error {
-	events := r.handler.PTYEvents()
+func (r *Runner) forwardStreamEvents(ctx context.Context) error {
+	events := r.handler.StreamEvents()
 	for {
 		select {
 		case <-ctx.Done():
@@ -509,7 +514,7 @@ func (r *Runner) forwardPTYEvents(ctx context.Context) error {
 			}
 			frame := protocol.Frame{Type: protocol.FrameEvent, Event: &event}
 			if err := r.write(ctx, frame); err != nil {
-				return fmt.Errorf("agentd: write pty event: %w", err)
+				return fmt.Errorf("agentd: write stream event: %w", err)
 			}
 		}
 	}

@@ -117,7 +117,7 @@ func (f *fakeTerminalBackend) CloseTerminal(_ context.Context, sessionID, termin
 }
 
 func TestPTYPumpEmitsOutputAndExit(t *testing.T) {
-	manager := newPTYManager()
+	manager := newPTYManager(make(chan protocol.Event, ptyEventBuffer))
 	conn := newFakeTerminalConn()
 	backend := &fakeTerminalBackend{}
 	session := &terminalSession{id: "pty_1", sessionID: "ses_1", conn: conn, backend: backend}
@@ -154,7 +154,7 @@ func TestPTYPumpEmitsOutputAndExit(t *testing.T) {
 }
 
 func TestPTYEventsBufferFullClosesTerminal(t *testing.T) {
-	manager := newPTYManager()
+	manager := newPTYManager(make(chan protocol.Event, ptyEventBuffer))
 	manager.events = make(chan protocol.Event)
 	conn := newFakeTerminalConn()
 	backend := &fakeTerminalBackend{}
@@ -178,7 +178,7 @@ func TestPTYEventsBufferFullClosesTerminal(t *testing.T) {
 }
 
 func TestPTYCloseAll(t *testing.T) {
-	manager := newPTYManager()
+	manager := newPTYManager(make(chan protocol.Event, ptyEventBuffer))
 	conn := newFakeTerminalConn()
 	backend := &fakeTerminalBackend{}
 	manager.add(&terminalSession{id: "pty_1", sessionID: "ses_1", conn: conn, backend: backend})
