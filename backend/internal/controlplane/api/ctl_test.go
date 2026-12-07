@@ -404,6 +404,8 @@ func TestCtlTasksFiltersAndSorts(t *testing.T) {
 		 "directory":"/w/p1","createdAt":"2026-12-07T11:16:08.967Z","updatedAt":"2026-12-07T11:54:11.284Z"},
 		{"id":"new-b","title":"今天 B","projectID":"p2","outcome":"succeeded",
 		 "directory":"/w/p2","createdAt":"2026-12-07T10:40:00Z","updatedAt":"2026-12-07T10:41:40Z"},
+		{"id":"child","title":"子代理","projectID":"p1","parentID":"new-a",
+		 "directory":"/w/p1","updatedAt":"2026-12-07T11:55:00Z"},
 		{"id":"notime","title":"没有时间","projectID":"p1","directory":"/w/p1"}
 	]`
 

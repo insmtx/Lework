@@ -200,6 +200,9 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 
 	tasks := make([]ctlapi.Task, 0, len(views))
 	for _, view := range views {
+		if view.ParentID != "" {
+			continue // 子代理会话属于父任务内部执行，不是独立任务
+		}
 		if project != "" && view.ProjectKey != project {
 			continue
 		}

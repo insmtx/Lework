@@ -742,6 +742,15 @@ func TestBuildProjectAlias(t *testing.T) {
 		}
 	})
 
+	t.Run("unknown projectID falls back to directory", func(t *testing.T) {
+		reps := []projectRecord{{ID: "repo", Canonical: "/w/repo"}}
+		alias := buildProjectAlias(reps, reps, nil)
+		key, ok := alias.keyFor(sessionRecord{ProjectID: "proj_codex", Directory: "/w/repo/sub"})
+		if !ok || key != "repo" {
+			t.Fatalf("got %q,%v want repo,true", key, ok)
+		}
+	})
+
 	t.Run("unknown projectID is unresolved", func(t *testing.T) {
 		alias := buildProjectAlias(nil, nil, nil)
 		if _, ok := alias.keyFor(sessionRecord{ProjectID: "nope"}); ok {

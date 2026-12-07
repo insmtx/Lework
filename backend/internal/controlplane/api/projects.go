@@ -321,8 +321,11 @@ func betterIndexCard(candidate, current indexCardPick) bool {
 // keyFor 返回会话所属项目卡的 key；无法解析时返回 false，交给客户端旧逻辑兜底。
 func (a projectAlias) keyFor(session sessionRecord) (string, bool) {
 	if session.ProjectID != "" && session.ProjectID != "global" {
-		key, ok := a.byProjectID[session.ProjectID]
-		return key, ok
+		if key, ok := a.byProjectID[session.ProjectID]; ok {
+			return key, true
+		}
+		// 其他引擎的 projectID 命名空间与 OpenCode 不同（如 Codex），索引里
+		// 查不到时按目录回落，否则它们的会话永远没有 project_key。
 	}
 	directory := strings.TrimRight(session.Directory, "/")
 	if directory == "" {
