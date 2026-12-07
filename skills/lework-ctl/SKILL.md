@@ -1,7 +1,7 @@
 ---
 name: lework-ctl
-version: 0.2.0
-description: "Use when driving the lework control plane from a node shell with `lework ctl`: inspect this node and its projects, create/list/update/delete/run scheduled OpenCode tasks (定时任务, 巡检, 日报/周报), and read run history or a run's final report text. Covers cadence syntax, --json envelope, exit codes, and destructive-operation safety."
+version: 0.3.0
+description: "Use when driving the lework control plane from a node shell with `lework ctl`: inspect this node, its projects, and today's OpenCode tasks; create/list/update/delete/run scheduled OpenCode tasks (定时任务, 巡检, 日报/周报); and read run history or a run's final report text. Covers cadence syntax, --json envelope, exit codes, and destructive-operation safety."
 metadata:
   requires:
     bins: ["lework"]
@@ -15,8 +15,9 @@ metadata:
 
 - 用户说"每天 9 点 / 每隔两小时 / 每周一三五 … 让 OpenCode 做某事"→ `schedule create`
 - 查看本节点、本节点项目、已有计划 → `meta` / `node` / `project list` / `schedule list`
+- 查看今天或某一天跑过哪些任务（哪些 OpenCode 会话有活动）→ `task list`
 - 修改、停用、立即试跑、删除计划 → `schedule update|run|delete`
-- 不要用它做：节点认领/改名/删除、其他节点的资源、任意会话与消息浏览、账号或偏好设置（服务端会 `forbidden`/`not_found`）
+- 不要用它做：节点认领/改名/删除、其他节点的资源、会话消息正文浏览、账号或偏好设置（服务端会 `forbidden`/`not_found`）
 
 ## 前提
 
@@ -39,6 +40,7 @@ metadata:
 lework ctl meta                          # API 版本、node_id、owner、scopes、features、warnings
 lework ctl node                          # 本节点：ID/名称/系统/agent 版本/在线/最后心跳
 lework ctl project list                  # 本节点项目：KEY、路径、VCS
+lework ctl task list [--date 2026-12-06] [--project KEY]  # 某天有活动的任务（默认今天）
 lework ctl schedule list [--project KEY]
 lework ctl schedule get ID
 lework ctl schedule create --project KEY --name NAME --instruction TEXT
@@ -94,6 +96,10 @@ lework ctl schedule create --project demo --name 日报 \
   --instruction "汇总今天完成的工作与待办，输出 Markdown 日报" \
   --daily 21:00 --timezone Asia/Shanghai --notify always
 
+# 先看今天实际跑了什么（人直接开的会话也算），再核对定时计划
+lework ctl task list
+lework ctl task list --json | jq -r '.data[] | [.updated_at, .project_key, .outcome, .title] | @tsv'
+
 # 核对今天是否跑过、状态与失败原因（新的在前）
 lework ctl schedule runs sch_1 --limit 7
 
@@ -127,7 +133,8 @@ lework ctl schedule output sch_1 --run 42
 - `schedule` 的 `data` 字段：`id`、`project_key`、`name`、`instruction`、`timezone`、`cadence`(`interval|daily|weekly`)、`days_of_week`、`hour`、`minute`、`interval_minutes`、`enabled`、`notify_mode`、`notify_keyword`、`next_run_at`、`last_run`（`id/trigger/status/at/node_id/session_id/error`）。
 - `schedule delete --json` 返回 `{"id":"..."}`；`schedule run --json` 返回一次 `Run`；`schedule runs --json` 返回 `Run` 数组（新的在前）。
 - `schedule output --json` 返回 `{run_id,status,at,node_id,session_id,reply}`；`reply` 保留换行与 Markdown 格式。
-- 除 `meta` 外，CLI 每次先请求 `/meta` 校验必需 features：增删改查需要 `projects`、`schedules`、`run`，`runs` 需要 `runs`，`output` 需要 `output`；缺失就本地报 `unsupported`，不会盲发。
+- `task list --json` 返回 `Task` 数组（按 `updated_at` 倒序）：`id`、`title`、`project_key`、`directory`、`engine`、`outcome`、`running`、`created_at`、`updated_at`。任务就是顶层会话，不含子代理会话。
+- 除 `meta` 外，CLI 每次先请求 `/meta` 校验必需 features：增删改查需要 `projects`、`schedules`、`run`，`runs` 需要 `runs`，`output` 需要 `output`，`task list` 需要 `tasks`；缺失就本地报 `unsupported`，不会盲发。
 
 ## 退出码
 
