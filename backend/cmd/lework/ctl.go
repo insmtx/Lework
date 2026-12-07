@@ -127,6 +127,7 @@ Examples:
   lework ctl meta
   lework ctl node
   lework ctl project list
+  lework ctl task list
   lework ctl schedule list --project demo
   lework ctl schedule create --project demo --name 巡检 --instruction 检查 --every 2h
   lework ctl schedule run sch_1 --json`,
@@ -146,6 +147,7 @@ Examples:
 		newCtlMetaCommand(o),
 		newCtlNodeCommand(o),
 		newCtlProjectCommand(o),
+		newCtlTaskCommand(o),
 		newCtlScheduleCommand(o),
 	)
 	return cmd
@@ -448,6 +450,89 @@ func runCtlProjectList(cmd *cobra.Command, o *ctlOptions) error {
 	fmt.Fprintln(tw, "KEY\t路径\tVCS")
 	for _, project := range projects {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", project.Key, project.Path, orDash(project.VCS))
+	}
+	return tw.Flush()
+}
+
+func newCtlTaskCommand(o *ctlOptions) *cobra.Command {
+	cmd := silenceGroup(&cobra.Command{
+		Use:   "task",
+		Short: "List tasks (OpenCode sessions) that ran on this node",
+	})
+	cmd.AddCommand(newCtlTaskListCommand(o))
+	return cmd
+}
+
+func newCtlTaskListCommand(o *ctlOptions) *cobra.Command {
+	var date, project string
+	cmd := silence(&cobra.Command{
+		Use:   "list",
+		Short: "List tasks with activity on a day (default today)",
+		Long: `List the OpenCode/Codex sessions that had activity on one local day.
+
+Days are interpreted in the timezone of the machine running this command; the
+control plane only receives an absolute window (since inclusive, until exclusive).
+A task is included when its last update falls inside the window, so sessions
+started yesterday and continued today also show up.`,
+		Args: o.exactArgs(0),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.report(cmd, runCtlTaskList(cmd, o, date, project))
+		},
+	})
+	cmd.Flags().StringVar(&date, "date", "", "day in YYYY-MM-DD (default today, local timezone)")
+	cmd.Flags().StringVar(&project, "project", "", "only tasks for this project key")
+	return cmd
+}
+
+func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) error {
+	now := time.Now()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	if date != "" {
+		parsed, err := time.ParseInLocation("2006-01-02", date, time.Local)
+		if err != nil {
+			return &exitError{code: 2, err: fmt.Errorf("--date must be YYYY-MM-DD: %w", err)}
+		}
+		since = parsed
+	}
+	until := since.AddDate(0, 0, 1)
+
+	query := url.Values{}
+	query.Set("since", since.Format(time.RFC3339))
+	query.Set("until", until.Format(time.RFC3339))
+	if project != "" {
+		query.Set("project", project)
+	}
+	path := "/api/ctl/v1/tasks?" + query.Encode()
+	if o.dryRun {
+		return o.printDryRun(cmd, http.MethodGet, path, nil)
+	}
+	client, err := o.session(0)
+	if err != nil {
+		return err
+	}
+	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureTasks); err != nil {
+		return err
+	}
+	tasks, err := client.ListTasks(cmd.Context(), since, until, project)
+	if err != nil {
+		return err
+	}
+	if o.json {
+		return o.writeJSON(cmd, tasks)
+	}
+	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "时间\t项目\t状态\t标题")
+	for _, task := range tasks {
+		title := task.Title
+		if !task.CreatedAt.IsZero() && !task.CreatedAt.Before(since) && task.CreatedAt.Before(until) {
+			title = "新 " + title
+		}
+		outcome := task.Outcome
+		if outcome == "" {
+			outcome = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
+			task.UpdatedAt.Local().Format("15:04"), task.ProjectKey, outcome, title)
 	}
 	return tw.Flush()
 }

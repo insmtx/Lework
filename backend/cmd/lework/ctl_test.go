@@ -246,3 +246,46 @@ func TestCtlScheduleOutputPrintsReplyOnly(t *testing.T) {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
 }
+
+func TestCtlTaskListSendsLocalDayWindow(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["projects","schedules","run","tasks"]}}`))
+		case "/api/ctl/v1/tasks":
+			gotQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"data":[{"id":"ses_1","title":"日报","outcome":"succeeded","updated_at":"2026-12-07T19:24:31+08:00"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"task", "list", "--date", "2026-12-07",
+		"--server", srv.URL, "--credential", writeTempCredential(t, "secret")})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(gotQuery, "since=2026-12-07T00%3A00%3A00") || !strings.Contains(gotQuery, "until=2026-12-08T00%3A00%3A00") {
+		t.Fatalf("query = %q", gotQuery)
+	}
+	if !strings.Contains(out.String(), "日报") {
+		t.Fatalf("output = %s", out.String())
+	}
+}
+
+func TestCtlTaskListRejectsBadDate(t *testing.T) {
+	cmd := newCtlCommand()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"task", "list", "--date", "2026/12/07"})
+	err := cmd.Execute()
+	if err == nil || exitCode(err) != 2 {
+		t.Fatalf("err = %v, exit = %d", err, exitCode(err))
+	}
+}
