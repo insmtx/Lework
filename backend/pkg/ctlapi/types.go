@@ -18,6 +18,7 @@ const (
 	FeatureRun       = "run"
 	FeatureRuns      = "runs"
 	FeatureOutput    = "output"
+	FeatureTasks     = "tasks"
 )
 
 const (
@@ -105,8 +106,7 @@ type Run struct {
 	Error     string    `json:"error"`
 }
 
-// ScheduleOutput 是一次计划运行的产物视图。
-//
+// ScheduleOutput 是一次计划运行的产物视图。//
 // 只取该次运行所用会话的最后一条助手回复，不暴露完整消息历史：日报/周报
 // 场景要的是最终结果，而计划触发的会话可能包含工具调用等无关内容。
 // 计划会复用同一会话，因此当次的回复无法从历史时间点回溯；所取到的是该
@@ -118,6 +118,22 @@ type ScheduleOutput struct {
 	NodeID    string    `json:"node_id"`
 	SessionID string    `json:"session_id"`
 	Reply     string    `json:"reply"`
+}
+
+// Task 是 ctl 看到的 OpenCode/Codex 顶层会话。
+//
+// 时间用绝对时间返回；调用方按自己的时区判断「今天」，避免控制面与节点时区
+// 不一致时把日期算错。
+type Task struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	ProjectKey string    `json:"project_key,omitempty"`
+	Directory  string    `json:"directory,omitempty"`
+	Engine     string    `json:"engine,omitempty"`
+	Outcome    string    `json:"outcome,omitempty"`
+	Running    bool      `json:"running,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // ScheduleInput 是创建请求体，与服务端 scheduleInput 同形。

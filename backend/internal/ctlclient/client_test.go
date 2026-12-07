@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/insmtx/lework/backend/internal/ctlclient"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
@@ -104,5 +105,31 @@ func TestClientRoutesWriteMethods(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("routes = %v, want %v", got, want)
+	}
+}
+
+func TestClientListTasksBuildsTimeWindow(t *testing.T) {
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"data":[{"id":"ses_1","title":"日报","outcome":"succeeded"}]}`))
+	}))
+	defer srv.Close()
+
+	since := time.Date(2026, 12, 7, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	until := since.Add(24 * time.Hour)
+	c := ctlclient.New(srv.URL, "secret")
+	tasks, err := c.ListTasks(context.Background(), since, until, "p1")
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	if gotPath != "/api/ctl/v1/tasks" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if !strings.Contains(gotQuery, "project=p1") || !strings.Contains(gotQuery, "since=") || !strings.Contains(gotQuery, "until=") {
+		t.Fatalf("query = %q", gotQuery)
+	}
+	if len(tasks) != 1 || tasks[0].Title != "日报" {
+		t.Fatalf("tasks = %+v", tasks)
 	}
 }

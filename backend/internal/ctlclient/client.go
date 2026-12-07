@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
@@ -259,6 +260,29 @@ func (c *Client) RunSchedule(ctx context.Context, id string) (ctlapi.Run, error)
 		return ctlapi.Run{}, err
 	}
 	return run, nil
+}
+
+// ListTasks 读取本节点在时间窗内更新过的任务；零值时间表示该端不加限制。
+func (c *Client) ListTasks(ctx context.Context, since, until time.Time, project string) ([]ctlapi.Task, error) {
+	query := url.Values{}
+	if !since.IsZero() {
+		query.Set("since", since.Format(time.RFC3339))
+	}
+	if !until.IsZero() {
+		query.Set("until", until.Format(time.RFC3339))
+	}
+	if project != "" {
+		query.Set("project", project)
+	}
+	path := "/api/ctl/v1/tasks"
+	if encoded := query.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var tasks []ctlapi.Task
+	if err := c.do(ctx, http.MethodGet, path, nil, &tasks); err != nil {
+		return nil, err
+	}
+	return tasks, nil
 }
 
 // ListScheduleRuns 读取一个计划的触发历史，新的在前。
