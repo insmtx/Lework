@@ -48,6 +48,28 @@ const snapshot: NodeModelConfig = {
 	integrations: [{ id: "anthropic", name: "Anthropic" }],
 };
 
+const stoppedSnapshot: NodeModelConfig = {
+	...snapshot,
+	service: {
+		running: false,
+		mode: "managed",
+		overlayActive: false,
+		managedConfig: true,
+		attachOnly: false,
+	},
+};
+
+const restartNeededSnapshot: NodeModelConfig = {
+	...snapshot,
+	service: {
+		running: true,
+		mode: "managed",
+		overlayActive: false,
+		managedConfig: true,
+		attachOnly: false,
+	},
+};
+
 function fakeClient(overrides: Partial<ApiClient> = {}) {
 	return {
 		listNodes: vi.fn().mockResolvedValue([node]),
@@ -57,6 +79,8 @@ function fakeClient(overrides: Partial<ApiClient> = {}) {
 			default: { providerID: "openai", modelID: "gpt-5" },
 		}),
 		saveNodeProvider: vi.fn().mockResolvedValue(snapshot),
+		startOpenCode: vi.fn().mockResolvedValue(undefined),
+		restartOpenCode: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	} as unknown as ApiClient;
 }
@@ -149,5 +173,44 @@ describe("ModelsView", () => {
 
 		expect(await screen.findByText("无法读取配置")).toBeInTheDocument();
 		expect(screen.getByText("返回我的电脑")).toBeInTheDocument();
+	});
+
+	it("starts OpenCode when it is not running", async () => {
+		const client = fakeClient({
+			getNodeModelConfig: vi.fn().mockResolvedValue(stoppedSnapshot),
+		});
+		renderView(client);
+
+		const button = await screen.findByRole("button", { name: "启动 OpenCode" });
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(button);
+			await vi.advanceTimersByTimeAsync(2000);
+
+			expect(client.startOpenCode).toHaveBeenCalledWith("n1");
+			expect(client.restartOpenCode).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("restarts OpenCode only when the managed config is not active yet", async () => {
+		const client = fakeClient({
+			getNodeModelConfig: vi.fn().mockResolvedValue(restartNeededSnapshot),
+		});
+		renderView(client);
+
+		expect(screen.queryByRole("button", { name: "启动 OpenCode" })).not.toBeInTheDocument();
+		const button = await screen.findByRole("button", { name: "重启 OpenCode" });
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(button);
+			await vi.advanceTimersByTimeAsync(2500);
+
+			expect(client.restartOpenCode).toHaveBeenCalledWith("n1");
+			expect(client.startOpenCode).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

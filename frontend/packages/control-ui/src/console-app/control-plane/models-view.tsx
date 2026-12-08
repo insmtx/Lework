@@ -167,6 +167,13 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 
 	const editable = snapshot ? canEditConfig(snapshot) : false;
 	const notice = snapshot ? snapshotNotice(snapshot) : null;
+	const canStart = snapshot ? !snapshot.service.running && !snapshot.service.attachOnly : false;
+	const canRestart = snapshot
+		? snapshot.service.running &&
+			!snapshot.service.overlayActive &&
+			snapshot.service.managedConfig &&
+			!snapshot.service.attachOnly
+		: false;
 	const providersByID = useMemo(
 		() => new Map((snapshot?.providers ?? []).map((provider) => [provider.id, provider])),
 		[snapshot],
@@ -314,6 +321,23 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 		}
 	};
 
+	const runLifecycle = async (action: "start" | "restart") => {
+		if (!nodeID) return;
+		setBusy(action);
+		setError(null);
+		try {
+			if (action === "start") await client.startOpenCode(nodeID);
+			else await client.restartOpenCode(nodeID);
+			// 与移动端一致：先给 agent 一点重启时间，再重拉快照。
+			await new Promise((resolve) => setTimeout(resolve, action === "start" ? 1500 : 2000));
+			await loadSnapshot(nodeID);
+		} catch (caught) {
+			setError(errorMessage(caught));
+		} finally {
+			setBusy(null);
+		}
+	};
+
 	return (
 		<div className="lework-page">
 			<PageHeader
@@ -396,9 +420,36 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 						) : (
 							<>
 								{notice ? (
-									<p className="rounded-lg border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-2 text-sm text-[var(--lework-warning)]">
-										{notice}
-									</p>
+									<section className="lework-card px-4 py-3">
+										<h2 className="lework-card-title">状态</h2>
+										<p className="mt-0.5 rounded-lg border border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-2 text-sm text-[var(--lework-warning)]">
+											{notice}
+										</p>
+										<div className="mt-3 flex flex-wrap items-center gap-2">
+											{canStart ? (
+												<Button
+													size="sm"
+													disabled={busy !== null}
+													onClick={() => void runLifecycle("start")}
+												>
+													{busy === "start" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+													启动 OpenCode
+												</Button>
+											) : null}
+											{canRestart ? (
+												<Button
+													size="sm"
+													disabled={busy !== null}
+													onClick={() => void runLifecycle("restart")}
+												>
+													{busy === "restart" ? (
+														<Loader2 className="size-3.5 animate-spin" />
+													) : null}
+													重启 OpenCode
+												</Button>
+											) : null}
+										</div>
+									</section>
 								) : null}
 
 								<section className="lework-card px-4 py-3">
