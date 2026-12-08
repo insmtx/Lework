@@ -116,6 +116,17 @@ describe("WorkspacesView", () => {
 });
 
 describe("NodesView", () => {
+	it("opens the node model page from a node card", async () => {
+		mockClient.listNodes.mockResolvedValue([{ id: "node-1", name: "本机", connected: true }]);
+		mockClient.getNodeHealth.mockResolvedValue(null);
+		const onOpenModels = vi.fn();
+
+		render(<NodesView onOpenModels={onOpenModels} />);
+		fireEvent.click(await screen.findByRole("button", { name: /模型/ }));
+
+		expect(onOpenModels).toHaveBeenCalledWith("node-1");
+	});
+
 	it("claims a node with a 5-digit pairing code", async () => {
 		mockClient.listNodes.mockResolvedValue([]);
 		mockClient.claimPreview.mockResolvedValue({

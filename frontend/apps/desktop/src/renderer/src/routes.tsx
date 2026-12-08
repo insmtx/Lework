@@ -6,6 +6,7 @@ import {
 	ModelsView,
 	NewTaskView,
 	NodesView,
+	nodeModelsPath,
 	PendingView,
 	ProjectFilesView,
 	ProjectView,
@@ -28,8 +29,9 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.workspaces + "/:key"} element={<ProjectViewRoute />} />
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
 			<Route path={consoleRoutes.schedules} element={<SchedulesView />} />
-			<Route path={consoleRoutes.nodes} element={<NodesView />} />
-			<Route path={consoleRoutes.models} element={<ModelsView />} />
+			<Route path={consoleRoutes.nodes} element={<NodesRoute />} />
+			<Route path={consoleRoutes.nodeModels} element={<NodeModelsRoute />} />
+			<Route path="/models" element={<Navigate to={consoleRoutes.nodes} replace />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
 			<Route
 				path={consoleRoutes.settings}
@@ -51,6 +53,21 @@ function WorkspacesRoute() {
 			onOpenNodes={() => navigate(consoleRoutes.nodes)}
 			onBrowseWorkspace={(key) => navigate(workspaceFilesPath(key))}
 		/>
+	);
+}
+
+function NodesRoute() {
+	const navigate = useNavigate();
+
+	return <NodesView onOpenModels={(id) => navigate(nodeModelsPath(id))} />;
+}
+
+function NodeModelsRoute() {
+	const navigate = useNavigate();
+	const [search] = useSearchParams();
+
+	return (
+		<ModelsView nodeID={search.get("node") ?? ""} onBack={() => navigate(consoleRoutes.nodes)} />
 	);
 }
 

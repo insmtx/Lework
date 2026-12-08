@@ -32,7 +32,7 @@ vi.mock("@lework/control-ui", async (importOriginal) => {
 			<div>{`workspace-files:${projectKey}`}</div>
 		),
 		NodesView: marker("nodes"),
-		ModelsView: marker("models"),
+		ModelsView: ({ nodeID }: { nodeID: string }) => <div>{`models:${nodeID}`}</div>,
 		PendingView: marker("pending"),
 		ControlSettingsView: marker("settings"),
 	};
@@ -73,13 +73,14 @@ describe("desktop routes", () => {
 		expect(await renderAt("/workspaces/p1/files")).toContain("workspace-files:p1");
 		expect(await renderAt("/workspaces/console?node=n&session=s")).toContain("console:n:s");
 		expect(await renderAt("/nodes")).toContain("nodes");
-		expect(await renderAt("/models")).toContain("models");
+		expect(await renderAt("/nodes/models?node=n1")).toContain("models:n1");
 		expect(await renderAt("/pending")).toContain("pending");
 		expect(await renderAt("/settings")).toContain("settings");
 	});
 
 	it("redirects legacy paths to the new information architecture", async () => {
 		expect(await renderAt("/projects/p1")).toContain("workspaces");
+		expect(await renderAt("/models")).toContain("nodes");
 		expect(await renderAt("/workbench")).toContain("new-task");
 		expect(await renderAt("/unknown")).toContain("new-task");
 	});

@@ -8,6 +8,7 @@ import { cn } from "@lework/ui/lib/utils";
 import {
 	Check,
 	Copy,
+	Cpu,
 	Loader2,
 	Pencil,
 	Play,
@@ -40,7 +41,7 @@ function shortTime(value?: string): string {
  * 两个认领方向共用控制面的短期码：网页出码后到机器执行 `lework agent --code`，
  * 或机器已运行时显示的 5 位码在网页输入即可认领。两者都不要求节点开入站端口。
  */
-export function NodesView() {
+export function NodesView({ onOpenModels }: { onOpenModels?: (nodeID: string) => void } = {}) {
 	const { client } = useControlApi();
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [health, setHealth] = useState<Record<string, NodeHealth | null>>({});
@@ -475,6 +476,9 @@ export function NodesView() {
 											)}
 
 											<div className="flex shrink-0 items-center gap-1.5">
+												<Button size="sm" variant="outline" onClick={() => onOpenModels?.(node.id)}>
+													<Cpu className="size-3.5" /> 模型
+												</Button>
 												<Button
 													size="sm"
 													variant="outline"

@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
 		{ source: "/workbench/:path*", destination: "/chat", permanent: false },
 		{ source: "/projects", destination: "/workspaces", permanent: false },
 		{ source: "/projects/:path*", destination: "/workspaces", permanent: false },
+		{ source: "/models", destination: "/nodes", permanent: false },
 		{ source: "/tasks", destination: "/chat", permanent: false },
 		{ source: "/skills/:path*", destination: "/chat", permanent: false },
 		{ source: "/knowledge", destination: "/chat", permanent: false },

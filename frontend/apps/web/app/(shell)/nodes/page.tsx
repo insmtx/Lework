@@ -1,7 +1,10 @@
 "use client";
 
-import { NodesView } from "@lework/control-ui";
+import { NodesView, nodeModelsPath } from "@lework/control-ui";
+import { useRouter } from "next/navigation";
 
 export default function NodesPage() {
-	return <NodesView />;
+	const router = useRouter();
+
+	return <NodesView onOpenModels={(id) => router.push(nodeModelsPath(id))} />;
 }
