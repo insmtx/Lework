@@ -107,12 +107,11 @@ function validateDraft(draft: ProviderDraft): string | null {
  * 模型目录来自 OpenCode 的实时快照，lework 只写默认模型与自定义 Provider；
  * 内置 Provider 的模型列表由 OpenCode 决定，因此这里不提供新增/删除模型。
  */
-export function ModelsView() {
+export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => void }) {
 	const { client } = useControlApi();
-	const [nodes, setNodes] = useState<NodeView[]>([]);
-	const [nodeID, setNodeID] = useState("");
+	const [node, setNode] = useState<NodeView | null>(null);
 	const [snapshot, setSnapshot] = useState<NodeModelConfig | null>(null);
-	const [nodesLoading, setNodesLoading] = useState(true);
+	const [nodeLoading, setNodeLoading] = useState(true);
 	const [snapshotLoading, setSnapshotLoading] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -124,25 +123,26 @@ export function ModelsView() {
 	const [integrationsOpen, setIntegrationsOpen] = useState(false);
 	const [deleting, setDeleting] = useState<NodeModelProvider | null>(null);
 
-	const loadNodes = useCallback(async () => {
+	const loadNode = useCallback(async () => {
+		if (!nodeID) {
+			setNode(null);
+			setNodeLoading(false);
+			return;
+		}
 		try {
 			const list = await client.listNodes();
-			setNodes(list);
+			setNode(list.find((item) => item.id === nodeID) ?? null);
 			setError(null);
-			setNodeID((current) => {
-				if (current && list.some((node) => node.id === current)) return current;
-				return list.find((node) => node.connected)?.id ?? list[0]?.id ?? "";
-			});
 		} catch (caught) {
 			setError(errorMessage(caught));
 		} finally {
-			setNodesLoading(false);
+			setNodeLoading(false);
 		}
-	}, [client]);
+	}, [client, nodeID]);
 
 	useEffect(() => {
-		void loadNodes();
-	}, [loadNodes]);
+		void loadNode();
+	}, [loadNode]);
 
 	const loadSnapshot = useCallback(
 		async (id: string) => {
@@ -162,8 +162,8 @@ export function ModelsView() {
 	);
 
 	useEffect(() => {
-		void loadSnapshot(nodeID);
-	}, [nodeID, loadSnapshot]);
+		if (node) void loadSnapshot(node.id);
+	}, [node, loadSnapshot]);
 
 	const editable = snapshot ? canEditConfig(snapshot) : false;
 	const notice = snapshot ? snapshotNotice(snapshot) : null;
@@ -318,21 +318,23 @@ export function ModelsView() {
 		<div className="lework-page">
 			<PageHeader
 				icon={<Cpu className="size-4" />}
-				title="模型管理"
-				description="管理这台电脑的默认模型、Provider 与 API Key；模型列表来自 OpenCode。"
+				title={node ? `${node.name} · 模型与 Provider` : "模型与 Provider"}
+				description="默认模型、Provider 与 API Key 只写在这台电脑的 OpenCode 中。"
+				onBack={onBack}
+				backLabel="返回我的电脑"
 				actions={
 					<div className="flex items-center gap-2">
 						<Button
 							variant="outline"
 							size="sm"
 							onClick={() => {
-								void loadNodes();
-								if (nodeID) void loadSnapshot(nodeID);
+								void loadNode();
+								if (node) void loadSnapshot(node.id);
 							}}
-							disabled={nodesLoading || snapshotLoading}
+							disabled={nodeLoading || snapshotLoading}
 						>
 							<RefreshCw
-								className={cn("size-3.5", (nodesLoading || snapshotLoading) && "animate-spin")}
+								className={cn("size-3.5", (nodeLoading || snapshotLoading) && "animate-spin")}
 							/>{" "}
 							刷新
 						</Button>
@@ -353,46 +355,27 @@ export function ModelsView() {
 					</p>
 				) : null}
 
-				{nodesLoading ? (
+				{nodeLoading ? (
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 						<Loader2 className="size-4 animate-spin" /> 正在加载电脑…
 					</div>
-				) : nodes.length === 0 ? (
+				) : !node ? (
 					<div className="lework-empty">
 						<span className="lework-empty-icon">
 							<Cpu className="size-7" />
 						</span>
-						<h2 className="lework-empty-title">还没有电脑</h2>
+						<h2 className="lework-empty-title">找不到这台电脑</h2>
 						<p className="lework-empty-description">
-							先到「我的电脑」认领一台机器，模型配置保存在那台电脑的 OpenCode 里。
+							这台电脑可能已被移除，请回到「我的电脑」重新选择。
 						</p>
+						{onBack ? (
+							<Button variant="outline" size="sm" onClick={onBack}>
+								返回我的电脑
+							</Button>
+						) : null}
 					</div>
 				) : (
 					<>
-						<section className="lework-card px-4 py-3">
-							<label className="flex flex-wrap items-center gap-3">
-								<span className="text-sm font-medium text-[var(--lework-text-strong)]">电脑</span>
-								<span className="lework-select-wrap">
-									<select
-										aria-label="选择电脑"
-										className="lework-select max-w-full"
-										value={nodeID}
-										onChange={(event) => setNodeID(event.target.value)}
-									>
-										{nodes.map((node) => (
-											<option key={node.id} value={node.id}>
-												{node.name}
-												{node.connected ? "" : "（离线）"}
-											</option>
-										))}
-									</select>
-								</span>
-								<span className="lework-text-caption">
-									模型与密钥只写在这台电脑上，不上传控制面。
-								</span>
-							</label>
-						</section>
-
 						{snapshotLoading ? (
 							<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 								<Loader2 className="size-4 animate-spin" /> 正在读取模型配置…
@@ -404,6 +387,11 @@ export function ModelsView() {
 								</span>
 								<h2 className="lework-empty-title">无法读取配置</h2>
 								<p className="lework-empty-description">{error ?? "请确认电脑在线后重试。"}</p>
+								{onBack ? (
+									<Button variant="outline" size="sm" onClick={onBack}>
+										返回我的电脑
+									</Button>
+								) : null}
 							</div>
 						) : (
 							<>

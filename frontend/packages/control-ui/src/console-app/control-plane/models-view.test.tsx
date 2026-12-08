@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { ApiClient, NodeModelConfig, NodeView } from "@lework/api";
+import { ApiError } from "@lework/api";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../../context";
@@ -60,10 +61,10 @@ function fakeClient(overrides: Partial<ApiClient> = {}) {
 	} as unknown as ApiClient;
 }
 
-function renderView(client: ApiClient) {
+function renderView(client: ApiClient, nodeID = "n1", onBack?: () => void) {
 	return render(
 		<ControlApiProvider client={client}>
-			<ModelsView />
+			<ModelsView nodeID={nodeID} onBack={onBack} />
 		</ControlApiProvider>,
 	);
 }
@@ -115,5 +116,38 @@ describe("ModelsView", () => {
 				key: undefined,
 			}),
 		);
+	});
+
+	it("shows the node name and no node selector", async () => {
+		renderView(fakeClient());
+
+		expect(await screen.findByText("本机 · 模型与 Provider")).toBeInTheDocument();
+		expect(screen.queryByLabelText("选择电脑")).not.toBeInTheDocument();
+	});
+
+	it("asks for a node when the page is opened without one", async () => {
+		const client = fakeClient();
+		renderView(client, "", vi.fn());
+
+		expect(await screen.findByText("找不到这台电脑")).toBeInTheDocument();
+		expect(client.getNodeModelConfig).not.toHaveBeenCalled();
+	});
+
+	it("reports an unknown node without loading its config", async () => {
+		const client = fakeClient({ listNodes: vi.fn().mockResolvedValue([]) });
+		renderView(client, "gone", vi.fn());
+
+		expect(await screen.findByText("找不到这台电脑")).toBeInTheDocument();
+		expect(client.getNodeModelConfig).not.toHaveBeenCalled();
+	});
+
+	it("keeps the back entry when the node config cannot be read", async () => {
+		const client = fakeClient({
+			getNodeModelConfig: vi.fn().mockRejectedValue(new ApiError(503, "node_offline", "电脑离线")),
+		});
+		renderView(client, "n1", vi.fn());
+
+		expect(await screen.findByText("无法读取配置")).toBeInTheDocument();
+		expect(screen.getByText("返回我的电脑")).toBeInTheDocument();
 	});
 });
