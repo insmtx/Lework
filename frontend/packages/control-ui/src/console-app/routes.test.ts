@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { consoleRoutes, consoleSessionPath, workspaceFilesPath, workspacePath } from "./routes";
+import {
+	consoleRoutes,
+	consoleSessionPath,
+	nodeModelsPath,
+	workspaceFilesPath,
+	workspacePath,
+} from "./routes";
 
 describe("consoleRoutes", () => {
 	it("keeps every navigation entry mapped to one route", () => {
 		expect(Object.keys(consoleRoutes).sort()).toEqual([
 			"chat",
-			"models",
+			"nodeModels",
 			"nodes",
 			"pending",
 			"schedules",
@@ -13,6 +19,11 @@ describe("consoleRoutes", () => {
 			"workspaces",
 			"workspacesConsole",
 		]);
+	});
+
+	it("carries the selected node in the model page query", () => {
+		expect(nodeModelsPath("n/1")).toBe("/nodes/models?node=n%2F1");
+		expect(consoleRoutes.nodeModels).toBe("/nodes/models");
 	});
 
 	it("encodes dynamic segments and keeps the console deep link stable", () => {
