@@ -1,10 +1,20 @@
-import { applyCommandToken, applySkillToken, type Catalog } from "@lework/api";
-import { type ComponentRef, type Ref, useCallback, useEffect, useState } from "react";
+import {
+	applyCommandToken,
+	applySkillToken,
+	applySlashMenuItem,
+	type Catalog,
+	findSlashMenuTrigger,
+	matchingSlashMenuItems,
+	type SlashMenuItem,
+	type SlashMenuTrigger,
+} from "@lework/api";
+import { type ComponentRef, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import {
 	Keyboard,
 	type KeyboardEvent,
 	Platform,
 	Pressable,
+	ScrollView,
 	StyleSheet,
 	Text,
 	TextInput,
@@ -75,6 +85,63 @@ export function GlobalComposer(props: GlobalComposerProps) {
 	const hasCatalog = Boolean(
 		props.catalog && (props.catalog.skills.length > 0 || props.catalog.commands.length > 0),
 	);
+	const [menuTrigger, setMenuTrigger] = useState<SlashMenuTrigger | null>(null);
+	const [menuIndex, setMenuIndex] = useState(0);
+	const dismissedStartRef = useRef<number | null>(null);
+	// onChangeText 与 onSelectionChange 之间 props.value 可能还没刷新，用同步快照判定。
+	const draftRef = useRef(props.value);
+	draftRef.current = props.value;
+	const localInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+	const assignInputRef = useCallback(
+		(node: ComponentRef<typeof TextInput> | null) => {
+			localInputRef.current = node;
+			const ref = props.inputRef;
+			if (typeof ref === "function") ref(node);
+			else if (ref) (ref as { current: ComponentRef<typeof TextInput> | null }).current = node;
+		},
+		[props.inputRef],
+	);
+	const menuItems = menuTrigger ? matchingSlashMenuItems(props.catalog, menuTrigger) : [];
+
+	const syncMenu = (nextText: string, caret: number) => {
+		const catalogue = props.catalog;
+		if (!catalogue || (catalogue.skills.length === 0 && catalogue.commands.length === 0)) {
+			setMenuTrigger(null);
+			return;
+		}
+		const next = findSlashMenuTrigger(nextText, caret);
+		if (next && dismissedStartRef.current === next.start) {
+			setMenuTrigger(null);
+			return;
+		}
+		if (dismissedStartRef.current !== null) {
+			const char = nextText[dismissedStartRef.current] ?? "";
+			if (char !== "@" && char !== "/") dismissedStartRef.current = null;
+		}
+		setMenuIndex(0);
+		setMenuTrigger(next);
+	};
+
+	const pickMenuItem = (item: SlashMenuItem) => {
+		if (!menuTrigger) return;
+		const next = applySlashMenuItem(draftRef.current, menuTrigger, item);
+		draftRef.current = next.text;
+		props.onChangeText(next.text);
+		setMenuTrigger(null);
+		dismissedStartRef.current = null;
+		requestAnimationFrame(() => {
+			localInputRef.current?.setNativeProps({
+				selection: { start: next.caret, end: next.caret },
+			});
+		});
+	};
+
+	useEffect(() => {
+		if (!props.value || disabled) {
+			setMenuTrigger(null);
+			dismissedStartRef.current = null;
+		}
+	}, [disabled, props.value]);
 
 	// 输入法让出的额外高度。不用 KeyboardAvoidingView：它只在键盘事件到来时更新，
 	// 而页面常常是在键盘已经打开时挂载的（首页发送后直接 router.push 到会话页），
@@ -171,6 +238,30 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					))}
 				</View>
 			) : null}
+			{menuTrigger ? (
+				<View style={styles.menu}>
+					{menuItems.length === 0 ? (
+						<Text style={styles.menuEmpty}>没有匹配项</Text>
+					) : (
+						<ScrollView style={styles.menuList} keyboardShouldPersistTaps="handled">
+							{menuItems.map((item, index) => (
+								<Pressable
+									key={item.key}
+									onPress={() => pickMenuItem(item)}
+									style={[styles.menuItem, index === menuIndex && styles.menuItemActive]}
+								>
+									<Text style={styles.menuItemLabel}>{item.label}</Text>
+									{item.description ? (
+										<Text numberOfLines={1} style={styles.menuItemDetail}>
+											{item.description}
+										</Text>
+									) : null}
+								</Pressable>
+							))}
+						</ScrollView>
+					)}
+				</View>
+			) : null}
 			<View style={styles.row}>
 				<Pressable
 					disabled={disabled}
@@ -191,10 +282,36 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					</Pressable>
 				) : null}
 				<TextInput
-					ref={props.inputRef}
+					ref={assignInputRef}
 					style={styles.input}
 					value={props.value}
-					onChangeText={props.onChangeText}
+					onChangeText={(next) => {
+						draftRef.current = next;
+						props.onChangeText(next);
+						syncMenu(next, next.length);
+					}}
+					onSelectionChange={(event) =>
+						syncMenu(draftRef.current, event.nativeEvent.selection.start)
+					}
+					onKeyPress={(event) => {
+						if (!menuTrigger || menuItems.length === 0) return;
+						const key = event.nativeEvent.key;
+						if (key === "ArrowDown" || key === "ArrowUp") {
+							event.preventDefault();
+							const direction = key === "ArrowDown" ? 1 : -1;
+							setMenuIndex(
+								(current) => (current + direction + menuItems.length) % menuItems.length,
+							);
+							return;
+						}
+						if (key === "Enter") {
+							const item = menuItems[menuIndex];
+							if (item) {
+								event.preventDefault();
+								pickMenuItem(item);
+							}
+						}
+					}}
 					onFocus={syncKeyboardInset}
 					editable={!disabled}
 					multiline
@@ -259,6 +376,27 @@ function createStyles(theme: Theme) {
 		attachmentName: { flexShrink: 1, fontSize: 12, color: colors.textSecondary },
 		attachmentRemove: { paddingHorizontal: 4, paddingVertical: 2 },
 		attachmentRemoveText: { fontSize: 14, color: colors.textMuted },
+		menu: {
+			borderWidth: 1,
+			borderColor: colors.borderSubtle,
+			borderRadius: 10,
+			maxHeight: 180,
+			backgroundColor: colors.surface,
+			padding: 4,
+		},
+		menuList: { flexShrink: 1 },
+		menuItem: {
+			flexDirection: "row",
+			alignItems: "baseline",
+			gap: 8,
+			paddingVertical: 8,
+			paddingHorizontal: 8,
+			borderRadius: 8,
+		},
+		menuItemActive: { backgroundColor: colors.surfaceMuted },
+		menuItemLabel: { fontSize: 13, color: colors.text },
+		menuItemDetail: { flexShrink: 1, fontSize: 11, color: colors.textSecondary },
+		menuEmpty: { paddingVertical: 10, fontSize: 12, color: colors.textMuted, textAlign: "center" },
 		attach: {
 			width: 40,
 			height: 40,
