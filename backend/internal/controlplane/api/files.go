@@ -188,7 +188,16 @@ func (a *API) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 					fmt.Sprintf("file exceeds %d bytes", maxFileDownloadBytes))
 				return
 			}
-			w.Header().Set("Content-Type", "application/octet-stream")
+			contentType := downloadContentType(path)
+			w.Header().Set("Content-Type", contentType)
+			// 工作区文件来自外部仓库，不能让 nosniff 缺失时空内容被嗅探成 HTML。
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if contentType == "image/svg+xml" {
+				// SVG 是唯一可能带脚本的内联类型：直接打开时禁脚本与同源访问。
+				w.Header().Set("Content-Security-Policy",
+					"default-src 'none'; style-src 'unsafe-inline'; sandbox")
+			}
+			// shortcut: 忽略 Range，音视频能播但不能拖动进度；需要时再按 offset 补 206。
 			if chunk.Size > 0 {
 				w.Header().Set("Content-Length", strconv.FormatInt(chunk.Size, 10))
 			}
@@ -357,6 +366,39 @@ func (r fileReadResult) bytes() ([]byte, error) {
 		return base64.StdEncoding.DecodeString(r.Content)
 	}
 	return []byte(r.Content), nil
+}
+
+// inlineContentTypes 只放允许浏览器内联渲染的类型。工作区文件来自外部
+// 仓库，HTML/XML 等可执行内容必须落回下载，否则会变成同源存储型 XSS。
+var inlineContentTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+	".svg":  "image/svg+xml",
+	".pdf":  "application/pdf",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".m4a":  "audio/mp4",
+	".flac": "audio/flac",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".mov":  "video/quicktime",
+	".m4v":  "video/x-m4v",
+}
+
+// downloadContentType 让浏览器内联渲染图片、PDF 与音视频；其余类型仍用
+// octet-stream，保持下载语义。
+func downloadContentType(path string) string {
+	if contentType, ok := inlineContentTypes[strings.ToLower(filepath.Ext(path))]; ok {
+		return contentType
+	}
+	return "application/octet-stream"
 }
 
 // fileQuery validates the shared directory/path query pair.

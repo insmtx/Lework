@@ -1652,7 +1652,7 @@ func TestAPIFileDownloadStreamsChunks(t *testing.T) {
 	if got := httpRec.Header().Get("Content-Length"); got != "10" {
 		t.Fatalf("content length = %q, want 10", got)
 	}
-	if got := httpRec.Header().Get("Content-Type"); got != "application/octet-stream" {
+	if got := httpRec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/pdf") {
 		t.Fatalf("content type = %q", got)
 	}
 
@@ -1692,6 +1692,25 @@ func TestAPIFileDownloadDecodesBase64(t *testing.T) {
 		t.Fatalf("content length = %q, want 5", gotLength)
 	}
 	_ = waitFrame(t, got)
+}
+
+func TestDownloadContentTypeAllowlist(t *testing.T) {
+	cases := map[string]string{
+		"a.png":    "image/png",
+		"a.PDF":    "application/pdf",
+		"a.svg":    "image/svg+xml",
+		"a.mp4":    "video/mp4",
+		"a.html":   "application/octet-stream",
+		"a.xml":    "application/octet-stream",
+		"a.bin":    "application/octet-stream",
+		"noext":    "application/octet-stream",
+		"a.tar.gz": "application/octet-stream",
+	}
+	for path, want := range cases {
+		if got := downloadContentType(path); got != want {
+			t.Errorf("downloadContentType(%q) = %q, want %q", path, got, want)
+		}
+	}
 }
 
 func TestAPIFileDownloadRejectsTooLarge(t *testing.T) {

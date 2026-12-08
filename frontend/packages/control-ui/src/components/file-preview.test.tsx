@@ -73,6 +73,46 @@ describe("FilePreview", () => {
 		expect(image.getAttribute("src")).toBe("data:image/png;base64,AAEC");
 	});
 
+	it("renders large images through the download url without the truncation warning", () => {
+		render(
+			<FilePreview
+				file={{
+					path: "a.png",
+					encoding: "base64",
+					content: "AAEC",
+					size: 900000,
+					truncated: true,
+				}}
+				downloadUrl="/api/nodes/n1/files/download?directory=%2Frepo&path=a.png"
+			/>,
+		);
+		const image = screen.getByRole("img");
+		expect(image.getAttribute("src")).toBe(
+			"/api/nodes/n1/files/download?directory=%2Frepo&path=a.png",
+		);
+		expect(screen.queryByText("仅显示文件前 512 KiB。")).toBeNull();
+	});
+
+	it("renders pdfs inline through the download url", () => {
+		render(
+			<FilePreview
+				file={{
+					path: "manual.pdf",
+					encoding: "base64",
+					content: "JVBERi0=",
+					size: 5,
+					truncated: false,
+				}}
+				downloadUrl="/api/nodes/n1/files/download?directory=%2Frepo&path=manual.pdf"
+			/>,
+		);
+		const frame = screen.getByTitle("manual.pdf");
+		expect(frame.tagName).toBe("IFRAME");
+		expect(frame.getAttribute("src")).toBe(
+			"/api/nodes/n1/files/download?directory=%2Frepo&path=manual.pdf",
+		);
+	});
+
 	it("offers a full download even when the preview is truncated", () => {
 		render(
 			<FilePreview

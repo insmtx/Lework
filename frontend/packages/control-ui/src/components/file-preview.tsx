@@ -7,6 +7,8 @@ import type { FileReadResult } from "../types";
 import { useSpeech } from "../use-speech";
 import { formatBytes } from "./file-paths";
 
+type MediaKind = "image" | "pdf" | "audio" | "video";
+
 const IMAGE_MIME: Record<string, string> = {
 	png: "image/png",
 	jpg: "image/jpeg",
@@ -19,9 +21,33 @@ const IMAGE_MIME: Record<string, string> = {
 	avif: "image/avif",
 };
 
-function imageMime(path: string): string | null {
+const AUDIO_MIME: Record<string, string> = {
+	mp3: "audio/mpeg",
+	wav: "audio/wav",
+	ogg: "audio/ogg",
+	m4a: "audio/mp4",
+	flac: "audio/flac",
+};
+
+const VIDEO_MIME: Record<string, string> = {
+	mp4: "video/mp4",
+	webm: "video/webm",
+	mov: "video/quicktime",
+	m4v: "video/x-m4v",
+};
+
+function mediaOf(path: string): { kind: MediaKind; mime: string } | null {
 	const match = /\.([A-Za-z0-9]+)$/.exec(path);
-	return match?.[1] ? (IMAGE_MIME[match[1].toLowerCase()] ?? null) : null;
+	const ext = match?.[1]?.toLowerCase();
+	if (!ext) return null;
+	const image = IMAGE_MIME[ext];
+	if (image) return { kind: "image", mime: image };
+	const audio = AUDIO_MIME[ext];
+	if (audio) return { kind: "audio", mime: audio };
+	const video = VIDEO_MIME[ext];
+	if (video) return { kind: "video", mime: video };
+	if (ext === "pdf") return { kind: "pdf", mime: "application/pdf" };
+	return null;
 }
 
 export function FilePreview({
@@ -49,13 +75,18 @@ export function FilePreview({
 				: undefined,
 	});
 	const markdown = /\.(md|markdown|mdx)$/i.test(file.path);
-	const mime = imageMime(file.path);
-	const showImage = mime !== null && file.encoding === "base64" && !file.truncated;
+	const media = mediaOf(file.path);
+	const completeBinary = file.encoding === "base64" && !file.truncated;
+	// 媒体优先走流式下载地址：512 KiB 的 read 预览装不下整张图/整份 PDF。
+	const source = media
+		? (downloadUrl ?? (completeBinary ? `data:${media.mime};base64,${file.content}` : undefined))
+		: undefined;
+	// 只有真被截断且没有完整来源时才提示，避免大图完整显示却挂着 512 KiB 警告。
+	const showsTruncated = file.truncated && (file.encoding === "utf-8" || !source);
 	const downloadHref =
 		downloadUrl ??
-		(file.encoding === "base64" && !file.truncated
-			? `data:application/octet-stream;base64,${file.content}`
-			: undefined);
+		(completeBinary ? `data:application/octet-stream;base64,${file.content}` : undefined);
+	const fileName = file.path.split("/").pop() || file.path;
 
 	return (
 		<div className="flex h-full flex-col">
@@ -81,13 +112,13 @@ export function FilePreview({
 					<a
 						className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted"
 						href={downloadHref}
-						download={file.path.split("/").pop() || "download"}
+						download={fileName}
 					>
 						<Download className="size-3" /> 下载
 					</a>
 				) : null}
 			</div>
-			{file.truncated ? (
+			{showsTruncated ? (
 				<div className="border-b border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-1.5 text-[11px] text-[var(--lework-warning)]">
 					仅显示文件前 512 KiB。
 				</div>
@@ -99,18 +130,30 @@ export function FilePreview({
 						className="markdown-body text-sm leading-relaxed"
 					/>
 				</div>
-			) : showImage ? (
+			) : media?.kind === "image" && source ? (
 				<div className="m-auto max-h-full max-w-full overflow-auto p-4">
 					<img
-						src={`data:${mime};base64,${file.content}`}
-						alt={file.path.split("/").pop() ?? file.path}
+						src={source}
+						alt={fileName}
 						className="mx-auto max-h-full max-w-full object-contain"
 					/>
 				</div>
-			) : mime !== null && file.truncated ? (
+			) : media?.kind === "pdf" && source ? (
+				<iframe className="min-h-0 w-full flex-1 border-0" src={source} title={fileName} />
+			) : media?.kind === "audio" && source ? (
+				<div className="m-auto w-full max-w-md p-6">
+					{/* biome-ignore lint/a11y/useMediaCaption: 用户打开的是任意媒体文件，没有可用的字幕轨。 */}
+					<audio controls src={source} className="w-full" />
+				</div>
+			) : media?.kind === "video" && source ? (
+				<div className="m-auto max-h-full max-w-full p-4">
+					{/* biome-ignore lint/a11y/useMediaCaption: 用户打开的是任意媒体文件，没有可用的字幕轨。 */}
+					<video controls src={source} className="max-h-full max-w-full" />
+				</div>
+			) : media && !source ? (
 				<div className="m-auto p-6 text-center text-sm text-muted-foreground">
 					<FileText className="mx-auto mb-2 size-8 opacity-50" />
-					图片过大，已截断，请下载后查看。
+					文件过大，无法预览，请下载后查看。
 				</div>
 			) : file.encoding === "utf-8" ? (
 				<pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs leading-relaxed">

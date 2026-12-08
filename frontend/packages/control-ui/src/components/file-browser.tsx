@@ -140,7 +140,7 @@ export function FileBrowser({
 							<FileCode2 className="mx-auto mb-3 size-8 text-muted-foreground/50" />
 							<h3 className="text-sm font-medium">浏览会话目录</h3>
 							<p className="mt-1 text-xs text-muted-foreground">
-								文件通过节点 agent 读取，单次上限 512 KiB。
+								文本单次预览上限 512 KiB；图片、PDF 与音视频直接预览。
 							</p>
 						</div>
 					) : (
