@@ -1,9 +1,20 @@
 "use client";
 
 import type { Catalog, PromptSkill } from "@lework/api";
-import { applyCommandToken, parseCommand, parseSkillMentions, skillToken } from "@lework/api";
+import {
+	applyCommandToken,
+	applySlashMenuItem,
+	findSlashMenuTrigger,
+	matchingSlashMenuItems,
+	parseCommand,
+	parseSkillMentions,
+	type SlashMenuItem,
+	type SlashMenuTrigger,
+	skillToken,
+} from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
 import { Textarea } from "@lework/ui/components/ui/textarea";
+import { cn } from "@lework/ui/lib/utils";
 import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -67,9 +78,50 @@ export function Composer({
 	const [files, setFiles] = useState<File[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
+	const [menuTrigger, setMenuTrigger] = useState<SlashMenuTrigger | null>(null);
+	const [menuIndex, setMenuIndex] = useState(0);
+	const dismissedStartRef = useRef<number | null>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const blocked = disabled || nodeConnected === false;
+	const hasCatalogItems = Boolean(
+		catalog && (catalog.skills.length > 0 || catalog.commands.length > 0),
+	);
+	const menuItems = menuTrigger ? matchingSlashMenuItems(catalog, menuTrigger) : [];
+
+	const syncMenu = (nextText: string, caret: number) => {
+		if (!hasCatalogItems) {
+			setMenuTrigger(null);
+			return;
+		}
+		const next = findSlashMenuTrigger(nextText, caret);
+		if (next && dismissedStartRef.current === next.start) {
+			setMenuTrigger(null);
+			return;
+		}
+		if (dismissedStartRef.current !== null) {
+			const char = nextText[dismissedStartRef.current] ?? "";
+			if (char !== "@" && char !== "/") dismissedStartRef.current = null;
+		}
+		setMenuTrigger(next);
+	};
+
+	const pickMenuItem = (item: SlashMenuItem) => {
+		if (!menuTrigger) return;
+		const next = applySlashMenuItem(text, menuTrigger, item);
+		setText(next.text);
+		writeDraft(resetKey, next.text);
+		setMenuTrigger(null);
+		dismissedStartRef.current = null;
+		requestAnimationFrame(() => {
+			textareaRef.current?.focus();
+			textareaRef.current?.setSelectionRange(next.caret, next.caret);
+		});
+	};
+
+	useEffect(() => {
+		setMenuIndex(0);
+	}, [menuTrigger?.kind, menuTrigger?.query, menuTrigger?.start]);
 
 	// 切换会话时丢弃已选附件，避免把上一个会话的文件传进新会话目录；
 	// 文字按会话恢复草稿（附件是 File 对象，不落盘）。
@@ -167,24 +219,98 @@ export function Composer({
 						<p className="text-[11px] text-muted-foreground">附件不会保存为草稿。</p>
 					</div>
 				) : null}
-				<Textarea
-					ref={textareaRef}
-					value={text}
-					onChange={(event) => {
-						setText(event.target.value);
-						writeDraft(resetKey, event.target.value);
-					}}
-					onKeyDown={(event) => {
-						if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-							event.preventDefault();
-							void submit();
+				<div className="relative">
+					{menuTrigger ? (
+						<div className="absolute bottom-full left-0 right-0 z-20 mb-1 max-h-64 overflow-y-auto rounded-lg border bg-popover p-1 shadow-md">
+							<p className="px-2 py-1 text-[11px] text-muted-foreground">
+								{menuTrigger.kind === "command" ? "命令" : "技能"}
+							</p>
+							{menuItems.length === 0 ? (
+								<p className="px-2 py-2 text-[11px] text-muted-foreground">没有匹配项</p>
+							) : (
+								<div role="listbox" aria-label={menuTrigger.kind === "command" ? "命令" : "技能"}>
+									{menuItems.map((item, index) => (
+										<button
+											key={item.key}
+											type="button"
+											role="option"
+											aria-selected={index === menuIndex}
+											className={cn(
+												"flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-xs",
+												index === menuIndex ? "bg-muted" : "hover:bg-muted/60",
+											)}
+											onMouseDown={(event) => {
+												event.preventDefault();
+												pickMenuItem(item);
+											}}
+										>
+											<span className="font-mono">{item.label}</span>
+											{item.description ? (
+												<span className="truncate text-[11px] text-muted-foreground">
+													{item.description}
+												</span>
+											) : null}
+										</button>
+									))}
+								</div>
+							)}
+						</div>
+					) : null}
+					<Textarea
+						ref={textareaRef}
+						value={text}
+						onChange={(event) => {
+							const next = event.target.value;
+							setText(next);
+							writeDraft(resetKey, next);
+							syncMenu(next, event.target.selectionStart ?? next.length);
+						}}
+						onSelect={(event) =>
+							syncMenu(
+								event.currentTarget.value,
+								event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+							)
 						}
-					}}
-					placeholder={placeholder}
-					className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
-					disabled={blocked}
-					aria-label={textareaLabel}
-				/>
+						onKeyDown={(event) => {
+							const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+							if (menuTrigger && !composing) {
+								if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+									event.preventDefault();
+									if (menuItems.length > 0) {
+										const direction = event.key === "ArrowDown" ? 1 : -1;
+										setMenuIndex(
+											(current) => (current + direction + menuItems.length) % menuItems.length,
+										);
+									}
+									return;
+								}
+								if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+									const item = menuItems[menuIndex];
+									if (item) {
+										event.preventDefault();
+										pickMenuItem(item);
+										return;
+									}
+								}
+								if (event.key === "Escape") {
+									event.preventDefault();
+									dismissedStartRef.current = menuTrigger.start;
+									setMenuTrigger(null);
+									return;
+								}
+							}
+							if (composing && (event.key === "Enter" || event.key === "Tab")) return;
+							if (event.key === "Enter" && !event.shiftKey) {
+								event.preventDefault();
+								void submit();
+							}
+						}}
+						placeholder={placeholder}
+						className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
+						disabled={blocked}
+						aria-label={textareaLabel}
+					/>
+				</div>
 				<div className="flex items-center justify-between gap-2 px-1">
 					<div className="flex min-w-0 items-center gap-1">
 						<Button

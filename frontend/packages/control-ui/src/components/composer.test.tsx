@@ -161,3 +161,89 @@ describe("Composer 技能与命令", () => {
 		expect(screen.getByRole("textbox")).toHaveValue("/review 解释这段");
 	});
 });
+
+describe("Composer 内联技能与命令", () => {
+	const catalog = {
+		skills: [{ id: "brainstorming", name: "Brainstorming", description: "先发散" }],
+		commands: [
+			{ name: "review", description: "审查改动" },
+			{ name: "init", description: "" },
+		],
+	};
+
+	it("输入 / 弹出候选，默认第一项，↓ 切换后 Enter 插入且不发送", () => {
+		const onSend = vi.fn(async () => undefined);
+		render(<Composer onSend={onSend} catalog={catalog} nodeConnected streamConnected />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "/" } });
+		expect(screen.getByRole("option", { name: /\/review/ })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+
+		fireEvent.keyDown(textbox, { key: "ArrowDown" });
+		expect(screen.getByRole("option", { name: /\/init/ })).toHaveAttribute("aria-selected", "true");
+
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(textbox).toHaveValue("/init ");
+		expect(onSend).not.toHaveBeenCalled();
+	});
+
+	it("输入 @ 过滤技能，Enter 在光标处替换", () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "hi @bra" } });
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(textbox).toHaveValue("hi @brainstorming ");
+	});
+
+	it("点击候选插入，菜单不挡输入", () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "@bra" } });
+		fireEvent.mouseDown(screen.getByRole("option", { name: /@brainstorming/ }));
+		expect(textbox).toHaveValue("@brainstorming ");
+		expect(screen.queryByRole("listbox")).toBeNull();
+	});
+
+	it("Esc 关闭后，删掉触发字符前不再弹出", () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "@bra" } });
+		fireEvent.keyDown(textbox, { key: "Escape" });
+		expect(screen.queryByRole("listbox")).toBeNull();
+
+		fireEvent.change(textbox, { target: { value: "@brai" } });
+		expect(screen.queryByRole("listbox")).toBeNull();
+
+		fireEvent.change(textbox, { target: { value: "" } });
+		fireEvent.change(textbox, { target: { value: "@b" } });
+		expect(screen.getByRole("listbox")).toBeTruthy();
+	});
+
+	it("正文中的 / 不弹候选，Enter 仍发送", () => {
+		const onSend = vi.fn(async () => undefined);
+		render(<Composer onSend={onSend} catalog={catalog} nodeConnected streamConnected />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "hi /re" } });
+		expect(screen.queryByRole("listbox")).toBeNull();
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(onSend).toHaveBeenCalledWith("hi /re", []);
+	});
+
+	it("输入法组词中的 Enter 不选中也不发送", () => {
+		const onSend = vi.fn(async () => undefined);
+		render(<Composer onSend={onSend} catalog={catalog} nodeConnected streamConnected />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "@bra" } });
+		fireEvent.keyDown(textbox, { key: "Enter", keyCode: 229 });
+		expect(textbox).toHaveValue("@bra");
+		expect(onSend).not.toHaveBeenCalled();
+	});
+});
