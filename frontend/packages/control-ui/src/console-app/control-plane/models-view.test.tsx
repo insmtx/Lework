@@ -213,4 +213,28 @@ describe("ModelsView", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("shows reload feedback when retrying a failed node lookup", async () => {
+		let resolveList: (value: NodeView[]) => void = () => undefined;
+		const listNodes = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("网络不通"))
+			.mockImplementationOnce(
+				() =>
+					new Promise<NodeView[]>((resolve) => {
+						resolveList = resolve;
+					}),
+			);
+		const client = fakeClient({ listNodes });
+		renderView(client, "n1", vi.fn());
+
+		expect(await screen.findByText("找不到这台电脑")).toBeInTheDocument();
+		const refresh = screen.getByRole("button", { name: /刷新/ });
+		fireEvent.click(refresh);
+		await waitFor(() => expect(refresh).toBeDisabled());
+
+		resolveList([node]);
+		expect(await screen.findByText("本机 · 模型与 Provider")).toBeInTheDocument();
+		expect(client.getNodeModelConfig).toHaveBeenCalledWith("n1");
+	});
 });

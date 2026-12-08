@@ -165,6 +165,15 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 		if (node) void loadSnapshot(node.id);
 	}, [node, loadSnapshot]);
 
+	const refresh = useCallback(async () => {
+		setNodeLoading(true);
+		try {
+			await loadNode();
+		} finally {
+			setNodeLoading(false);
+		}
+	}, [loadNode]);
+
 	const editable = snapshot ? canEditConfig(snapshot) : false;
 	const notice = snapshot ? snapshotNotice(snapshot) : null;
 	const canStart = snapshot ? !snapshot.service.running && !snapshot.service.attachOnly : false;
@@ -351,10 +360,7 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => {
-								void loadNode();
-								if (node) void loadSnapshot(node.id);
-							}}
+							onClick={() => void refresh()}
 							disabled={nodeLoading || snapshotLoading}
 						>
 							<RefreshCw
