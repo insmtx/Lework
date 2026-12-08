@@ -104,8 +104,7 @@ export function GlobalComposer(props: GlobalComposerProps) {
 	const menuItems = menuTrigger ? matchingSlashMenuItems(props.catalog, menuTrigger) : [];
 
 	const syncMenu = (nextText: string, caret: number) => {
-		const catalogue = props.catalog;
-		if (!catalogue || (catalogue.skills.length === 0 && catalogue.commands.length === 0)) {
+		if (!hasCatalog) {
 			setMenuTrigger(null);
 			return;
 		}

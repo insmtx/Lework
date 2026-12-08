@@ -205,7 +205,70 @@ describe("Composer 内联技能与命令", () => {
 
 		fireEvent.change(textbox, { target: { value: "@bra" } });
 		fireEvent.mouseDown(screen.getByRole("option", { name: /@brainstorming/ }));
+		fireEvent.mouseUp(textbox);
 		expect(textbox).toHaveValue("@brainstorming ");
+		expect(textbox).toHaveFocus();
+		expect(screen.queryByRole("listbox")).toBeNull();
+	});
+
+	it("正文中替换后光标落在空格之后，不会粘词也不重开菜单", async () => {
+		render(<Composer onSend={async () => undefined} catalog={catalog} />);
+		const textbox = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+		fireEvent.change(textbox, { target: { value: "hi @bra done" } });
+		textbox.setSelectionRange(7, 7);
+		fireEvent.keyUp(textbox);
+		expect(screen.getByRole("listbox")).toBeTruthy();
+
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(textbox).toHaveValue("hi @brainstorming done");
+		await waitFor(() => expect(textbox.selectionStart).toBe(18));
+
+		fireEvent.keyUp(textbox);
+		expect(screen.queryByRole("listbox")).toBeNull();
+	});
+
+	it("切换会话时关闭候选，Enter 不改写新会话草稿", () => {
+		const view = render(
+			<Composer onSend={async () => undefined} catalog={catalog} resetKey="s1" />,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "@" } });
+		expect(screen.getByRole("listbox")).toBeTruthy();
+
+		view.rerender(<Composer onSend={async () => undefined} catalog={catalog} resetKey="s2" />);
+		expect(screen.queryByRole("listbox")).toBeNull();
+
+		const textbox = screen.getByRole("textbox");
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(textbox).toHaveValue("");
+		expect(window.localStorage.getItem("lework-draft:s2")).toBeNull();
+	});
+
+	it("发送成功后关闭候选，空输入按 Enter 不插入 token", async () => {
+		const onSend = vi.fn(async () => undefined);
+		render(<Composer onSend={onSend} catalog={catalog} nodeConnected streamConnected />);
+		const textbox = screen.getByRole("textbox");
+
+		fireEvent.change(textbox, { target: { value: "hi @" } });
+		expect(screen.getByRole("listbox")).toBeTruthy();
+		fireEvent.click(screen.getByLabelText("发送"));
+		await waitFor(() => expect(onSend).toHaveBeenCalled());
+		await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(textbox).toHaveValue("");
+	});
+
+	it("输入框禁用时关闭候选", () => {
+		const view = render(
+			<Composer onSend={async () => undefined} catalog={catalog} nodeConnected />,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "@" } });
+		expect(screen.getByRole("listbox")).toBeTruthy();
+
+		view.rerender(
+			<Composer onSend={async () => undefined} catalog={catalog} nodeConnected={false} />,
+		);
 		expect(screen.queryByRole("listbox")).toBeNull();
 	});
 

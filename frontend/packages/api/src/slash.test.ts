@@ -172,7 +172,7 @@ describe("applySlashMenuItem", () => {
 		).toEqual({ text: "hi @brainstorming ", caret: 18 });
 	});
 
-	it("后面已有空白时不重复补空格", () => {
+	it("后面已有空白时不重复补空格，光标落在空格之后", () => {
 		expect(
 			applySlashMenuItem(
 				"hi @bra done",
@@ -184,7 +184,7 @@ describe("applySlashMenuItem", () => {
 					token: "@brainstorming",
 				},
 			),
-		).toEqual({ text: "hi @brainstorming done", caret: 17 });
+		).toEqual({ text: "hi @brainstorming done", caret: 18 });
 	});
 
 	it("开头命令替换后光标落在 token 之后", () => {

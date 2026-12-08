@@ -129,8 +129,18 @@ export function Composer({
 	useEffect(() => {
 		setFiles([]);
 		setText(readDraft(resetKey));
+		setMenuTrigger(null);
+		setMenuIndex(0);
+		dismissedStartRef.current = null;
 		textareaRef.current?.focus();
 	}, [resetKey]);
+
+	// 禁用或掉线时输入框不可编辑，候选也会写草稿，一并关掉。
+	useEffect(() => {
+		if (!blocked) return;
+		setMenuTrigger(null);
+		dismissedStartRef.current = null;
+	}, [blocked]);
 
 	const submit = async () => {
 		const value = text.trim();
@@ -147,6 +157,8 @@ export function Composer({
 			}
 			setText("");
 			setFiles([]);
+			setMenuTrigger(null);
+			dismissedStartRef.current = null;
 			writeDraft(resetKey, "");
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "无法发送消息");
@@ -243,6 +255,7 @@ export function Composer({
 												event.preventDefault();
 												pickMenuItem(item);
 											}}
+											onMouseEnter={() => setMenuIndex(index)}
 										>
 											<span className="font-mono">{item.label}</span>
 											{item.description ? (
@@ -275,14 +288,14 @@ export function Composer({
 							const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
 							if (menuTrigger && !composing) {
 								if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-									event.preventDefault();
 									if (menuItems.length > 0) {
+										event.preventDefault();
 										const direction = event.key === "ArrowDown" ? 1 : -1;
 										setMenuIndex(
 											(current) => (current + direction + menuItems.length) % menuItems.length,
 										);
+										return;
 									}
-									return;
 								}
 								if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
 									const item = menuItems[menuIndex];

@@ -145,5 +145,7 @@ export function applySlashMenuItem(
 	const separator = following !== "" && /\s/.test(following) ? "" : " ";
 	const tail = text.slice(trigger.end);
 	const next = `${text.slice(0, trigger.start)}${item.token}${separator}${tail}`;
-	return { text: next, caret: trigger.start + item.token.length + separator.length };
+	// 后面已有一个空格时，光标越过它，接着输入才不会粘进 token。
+	const skip = separator === "" && /[ \t]/.test(following) ? 1 : 0;
+	return { text: next, caret: trigger.start + item.token.length + separator.length + skip };
 }
