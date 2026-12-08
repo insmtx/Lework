@@ -25,7 +25,7 @@ describe("mimeTypeFor", () => {
 
 describe("truncationNotice", () => {
 	it("只在被截断时提示", () => {
-		expect(truncationNotice(true)).toBe("文件较大，仅显示前 512 KiB");
+		expect(truncationNotice(true)).toBe("文件较大，仅显示前 50 MB");
 		expect(truncationNotice(false)).toBeNull();
 	});
 });

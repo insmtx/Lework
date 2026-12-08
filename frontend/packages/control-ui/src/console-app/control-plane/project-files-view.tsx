@@ -5,7 +5,7 @@ import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { cn } from "@lework/ui/lib/utils";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FilePreview } from "../../components/file-preview";
+import { FilePreview, isStreamedMedia } from "../../components/file-preview";
 import { FileTree } from "../../components/file-tree";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -105,7 +105,9 @@ export function ProjectFilesView({
 		setFileLoading(true);
 		setFileError(null);
 		try {
-			const file = await client.readFile(selectedNodeID, canonical, path);
+			const file = isStreamedMedia(path)
+				? await client.readFile(selectedNodeID, canonical, path, 1)
+				: await client.readFile(selectedNodeID, canonical, path);
 			if (request === generation.current) setSelected(file);
 		} catch (caught) {
 			if (request !== generation.current) return;

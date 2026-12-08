@@ -128,10 +128,10 @@ export function mimeTypeFor(path: string): string | undefined {
 }
 
 export function truncationNotice(truncated: boolean): string | null {
-	return truncated ? "文件较大，仅显示前 512 KiB" : null;
+	return truncated ? "文件较大，仅显示前 50 MB" : null;
 }
 
-// formatFileSize 给页面顶部的元信息用；下载上限 100 MiB，MB 足够。
+// formatFileSize 给页面顶部的元信息用；MB 粒度足够。
 export function formatFileSize(bytes: number): string {
 	if (bytes < 1024) {
 		return `${bytes} B`;

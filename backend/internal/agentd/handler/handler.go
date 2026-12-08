@@ -259,8 +259,8 @@ type FileReadParams struct {
 	Offset    int64  `json:"offset,omitempty"`
 }
 
-// maxFileWriteChunkBytes 限制单次 file.write 的解码后大小：base64 后仍要
-// 落在 8 MiB 协议帧以内，控制面按更小的块发送。
+// maxFileWriteChunkBytes 限制单次 file.write 的解码后大小，控制面按更小的
+// 块发送，避免单个请求占用过多内存。
 const maxFileWriteChunkBytes = 1 << 20
 
 // FileWriteParams are the parameters for file.write. Path is a single file
@@ -950,7 +950,7 @@ func (h *Handler) listFiles(ctx context.Context, params json.RawMessage) (any, e
 }
 
 // readFile confines the requested file and projects it into a JSON-safe result.
-// The 512 KiB cap keeps the base64 response below the agent frame limit.
+// The cap bounds one read response; callers page through larger files.
 func (h *Handler) readFile(ctx context.Context, params json.RawMessage) (any, error) {
 	var p FileReadParams
 	if err := decodeParams("file.read", params, &p); err != nil {

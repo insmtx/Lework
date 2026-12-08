@@ -97,8 +97,6 @@ async function downloadFailure(
 		const response = await fetch(url, { headers });
 		const body = (await response.json()) as { code?: string; message?: string };
 		switch (body.code) {
-			case "file_too_large":
-				return "文件超过 100 MiB，无法预览";
 			case "node_offline":
 				return "节点已离线，无法读取文件";
 			case "not_found":

@@ -166,7 +166,12 @@ export interface ApiClient {
 	): Promise<unknown>;
 	sessionDiff(node: string, session: string, directory: string): Promise<FileDiff[]>;
 	listFiles(node: string, directory: string, path: string): Promise<FileInfo[]>;
-	readFile(node: string, directory: string, path: string): Promise<FileReadResult>;
+	readFile(
+		node: string,
+		directory: string,
+		path: string,
+		maxBytes?: number,
+	): Promise<FileReadResult>;
 	/** 文件整份下载地址；同源部署直接交给浏览器，鉴权沿用当前 Cookie。 */
 	fileDownloadUrl(node: string, directory: string, path: string): string;
 	uploadFile(node: string, directory: string, form: FormData): Promise<UploadedFile>;
@@ -489,9 +494,9 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 				`/api/nodes/${encodeURIComponent(node)}/files${query({ directory, path })}`,
 			),
 
-		readFile: (node, directory, path) =>
+		readFile: (node, directory, path, maxBytes) =>
 			request<FileReadResult>(
-				`/api/nodes/${encodeURIComponent(node)}/files/content${query({ directory, path })}`,
+				`/api/nodes/${encodeURIComponent(node)}/files/content${query({ directory, path, max_bytes: maxBytes })}`,
 			),
 
 		fileDownloadUrl: (node, directory, path) =>

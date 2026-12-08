@@ -44,7 +44,24 @@ describe("FilePreview", () => {
 			/>,
 		);
 		expect(screen.queryByText("下载")).toBeNull();
-		expect(screen.getByText("仅显示文件前 512 KiB。")).toBeTruthy();
+		expect(screen.getByText("仅显示文件前 50 MB。")).toBeTruthy();
+	});
+
+	it("refuses files above the shared 50 MB preview limit", () => {
+		render(
+			<FilePreview
+				file={{
+					path: "big.png",
+					encoding: "base64",
+					content: "",
+					size: 60 * 1024 * 1024,
+					truncated: true,
+				}}
+				downloadUrl="/api/nodes/n1/files/download?directory=%2Frepo&path=big.png"
+			/>,
+		);
+		expect(screen.getByText("文件超过 50 MB，无法预览，请下载后查看。")).toBeTruthy();
+		expect(screen.queryByRole("img")).toBeNull();
 	});
 
 	it("renders markdown files as markdown", () => {
@@ -90,7 +107,7 @@ describe("FilePreview", () => {
 		expect(image.getAttribute("src")).toBe(
 			"/api/nodes/n1/files/download?directory=%2Frepo&path=a.png",
 		);
-		expect(screen.queryByText("仅显示文件前 512 KiB。")).toBeNull();
+		expect(screen.queryByText("仅显示文件前 50 MB。")).toBeNull();
 	});
 
 	it("renders pdfs inline through the download url", () => {

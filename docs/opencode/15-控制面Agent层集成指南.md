@@ -114,7 +114,7 @@ opencode serve（每节点一个共享 server，按 Location 装载项目）
 实现细节：
 
 - `session.prompt` 的幂等键由 agent 持有，**不会**透传给 OpenCode。同一 `session_id + idempotency_key` 的成功回执会重放；失败不缓存，允许重试。
-- `file.read` 单次上限 512 KiB（agent 与浏览器 API 双重限制），二进制自动转 base64。
+- `file.read` 单块上限 1 MiB，二进制自动转 base64；预览接口分块拼接到 50 MiB。
 - `workspace_roots` 非空时，`session.create`、`file.*`、`session.diff`、`pty.create` 全部做绝对路径 + 符号链接解析后的边界校验；该节点 OpenCode 已有的项目目录同样放行。
 - PTY 绑定 Session 与目录，不提供任意路径的通用终端。
 
@@ -370,7 +370,7 @@ GET /api/nodes/{node}/files/content?directory=/work/app&path=src/main.go
 - `directory` 必须绝对；`path` 相对目录，禁止 `..` 与符号链接逃逸。
 - `file.list` 只返回直接子项，条目路径相对请求的 `path`；目录以 `/` 结尾。
 - `file.read` 返回 `{path,encoding,content,size,truncated}`；UTF-8 文本直接给字符串，二进制给 base64。
-- 单次 512 KiB；更大的文件由前端提示下载或分段读取。
+- 单块 1 MiB，预览统一上限 50 MiB；更大的文件由前端提示下载。
 
 ### 7.2 Diff
 
@@ -497,7 +497,7 @@ PTY 等价于宿主用户权限的 shell。不要把“能打开终端”当作�
 | `workspace_roots` 为空 | 文件/PTY 可访问任意路径 | 生产配置必须显式设置 |
 | shell/PTY 等价宿主权限 | 命令执行风险 | 窄 allowlist、`policies` 硬拒绝、审计 |
 | OpenCode 版本漂移 | 实验性端点（PTY、wait）可能变化 | hello 上报版本；能力探测；失败降级 |
-| 大文件/大输出 | 响应过大导致内存膨胀 | 512 KiB 读上限、64 KiB 输入、1 MiB 输出上限 |
+| 大文件/大输出 | 响应过大导致内存膨胀 | 1 MiB 单块、50 MiB 预览上限、64 KiB 输入、1 MiB 输出上限 |
 | 敏感数据 | prompt、文件、凭据进入日志 | 不记录 params/prompt；日志脱敏；heap 快照不外传 |
 
 ## 12. 验收清单

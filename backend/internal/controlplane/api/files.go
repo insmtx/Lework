@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,29 +14,27 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ygpkg/yg-go/logs"
 )
 
 const (
-	// maxFileReadBytes 是浏览器一次能读取的原始字节数。agent 还会做同样的
-	// 上限；这里提前设置，避免前端请求一个超出单帧限制的响应。
-	maxFileReadBytes int64 = 512 << 10
+	// maxFilePreviewBytes 是单次预览能读取的原始字节数。文本与媒体共用同
+	// 一个上限；更大的文件只回大小，交给下载。
+	maxFilePreviewBytes int64 = 50 << 20
+
+	// filePreviewChunkBytes 是预览分块读取的大小。1 MiB 的二进制经 base64
+	// 后约 1.33 MiB，单块请求的内存与慢链路延迟都可控。
+	filePreviewChunkBytes int64 = 1 << 20
 
 	// fileDownloadChunkBytes 是流式下载每次向节点读取的字节数。1 MiB 的
-	// 二进制经 JSON 编码最坏约 6 MiB，仍低于 8 MiB 的协议帧上限。
+	// 二进制经 JSON 编码最坏约 6 MiB，单块落地即可写出，不必整份驻留内存。
 	fileDownloadChunkBytes int64 = 1 << 20
 
-	// maxFileDownloadBytes 拦住误点日志或镜像文件的情况，避免把手机流量
-	// 和磁盘打满。
-	maxFileDownloadBytes int64 = 100 << 20
-
 	// fileUploadChunkBytes 是每次转给节点的块大小。512 KiB 经 base64 后约
-	// 700 KB，留出协议帧与慢速链路的余量。
+	// 700 KB，给慢速链路留出余量。
 	fileUploadChunkBytes int64 = 512 << 10
-
-	// maxFileUploadBytes 与下载上限一致，避免一次上传把节点磁盘打满。
-	maxFileUploadBytes int64 = 100 << 20
 )
 
 // fileWriteParams 与 agentd/handler.FileWriteParams 对应；path 是单段文件名。
@@ -69,9 +69,10 @@ type fileReadParams struct {
 	Offset    int64  `json:"offset,omitempty"`
 }
 
-// fileReadResult 与 agentd/handler.FileReadResult 对应，只保留流式下载用到的
-// 字段；content 是 utf-8 文本或 base64。
+// fileReadResult 与 agentd/handler.FileReadResult 对应；content 是 utf-8
+// 文本或 base64。
 type fileReadResult struct {
+	Path      string `json:"path,omitempty"`
 	Encoding  string `json:"encoding"`
 	Content   string `json:"content"`
 	Size      int64  `json:"size"`
@@ -98,7 +99,8 @@ func (a *API) handleFileList(w http.ResponseWriter, r *http.Request) {
 	writeRawJSON(w, http.StatusOK, result)
 }
 
-// handleFileContent 读取一个文件；路径必须是 workspace 内的相对路径。
+// handleFileContent 读取一个文件用于预览；路径必须是 workspace 内的相对
+// 路径。max_bytes 可让媒体探测只读开头几字节来拿总大小。
 func (a *API) handleFileContent(w http.ResponseWriter, r *http.Request) {
 	nodeID := r.PathValue("id")
 	directory, path, ok := fileQuery(w, r)
@@ -112,19 +114,113 @@ func (a *API) handleFileContent(w http.ResponseWriter, r *http.Request) {
 	if !a.requireNode(w, r, nodeID) {
 		return
 	}
+	limit := maxFilePreviewBytes
+	if raw := r.URL.Query().Get("max_bytes"); raw != "" {
+		requested, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || requested <= 0 {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "max_bytes must be a positive integer")
+			return
+		}
+		if requested < limit {
+			limit = requested
+		}
+	}
 
-	result, err := a.callAgent(r.Context(), nodeID, "file.read",
-		fileReadParams{Directory: directory, Path: path, MaxBytes: maxFileReadBytes})
+	result, err := a.readPreview(r.Context(), nodeID, directory, path, limit)
 	if err != nil {
 		a.writeAgentError(w, err)
 		return
 	}
-	writeRawJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, result)
+}
+
+// readPreview 按 1 MiB 分块读取，直到文件读完或触到 limit。文件总大小一旦
+// 超过统一预览上限就不再回传内容：文本、图片、PDF 用同一条 50 MiB 规则，
+// 超出时前端直接提示下载。
+func (a *API) readPreview(
+	ctx context.Context,
+	nodeID, directory, path string,
+	limit int64,
+) (fileReadResult, error) {
+	var (
+		buf    []byte
+		offset int64
+		size   int64
+		more   bool
+	)
+	for {
+		want := filePreviewChunkBytes
+		if remaining := limit - int64(len(buf)); remaining < want {
+			want = remaining
+		}
+		if want <= 0 {
+			break
+		}
+		raw, err := a.callAgent(ctx, nodeID, "file.read", fileReadParams{
+			Directory: directory,
+			Path:      path,
+			MaxBytes:  want,
+			Offset:    offset,
+		})
+		if err != nil {
+			return fileReadResult{}, err
+		}
+		var chunk fileReadResult
+		if err := json.Unmarshal(raw, &chunk); err != nil {
+			return fileReadResult{}, fmt.Errorf("decode preview chunk: %w", err)
+		}
+		if offset == 0 {
+			size = chunk.Size
+			if size > maxFilePreviewBytes {
+				return fileReadResult{Path: path, Size: size, Truncated: true}, nil
+			}
+		}
+		data, err := chunk.bytes()
+		if err != nil {
+			return fileReadResult{}, fmt.Errorf("decode preview content: %w", err)
+		}
+		buf = append(buf, data...)
+		if int64(len(buf)) > limit {
+			buf = buf[:limit]
+		}
+		offset += int64(len(data))
+		more = chunk.Truncated
+		if !chunk.Truncated || len(data) == 0 || int64(len(buf)) >= limit {
+			break
+		}
+	}
+
+	truncated := more || (size > 0 && int64(len(buf)) < size)
+	if truncated {
+		// 截断点可能落在多字节字符中间，去掉不完整字节后仍按文本展示。
+		buf = trimPartialRune(buf)
+	}
+	encoding := "base64"
+	content := base64.StdEncoding.EncodeToString(buf)
+	if utf8.Valid(buf) && !bytes.ContainsRune(buf, '\x00') {
+		encoding = "utf-8"
+		content = string(buf)
+	}
+	return fileReadResult{
+		Path:      path,
+		Encoding:  encoding,
+		Content:   content,
+		Size:      size,
+		Truncated: truncated,
+	}, nil
+}
+
+// trimPartialRune 去掉末尾最多 3 个不完整 UTF-8 字节。
+func trimPartialRune(data []byte) []byte {
+	for i := 0; i < 3 && len(data) > 0 && !utf8.Valid(data); i++ {
+		data = data[:len(data)-1]
+	}
+	return data
 }
 
 // handleFileDownload 把节点文件按块读出来，边收边写成 HTTP 响应体。大文件
-// 不能一次读完：agent 的响应受 8 MiB 协议帧限制。响应开始后再失败就没法改
-// 状态码，只能断开连接让客户端看到下载不完整。
+// 不能一次读完：整份驻留内存不现实。响应开始后再失败就没法改状态码，只能
+// 断开连接让客户端看到下载不完整。
 func (a *API) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	nodeID := r.PathValue("id")
 	directory, path, ok := fileQuery(w, r)
@@ -183,11 +279,6 @@ func (a *API) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if !wroteHeader {
-			if chunk.Size > maxFileDownloadBytes {
-				writeAPIError(w, http.StatusRequestEntityTooLarge, "file_too_large",
-					fmt.Sprintf("file exceeds %d bytes", maxFileDownloadBytes))
-				return
-			}
 			contentType := downloadContentType(path)
 			w.Header().Set("Content-Type", contentType)
 			// 工作区文件来自外部仓库，不能让 nosniff 缺失时空内容被嗅探成 HTML。
@@ -217,12 +308,6 @@ func (a *API) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 		offset += int64(len(data))
-		if offset > maxFileDownloadBytes {
-			// 节点没报总大小时首块检查拦不住，这里按已写字节数硬停。
-			logs.Warnf("controlplane: file download exceeded %d bytes for node %s path %q",
-				maxFileDownloadBytes, nodeID, path)
-			return
-		}
 		if !chunk.Truncated {
 			return
 		}
@@ -246,12 +331,6 @@ func (a *API) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.requireNode(w, r, nodeID) {
-		return
-	}
-	// multipart 有边界开销，允许 1 MiB 余量；真正的精确上限在流式读取时检查。
-	if r.ContentLength > maxFileUploadBytes+(1<<20) {
-		writeAPIError(w, http.StatusRequestEntityTooLarge, "file_too_large",
-			fmt.Sprintf("file exceeds %d bytes", maxFileUploadBytes))
 		return
 	}
 
@@ -291,11 +370,6 @@ func (a *API) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		n, readErr := io.ReadFull(part, buf)
 		if n > 0 {
 			total += int64(n)
-			if total > maxFileUploadBytes {
-				writeAPIError(w, http.StatusRequestEntityTooLarge, "file_too_large",
-					fmt.Sprintf("file exceeds %d bytes", maxFileUploadBytes))
-				return
-			}
 			if err := a.writeUploadChunk(w, r, nodeID, directory, finalPath, offset, buf[:n], &finalPath); err != nil {
 				return
 			}

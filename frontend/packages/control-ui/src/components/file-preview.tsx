@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_FILE_PREVIEW_BYTES } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { ChevronLeft, Download, FileText, Square, Volume2 } from "lucide-react";
@@ -50,6 +51,11 @@ function mediaOf(path: string): { kind: MediaKind; mime: string } | null {
 	return null;
 }
 
+/** 媒体走流式下载预览；文件树据此只探测大小，不把内容读进内存。 */
+export function isStreamedMedia(path: string): boolean {
+	return mediaOf(path) !== null;
+}
+
 export function FilePreview({
 	file,
 	sourceHref,
@@ -76,13 +82,14 @@ export function FilePreview({
 	});
 	const markdown = /\.(md|markdown|mdx)$/i.test(file.path);
 	const media = mediaOf(file.path);
+	const tooLarge = file.size > MAX_FILE_PREVIEW_BYTES;
 	const completeBinary = file.encoding === "base64" && !file.truncated;
-	// 媒体优先走流式下载地址：512 KiB 的 read 预览装不下整张图/整份 PDF。
+	// 媒体优先走流式下载地址：预览读取只用来拿大小。
 	const source = media
 		? (downloadUrl ?? (completeBinary ? `data:${media.mime};base64,${file.content}` : undefined))
 		: undefined;
-	// 只有真被截断且没有完整来源时才提示，避免大图完整显示却挂着 512 KiB 警告。
-	const showsTruncated = file.truncated && (file.encoding === "utf-8" || !source);
+	// 只有真被截断且没有完整来源时才提示，避免大图完整显示却挂着截断警告。
+	const showsTruncated = !tooLarge && file.truncated && (file.encoding === "utf-8" || !source);
 	const downloadHref =
 		downloadUrl ??
 		(completeBinary ? `data:application/octet-stream;base64,${file.content}` : undefined);
@@ -120,10 +127,15 @@ export function FilePreview({
 			</div>
 			{showsTruncated ? (
 				<div className="border-b border-[var(--lework-warning-border)] bg-[var(--lework-warning-soft)] px-3 py-1.5 text-[11px] text-[var(--lework-warning)]">
-					仅显示文件前 512 KiB。
+					仅显示文件前 50 MB。
 				</div>
 			) : null}
-			{markdown && file.encoding === "utf-8" ? (
+			{tooLarge ? (
+				<div className="m-auto p-6 text-center text-sm text-muted-foreground">
+					<FileText className="mx-auto mb-2 size-8 opacity-50" />
+					文件超过 50 MB，无法预览，请下载后查看。
+				</div>
+			) : markdown && file.encoding === "utf-8" ? (
 				<div className="min-h-0 flex-1 overflow-auto p-4">
 					<MarkdownRenderer
 						content={file.content}

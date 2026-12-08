@@ -1,4 +1,4 @@
-import { fileBaseDirectory } from "@lework/api";
+import { fileBaseDirectory, MAX_FILE_PREVIEW_BYTES } from "@lework/api";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -22,7 +22,8 @@ import { LoadingScreen } from "../../src/ui/loading";
 
 type Preview =
 	| { kind: "markdown" | "text"; content: string; size: number; truncated: boolean }
-	| { kind: "image" | "binary"; uri: string; size: number };
+	| { kind: "image" | "binary"; uri: string; size: number }
+	| { kind: "too-large"; size: number };
 
 function param(value: string | string[] | undefined): string {
 	return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -108,31 +109,73 @@ export default function FilePreviewScreen() {
 		setProgress(null);
 
 		const load = async () => {
+			const client = createClient(settings);
 			const kind = previewKind(path);
-			if (kind === "markdown" || kind === "text" || kind === "auto") {
-				const result = await createClient(settings).readFile(nodeID, directory, path);
+			if (kind === "image" || kind === "binary") {
+				// 媒体只需探测总大小，超过 50 MB 就不下载、不内联渲染。
+				const probe = await client.readFile(nodeID, directory, path, 1);
 				if (cancelled) return;
-				if (result.encoding === "utf-8") {
-					setPreview({
-						kind: kind === "markdown" ? "markdown" : "text",
-						content: result.content,
-						size: result.size,
-						truncated: result.truncated,
-					});
+				if (probe.size > MAX_FILE_PREVIEW_BYTES) {
+					setPreview({ kind: "too-large", size: probe.size });
 					setLoading(false);
 					return;
 				}
-				// base64 说明节点判断为二进制，落到下面的下载分支。
+				const uri = await downloadToCache(settings, nodeID, directory, path, (percent) => {
+					if (!cancelled) setProgress(percent);
+				});
+				if (cancelled) return;
+				setPreview({
+					kind: kind === "image" ? "image" : "binary",
+					uri,
+					size: await localFileSize(uri),
+				});
+				setLoading(false);
+				return;
 			}
+
+			if (kind === "auto") {
+				// 未知扩展名先用小样本判断文本/二进制，避免把大文件整份读成 base64。
+				const probe = await client.readFile(nodeID, directory, path, 4096);
+				if (cancelled) return;
+				if (probe.size > MAX_FILE_PREVIEW_BYTES) {
+					setPreview({ kind: "too-large", size: probe.size });
+					setLoading(false);
+					return;
+				}
+				if (probe.encoding !== "utf-8") {
+					const uri = await downloadToCache(settings, nodeID, directory, path, (percent) => {
+						if (!cancelled) setProgress(percent);
+					});
+					if (cancelled) return;
+					setPreview({ kind: "binary", uri, size: await localFileSize(uri) });
+					setLoading(false);
+					return;
+				}
+			}
+
+			const result = await client.readFile(nodeID, directory, path);
+			if (cancelled) return;
+			if (result.size > MAX_FILE_PREVIEW_BYTES) {
+				setPreview({ kind: "too-large", size: result.size });
+				setLoading(false);
+				return;
+			}
+			if (result.encoding === "utf-8") {
+				setPreview({
+					kind: kind === "markdown" ? "markdown" : "text",
+					content: result.content,
+					size: result.size,
+					truncated: result.truncated,
+				});
+				setLoading(false);
+				return;
+			}
+			// base64 说明节点判断为二进制，落到下面的下载分支。
 			const uri = await downloadToCache(settings, nodeID, directory, path, (percent) => {
 				if (!cancelled) setProgress(percent);
 			});
 			if (cancelled) return;
-			setPreview({
-				kind: kind === "image" ? "image" : "binary",
-				uri,
-				size: await localFileSize(uri),
-			});
+			setPreview({ kind: "binary", uri, size: await localFileSize(uri) });
 			setLoading(false);
 		};
 
@@ -259,6 +302,25 @@ export default function FilePreviewScreen() {
 				<ScrollView contentContainerStyle={styles.content}>
 					<Image source={{ uri: preview.uri }} resizeMode="contain" style={styles.image} />
 				</ScrollView>
+			) : null}
+
+			{preview?.kind === "too-large" ? (
+				<View style={styles.content}>
+					<View style={styles.binaryCard}>
+						<Text style={styles.binaryName}>{fileName(path)}</Text>
+						<Text style={styles.meta}>{formatFileSize(preview.size)} · 超过 50 MB，未预览</Text>
+						<Pressable
+							accessibilityRole="button"
+							disabled={busy}
+							style={[styles.button, busy && styles.disabled]}
+							onPress={() => void openFullFile()}
+						>
+							<Text style={styles.buttonText}>
+								{busy && progress !== null ? `下载中 ${progress}%` : "下载并打开"}
+							</Text>
+						</Pressable>
+					</View>
+				</View>
 			) : null}
 
 			{preview?.kind === "binary" ? (

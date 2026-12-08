@@ -126,16 +126,17 @@ func TestAPIFileUploadRejectsBadRequests(t *testing.T) {
 	requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
 }
 
-func TestAPIFileUploadRejectsOversizeContentLength(t *testing.T) {
+func TestAPIFileUploadAcceptsAnyContentLength(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, _, _ := env.addNode("dev-box")
 
+	// 上传不再按 Content-Length 拒绝；没有合法 multipart 体仍返回参数错误。
 	req := httptest.NewRequest(http.MethodPost, "/api/nodes/"+rec.ID+"/files/upload?directory=%2Fwork", bytes.NewReader(nil))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
-	req.ContentLength = maxFileUploadBytes + (2 << 20)
+	req.ContentLength = 1 << 30
 	httpRec := httptest.NewRecorder()
 	env.mux.ServeHTTP(httpRec, req)
-	requireErrorCode(t, httpRec, http.StatusRequestEntityTooLarge, "file_too_large")
+	requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
 }
 
 func TestAPIFileUploadCreatesEmptyFile(t *testing.T) {

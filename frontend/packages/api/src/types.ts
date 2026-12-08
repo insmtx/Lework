@@ -241,6 +241,9 @@ export interface FileReadResult {
 	truncated: boolean;
 }
 
+/** 文件预览上限，与后端 maxFilePreviewBytes 保持一致；超出只提供下载。 */
+export const MAX_FILE_PREVIEW_BYTES = 50 * 1024 * 1024;
+
 /** UploadedFile 是节点写入后返回的最终相对路径（同名冲突时可能被改写）。 */
 export interface UploadedFile {
 	path: string;

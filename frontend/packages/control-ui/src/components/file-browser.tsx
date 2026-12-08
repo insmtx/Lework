@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useControlApi } from "../context";
 import type { FileReadResult } from "../types";
 import { isSafeRelative } from "./file-paths";
-import { FilePreview } from "./file-preview";
+import { FilePreview, isStreamedMedia } from "./file-preview";
 import { FileTree } from "./file-tree";
 
 interface FileBrowserProps {
@@ -51,8 +51,11 @@ export function FileBrowser({
 		setFileError(null);
 		setFileLoading(true);
 		let cancelled = false;
-		void client
-			.readFile(nodeID, directory, initialPath)
+		// 媒体只探测大小，文本按上限整份读取。
+		const pending = isStreamedMedia(initialPath)
+			? client.readFile(nodeID, directory, initialPath, 1)
+			: client.readFile(nodeID, directory, initialPath);
+		void pending
 			.then(
 				(result) => {
 					if (!cancelled) setSelected(result);
@@ -76,7 +79,9 @@ export function FileBrowser({
 		setFileLoading(true);
 		setFileError(null);
 		try {
-			const result = await client.readFile(nodeID, directory, path);
+			const result = isStreamedMedia(path)
+				? await client.readFile(nodeID, directory, path, 1)
+				: await client.readFile(nodeID, directory, path);
 			if (request === generation.current) setSelected(result);
 		} catch (caught) {
 			if (request !== generation.current) return;
@@ -140,7 +145,7 @@ export function FileBrowser({
 							<FileCode2 className="mx-auto mb-3 size-8 text-muted-foreground/50" />
 							<h3 className="text-sm font-medium">浏览会话目录</h3>
 							<p className="mt-1 text-xs text-muted-foreground">
-								文本单次预览上限 512 KiB；图片、PDF 与音视频直接预览。
+								预览上限 50 MB，更大的文件请下载。
 							</p>
 						</div>
 					) : (

@@ -28,6 +28,7 @@ vi.mock("../../components/file-preview", () => ({
 	FilePreview: ({ sourceHref }: { sourceHref?: string }) => (
 		<div data-testid="preview" data-href={sourceHref} />
 	),
+	isStreamedMedia: () => false,
 }));
 
 // jsdom 没有 matchMedia，useIsMobile 需要它。

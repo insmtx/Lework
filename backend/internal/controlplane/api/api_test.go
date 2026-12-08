@@ -1604,12 +1604,59 @@ func TestAPIFileContent(t *testing.T) {
 		t.Fatalf("method = %q, want file.read", frame.Method)
 	}
 	params := decodeParamsInto[fileReadParams](t, frame)
-	if params.Directory != "/work" || params.Path != "a.txt" || params.MaxBytes != maxFileReadBytes {
+	if params.Directory != "/work" || params.Path != "a.txt" || params.MaxBytes != filePreviewChunkBytes {
 		t.Fatalf("params = %+v", params)
 	}
 
 	missingPath := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/files/content?directory=%2Fwork", "")
 	requireErrorCode(t, missingPath, http.StatusBadRequest, "invalid_request")
+}
+
+func TestAPIReadPreviewJoinsChunks(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNode("dev-box")
+
+	params := make(chan fileReadParams, 2)
+	go func() {
+		for i := 0; i < 2; i++ {
+			select {
+			case frame := <-agent.frames:
+				var p fileReadParams
+				if err := json.Unmarshal(frame.Params, &p); err != nil {
+					t.Errorf("decode params: %v", err)
+					return
+				}
+				params <- p
+				result := `{"path":"a.txt","encoding":"utf-8","content":"hello","size":10,"truncated":true}`
+				if i == 1 {
+					result = `{"path":"a.txt","encoding":"utf-8","content":"world","size":10,"truncated":false}`
+				}
+				conn.Deliver(protocol.Frame{
+					Type:   protocol.FrameResponse,
+					ID:     frame.ID,
+					Result: json.RawMessage(result),
+				})
+			case <-time.After(5 * time.Second):
+				t.Error("agent did not receive both preview chunks")
+				return
+			}
+		}
+	}()
+
+	target := "/api/nodes/" + rec.ID + "/files/content?directory=" + url.QueryEscape("/work") + "&path=a.txt"
+	httpRec := env.do(http.MethodGet, target, "")
+	requireStatus(t, httpRec, http.StatusOK)
+	var result fileReadResult
+	if err := json.Unmarshal(httpRec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.Content != "helloworld" || result.Truncated || result.Size != 10 {
+		t.Fatalf("result = %+v, want joined content", result)
+	}
+	first, second := <-params, <-params
+	if first.Offset != 0 || second.Offset != 5 {
+		t.Fatalf("offsets = %d,%d, want 0,5", first.Offset, second.Offset)
+	}
 }
 
 func TestAPIFileDownloadStreamsChunks(t *testing.T) {
@@ -1713,14 +1760,22 @@ func TestDownloadContentTypeAllowlist(t *testing.T) {
 	}
 }
 
-func TestAPIFileDownloadRejectsTooLarge(t *testing.T) {
+func TestAPIReadPreviewStopsPastLimit(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, agent, conn := env.addNode("dev-box")
 
-	got := replyOK(t, agent, conn, `{"content":"","encoding":"utf-8","size":104857601,"truncated":true}`)
-	target := "/api/nodes/" + rec.ID + "/files/download?directory=" + url.QueryEscape("/work") + "&path=huge.bin"
+	// 首块就报出超过上限的总大小：不再请求后续块，也不回传内容。
+	got := replyOK(t, agent, conn, `{"path":"huge.txt","encoding":"utf-8","content":"","size":52428801,"truncated":true}`)
+	target := "/api/nodes/" + rec.ID + "/files/content?directory=" + url.QueryEscape("/work") + "&path=huge.txt"
 	httpRec := env.do(http.MethodGet, target, "")
-	requireErrorCode(t, httpRec, http.StatusRequestEntityTooLarge, "file_too_large")
+	requireStatus(t, httpRec, http.StatusOK)
+	var result fileReadResult
+	if err := json.Unmarshal(httpRec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if !result.Truncated || result.Size != 52428801 || result.Content != "" {
+		t.Fatalf("result = %+v, want truncated empty content", result)
+	}
 	_ = waitFrame(t, got)
 }
 

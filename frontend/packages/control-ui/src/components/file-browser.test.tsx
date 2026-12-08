@@ -26,7 +26,12 @@ const file: FileReadResult = {
 };
 
 function fakeClient(
-	readFile: (node: string, directory: string, path: string) => Promise<FileReadResult>,
+	readFile: (
+		node: string,
+		directory: string,
+		path: string,
+		maxBytes?: number,
+	) => Promise<FileReadResult>,
 ) {
 	return {
 		listFiles: vi.fn((_node: string, _dir: string, path: string) =>
@@ -110,6 +115,22 @@ describe("FileBrowser initialPath", () => {
 			resolveA(file);
 		});
 		expect(screen.queryByText("export const a = 1;")).toBeNull();
+	});
+
+	it("媒体文件只探测大小，不做整份读取", async () => {
+		const image: FileReadResult = {
+			path: "a.png",
+			encoding: "base64",
+			content: "",
+			size: 2048,
+			truncated: true,
+		};
+		const client = fakeClient(vi.fn().mockResolvedValue(image));
+		vi.mocked(client.listFiles).mockResolvedValue([{ path: "a.png", type: "file" }]);
+		renderBrowser(client, "", 1);
+
+		fireEvent.click(await screen.findByText("a.png"));
+		await waitFor(() => expect(client.readFile).toHaveBeenCalledWith("n1", "/repo", "a.png", 1));
 	});
 
 	it("切换节点时清空旧预览", async () => {
