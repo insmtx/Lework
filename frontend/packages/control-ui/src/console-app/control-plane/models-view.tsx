@@ -110,6 +110,7 @@ function validateDraft(draft: ProviderDraft): string | null {
 export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => void }) {
 	const { client } = useControlApi();
 	const [node, setNode] = useState<NodeView | null>(null);
+	const [nodeFailed, setNodeFailed] = useState(false);
 	const [snapshot, setSnapshot] = useState<NodeModelConfig | null>(null);
 	const [nodeLoading, setNodeLoading] = useState(true);
 	const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -132,8 +133,10 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 		try {
 			const list = await client.listNodes();
 			setNode(list.find((item) => item.id === nodeID) ?? null);
+			setNodeFailed(false);
 			setError(null);
 		} catch (caught) {
+			setNodeFailed(true);
 			setError(errorMessage(caught));
 		} finally {
 			setNodeLoading(false);
@@ -163,16 +166,23 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 
 	useEffect(() => {
 		if (node) void loadSnapshot(node.id);
-	}, [node, loadSnapshot]);
+		else if (nodeFailed) void loadSnapshot(nodeID);
+	}, [node, nodeFailed, nodeID, loadSnapshot]);
 
 	const refresh = useCallback(async () => {
+		if (node) {
+			await loadNode();
+			return;
+		}
 		setNodeLoading(true);
 		try {
 			await loadNode();
+			// 快照 effect 只在 nodeFailed 变化时触发，重复失败时在这里补一次。
+			if (nodeFailed) await loadSnapshot(nodeID);
 		} finally {
 			setNodeLoading(false);
 		}
-	}, [loadNode]);
+	}, [loadNode, loadSnapshot, node, nodeFailed, nodeID]);
 
 	const editable = snapshot ? canEditConfig(snapshot) : false;
 	const notice = snapshot ? snapshotNotice(snapshot) : null;
@@ -389,7 +399,7 @@ export function ModelsView({ nodeID, onBack }: { nodeID: string; onBack?: () => 
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 						<Loader2 className="size-4 animate-spin" /> 正在加载电脑…
 					</div>
-				) : !node ? (
+				) : !node && !nodeFailed ? (
 					<div className="lework-empty">
 						<span className="lework-empty-icon">
 							<Cpu className="size-7" />

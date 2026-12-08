@@ -228,7 +228,7 @@ describe("ModelsView", () => {
 		const client = fakeClient({ listNodes });
 		renderView(client, "n1", vi.fn());
 
-		expect(await screen.findByText("找不到这台电脑")).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { name: "模型与 Provider" })).toBeInTheDocument();
 		const refresh = screen.getByRole("button", { name: /刷新/ });
 		fireEvent.click(refresh);
 		await waitFor(() => expect(refresh).toBeDisabled());
@@ -236,5 +236,42 @@ describe("ModelsView", () => {
 		resolveList([node]);
 		expect(await screen.findByText("本机 · 模型与 Provider")).toBeInTheDocument();
 		expect(client.getNodeModelConfig).toHaveBeenCalledWith("n1");
+	});
+
+	it("keeps the page visible while refreshing a known node", async () => {
+		let resolveList: (value: NodeView[]) => void = () => undefined;
+		const listNodes = vi
+			.fn()
+			.mockResolvedValueOnce([node])
+			.mockImplementationOnce(
+				() =>
+					new Promise<NodeView[]>((resolve) => {
+						resolveList = resolve;
+					}),
+			);
+		const client = fakeClient({ listNodes });
+		renderView(client, "n1");
+
+		expect(await screen.findByText("本机 · 模型与 Provider")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: /刷新/ }));
+
+		expect(screen.queryByText("正在加载电脑…")).not.toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "本机 · 模型与 Provider" })).toBeInTheDocument();
+
+		resolveList([node]);
+		await waitFor(() => expect(listNodes).toHaveBeenCalledTimes(2));
+	});
+
+	it("keeps the config usable when the node list fails", async () => {
+		const client = fakeClient({ listNodes: vi.fn().mockRejectedValue(new Error("列表不可用")) });
+		renderView(client, "n1", vi.fn());
+
+		expect(await screen.findByRole("heading", { name: "模型与 Provider" })).toBeInTheDocument();
+		expect(screen.queryByText("找不到这台电脑")).not.toBeInTheDocument();
+		await waitFor(() => expect(client.getNodeModelConfig).toHaveBeenCalledWith("n1"));
+		expect((await screen.findAllByText("OpenAI")).length).toBeGreaterThan(0);
+
+		fireEvent.click(screen.getByRole("button", { name: /刷新/ }));
+		await waitFor(() => expect(client.getNodeModelConfig).toHaveBeenCalledTimes(2));
 	});
 });
