@@ -345,8 +345,8 @@ func TestMessagesPaginatesNewestFirstAndReverses(t *testing.T) {
 		if got := query.Get("limit"); got != "50" {
 			t.Errorf("limit = %q, want 50", got)
 		}
-		if got := query.Get("cursor"); got != "cursor-1" {
-			t.Errorf("cursor = %q, want cursor-1", got)
+		if got := query.Get("cursor"); got != "" {
+			t.Errorf("cursor = %q, want omitted on the first page", got)
 		}
 		// 服务端按最新优先返回；客户端负责反转成时间顺序。
 		_, _ = w.Write([]byte(`{"data":[` +
@@ -358,7 +358,7 @@ func TestMessagesPaginatesNewestFirstAndReverses(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	page, err := New(srv.URL, srv.Client()).Messages(context.Background(), "ses_1", 50, "cursor-1")
+	page, err := New(srv.URL, srv.Client()).Messages(context.Background(), "ses_1", 50, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,10 +377,53 @@ func TestMessagesPaginatesNewestFirstAndReverses(t *testing.T) {
 	}
 }
 
-func TestMessagesDefaultsLimitAndCarriesStructuredError(t *testing.T) {
+func TestMessagesFollowsCursorsToReadWholeHistory(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("limit"); got != "200" {
-			t.Errorf("limit = %q, want 200", got)
+		if got := r.URL.Query().Get("limit"); got != "" {
+			t.Errorf("limit = %q, want omitted", got)
+		}
+		query := r.URL.Query()
+		switch query.Get("cursor") {
+		case "":
+			if got := query.Get("order"); got != "desc" {
+				t.Errorf("order = %q, want desc on the first page", got)
+			}
+			_, _ = w.Write([]byte(`{"data":[` +
+				`{"id":"msg_3","type":"assistant","content":[{"type":"text","text":"c"}]},` +
+				`{"id":"msg_2","type":"user","text":"b"}` +
+				`],"cursor":{"next":"older-1"}}`))
+		case "older-1":
+			// cursor 自带方向，服务端拒绝与 order 同用。
+			if got := query.Get("order"); got != "" {
+				t.Errorf("order = %q, want omitted with a cursor", got)
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"msg_1","type":"user","text":"a"}],"cursor":{}}`))
+		default:
+			t.Errorf("unexpected cursor %q", query.Get("cursor"))
+		}
+	}))
+	defer srv.Close()
+
+	page, err := New(srv.URL, srv.Client()).Messages(context.Background(), "ses_1", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range page.Messages {
+		ids = append(ids, m.ID)
+	}
+	if strings.Join(ids, ",") != "msg_1,msg_2,msg_3" {
+		t.Fatalf("order = %v, want chronological", ids)
+	}
+	if page.Next != "" {
+		t.Fatalf("next = %q, want empty after the last page", page.Next)
+	}
+}
+
+func TestMessagesLeavesLimitToTheServerAndKeepsMessageError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("limit"); got != "" {
+			t.Errorf("limit = %q, want omitted", got)
 		}
 		if got := r.URL.Query().Get("order"); got != "desc" {
 			t.Errorf("order = %q, want desc", got)
@@ -397,6 +440,28 @@ func TestMessagesDefaultsLimitAndCarriesStructuredError(t *testing.T) {
 	if page.Messages[0].Error == nil || page.Messages[0].Error.Type != "provider.quota" ||
 		page.Messages[0].Error.Status != 429 {
 		t.Fatalf("error = %#v", page.Messages[0].Error)
+	}
+}
+
+func TestMessagesIsolatesUndecodableMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[` +
+			`{"id":"msg_2","type":"assistant","content":"not-a-list"},` +
+			`{"id":"msg_1","type":"user","text":"hi"}` +
+			`],"cursor":{}}`))
+	}))
+	defer srv.Close()
+
+	page, err := New(srv.URL, srv.Client()).Messages(context.Background(), "ses_1", 2, "")
+	if err != nil {
+		t.Fatalf("Messages() = %v, want a page with one degraded message", err)
+	}
+	if len(page.Messages) != 2 || page.Messages[0].ID != "msg_1" || page.Messages[0].Text != "hi" {
+		t.Fatalf("messages = %#v", page.Messages)
+	}
+	bad := page.Messages[1]
+	if bad.ID != "msg_2" || bad.Error == nil || bad.Error.Type != "decode_error" {
+		t.Fatalf("degraded message = %#v", bad)
 	}
 }
 

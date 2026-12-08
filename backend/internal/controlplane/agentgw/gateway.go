@@ -52,12 +52,6 @@ const (
 	// 账号里完成。
 	pairScheme = "Pair"
 
-	// maxFrameBytes 是单个入站帧的上限，与协议侧共享同一个常量。
-	//
-	// gorilla/websocket 默认不限帧大小，没有上限时一个恶意或错乱的节点就能
-	// 让控制面按帧内容分配内存；该上限同时覆盖 hello 与后续所有帧。
-	maxFrameBytes = protocol.MaxFrameBytes
-
 	// forwardRequestTimeout 限制单次跨实例转发的耗时。
 	//
 	// 转发 handler 拿到的是订阅的生命周期上下文，若节点迟迟不应答，请求会
@@ -235,8 +229,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Upgrade 已经写过 HTTP 错误响应，这里不再追加内容。
 		return
 	}
-	// 单帧上限必须在读取 hello 之前设置，才能同时约束握手帧与后续帧。
-	ws.SetReadLimit(maxFrameBytes)
+	// Frame 大小不设上限：帧内容就是 Agent 生成的数据，控制面不做裁剪；
+	// 读到多大就分配多大，由部署侧的 NATS max_payload 约束跨实例转发。
 	g.serve(r.Context(), ws, mode, secret)
 }
 

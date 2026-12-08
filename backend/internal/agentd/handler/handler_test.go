@@ -1016,8 +1016,8 @@ func TestSessionMessagesPassesSessionID(t *testing.T) {
 	if oc.messagesSessionID != "ses_1" {
 		t.Fatalf("session_id = %q, want ses_1", oc.messagesSessionID)
 	}
-	if oc.messagesLimit != 200 {
-		t.Fatalf("limit = %d, want clamp to 200", oc.messagesLimit)
+	if oc.messagesLimit != 500 {
+		t.Fatalf("limit = %d, want 500 passed through", oc.messagesLimit)
 	}
 	if oc.messagesCursor != "cursor-1" {
 		t.Fatalf("cursor = %q, want cursor-1", oc.messagesCursor)
@@ -1035,8 +1035,8 @@ func TestSessionMessagesPassesSessionID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if oc.messagesLimit != 200 {
-		t.Fatalf("default limit = %d, want 200", oc.messagesLimit)
+	if oc.messagesLimit != 0 {
+		t.Fatalf("limit = %d, want 0 left to the engine", oc.messagesLimit)
 	}
 	if page, ok := result.(opencode.MessagePage); !ok || len(page.Messages) != 1 {
 		t.Fatalf("result = %#v, want one msg_1", result)

@@ -81,8 +81,8 @@ opencode serve（每节点一个共享 server，按 Location 装载项目）
 
 - 用常量时间比较 `Authorization: Bearer <enrollment_token>`，**令牌只出现在握手头**；
 - 拒绝带 `Origin` 的 agent 握手，避免网页借回环地址注册节点；
-- 单帧上限 8 MiB，握手 10 秒超时，帧间心跳窗口默认 35 秒；
-- agent 在发送前检查响应帧大小，超过上限时返回 `response_too_large` 错误帧，而不是让对端断连（断连会被误报为 `node_offline`）；
+- 帧大小不设上限：帧内容就是节点上 Agent 生成的数据，原样收发；握手 10 秒超时，帧间心跳窗口默认 35 秒；
+- 只有单条消息解码失败时才降级这一条为 `decode_error`，不影响同页其他消息；
 - 用连接身份覆盖事件里的 `node_id`，防止节点伪造其他节点。
 
 ### 2.3 已实现的节点 RPC
@@ -497,7 +497,7 @@ PTY 等价于宿主用户权限的 shell。不要把“能打开终端”当作�
 | `workspace_roots` 为空 | 文件/PTY 可访问任意路径 | 生产配置必须显式设置 |
 | shell/PTY 等价宿主权限 | 命令执行风险 | 窄 allowlist、`policies` 硬拒绝、审计 |
 | OpenCode 版本漂移 | 实验性端点（PTY、wait）可能变化 | hello 上报版本；能力探测；失败降级 |
-| 大文件/大输出 | 帧超限或内存膨胀 | 512 KiB 读上限、64 KiB 输入、1 MiB 输出上限 |
+| 大文件/大输出 | 响应过大导致内存膨胀 | 512 KiB 读上限、64 KiB 输入、1 MiB 输出上限 |
 | 敏感数据 | prompt、文件、凭据进入日志 | 不记录 params/prompt；日志脱敏；heap 快照不外传 |
 
 ## 12. 验收清单

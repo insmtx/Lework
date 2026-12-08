@@ -1043,77 +1043,37 @@ func TestNodeIsNotRequestableBeforeWelcome(t *testing.T) {
 	}
 }
 
-// TestOversizedFrameClosesConnection 证明 1 MiB 帧上限同时约束 hello 与后续帧：
-// 超限帧会让对端关闭连接，而不是被无上限地读入内存。
-func TestOversizedFrameClosesConnection(t *testing.T) {
-	// 上限之上再留出余量，确保服务端读取时确实越过 read limit。
-	oversized := strings.Repeat("a", maxFrameBytes+1024)
+// TestLargeFrameStaysConnected 说明帧大小不再是控制面的约束：agent 生成的
+// 数据原样收下并发布，连接保持可用。
+func TestLargeFrameStaysConnected(t *testing.T) {
+	oversized := strings.Repeat("a", 9<<20)
 
-	writeFrame := func(t *testing.T, client *transport.Client, frame protocol.Frame) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		// 服务端可能在写入完成前就关闭连接，写入错误本身即等价于连接已断开。
-		_ = client.Write(ctx, frame)
+	env := newGatewayEnv(t)
+	events, cancelSub := env.hub.Subscribe(4)
+	defer cancelSub()
+	client := env.connect(t)
+	nodeID, _ := handshake(t, client, "dev-box")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := client.Write(ctx, protocol.Frame{
+		Type: protocol.FrameEvent,
+		Event: &protocol.Event{
+			SessionID: "ses_1",
+			Type:      "session.text.delta",
+			Data:      json.RawMessage(`{"text":"` + oversized + `"}`),
+		},
+	}); err != nil {
+		t.Fatalf("write large frame: %v", err)
 	}
 
-	requireClosed := func(t *testing.T, client *transport.Client) {
-		t.Helper()
-		err := readUntilError(t, client)
-		if err == nil {
-			t.Fatal("connection stayed open after an oversized frame")
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("connection did not close within the read deadline: %v", err)
-		}
+	ev := awaitEvent(t, events, func(ev event.Event) bool { return ev.Type == "session.text.delta" })
+	if want := len(oversized) + len(`{"text":""}`); len(ev.Data) != want {
+		t.Fatalf("event bytes = %d, want %d", len(ev.Data), want)
 	}
-
-	t.Run("hello", func(t *testing.T) {
-		env := newGatewayEnv(t)
-		client := env.connect(t)
-
-		writeFrame(t, client, protocol.Frame{
-			Type:   protocol.FrameHello,
-			ID:     "hello-big",
-			Params: json.RawMessage(`{"node_name":"` + oversized + `"}`),
-		})
-
-		requireClosed(t, client)
-		if nodes := listNodes(t, env.store); len(nodes) != 0 {
-			t.Fatalf("stored nodes = %d, want 0", len(nodes))
-		}
-	})
-
-	t.Run("post welcome frame", func(t *testing.T) {
-		env := newGatewayEnv(t)
-		client := env.connect(t)
-		nodeID, _ := handshake(t, client, "dev-box")
-
-		writeFrame(t, client, protocol.Frame{
-			Type: protocol.FrameEvent,
-			Event: &protocol.Event{
-				SessionID: "ses_1",
-				Type:      "session.text.delta",
-				Data:      json.RawMessage(`{"text":"` + oversized + `"}`),
-			},
-		})
-
-		requireClosed(t, client)
-
-		deadline := time.After(3 * time.Second)
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			if _, ok := env.registry.Get(nodeID); !ok {
-				return
-			}
-			select {
-			case <-deadline:
-				t.Fatal("node still registered after an oversized frame")
-			case <-ticker.C:
-			}
-		}
-	})
+	if _, ok := env.registry.Get(nodeID); !ok {
+		t.Fatal("node dropped after a large frame")
+	}
 }
 
 // TestHeartbeatTimeoutClosesNodeAndFailsPendingRequests 覆盖静默节点的唯一

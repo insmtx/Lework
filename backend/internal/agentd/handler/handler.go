@@ -31,14 +31,6 @@ import (
 // agent has no build-version injection yet.
 const AgentVersion = "0.1.0"
 
-// Message pagination bounds shared by the browser API and the node handler.
-// The upper bound keeps one event loop iteration from decoding an unbounded
-// session history.
-const (
-	defaultMessagesLimit = 200
-	maxMessagesLimit     = 200
-)
-
 // OpenCodeAPI is the subset of opencode.Client the handler drives. Keeping it
 // narrow lets tests replace the HTTP client without a server.
 type OpenCodeAPI interface {
@@ -155,8 +147,9 @@ type SessionPromptParams struct {
 	Skills         []opencode.SkillRef `json:"skills,omitempty"`
 }
 
-// SessionMessagesParams are the parameters for session.messages. Limit is
-// clamped to the agent page size; Cursor is an opaque older-page marker.
+// SessionMessagesParams are the parameters for session.messages. Limit is an
+// explicit page request passed straight to the engine; zero leaves the paging
+// choice to the engine. Cursor points at older history.
 type SessionMessagesParams struct {
 	SessionID string `json:"session_id"`
 	Limit     int    `json:"limit,omitempty"`
@@ -739,14 +732,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
 		}
-		limit := p.Limit
-		if limit <= 0 {
-			limit = defaultMessagesLimit
-		}
-		if limit > maxMessagesLimit {
-			limit = maxMessagesLimit
-		}
-		return h.sessionEngine(p.SessionID).Messages(ctx, p.SessionID, limit, p.Cursor)
+		return h.sessionEngine(p.SessionID).Messages(ctx, p.SessionID, p.Limit, p.Cursor)
 
 	case "session.diff":
 		return h.sessionDiff(ctx, params)

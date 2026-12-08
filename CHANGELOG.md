@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
-暂无。
+### Agent 网关
+
+- 移除 agent ↔ 控制面的单帧 8 MiB 上限与 `session.messages` 的 200 条上限：帧内容就是 Agent 生成的数据，控制面不再裁剪
+- 单条消息解码失败只降级为 `decode_error` 占位，不再让整页历史读取失败
 
 ## [v0.18.15] - 2026-12-08
 

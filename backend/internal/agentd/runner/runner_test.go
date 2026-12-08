@@ -401,11 +401,10 @@ func TestRunnerUnknownMethodReturnsErrorResponseAndKeepsConnection(t *testing.T)
 	}
 }
 
-// TestRunnerBoundsResponseFrames 固化 2026-11-15 的 node_offline 回归：
-// 200 条消息页实测约 1.34 MiB，超过旧的 1 MiB 帧上限后连接被关闭，调用方
-// 收到误导性的 node_offline。合法响应必须完整发回；真正超过协议上限的响应
-// 只能降级为明确错误，且不能连坐断开连接。
-func TestRunnerBoundsResponseFrames(t *testing.T) {
+// TestRunnerSendsLargeResponseFrames 固化 2026-11-15 的 node_offline 回归：
+// 200 条消息页实测约 1.34 MiB，曾被旧的 1 MiB 帧上限误伤。帧大小不设上限，
+// 合法响应必须完整发回，无论多大。
+func TestRunnerSendsLargeResponseFrames(t *testing.T) {
 	transport := newFakeTransport()
 	requestHandler := &fakeRequestHandler{
 		events:  make(chan protocol.Event, 4),
@@ -435,17 +434,23 @@ func TestRunnerBoundsResponseFrames(t *testing.T) {
 		t.Fatalf("result bytes = %d, want %d", len(got), len(page))
 	}
 
-	// HTML 转义会把每个 < 放大到 6 字节，最终帧远超上限，必须变成错误帧。
-	oversized := strings.Repeat("<", protocol.MaxFrameBytes/4)
+	// 9 MiB 的响应同样必须原样返回：帧大小不再是控制面的约束。
+	oversized := strings.Repeat("a", 9<<20)
 	requestHandler.results <- oversized
 	transport.reads <- protocol.Frame{Type: protocol.FrameRequest, ID: "r2", Method: "session.messages"}
 
 	response = readFrame(t, transport)
-	if response.Error == nil || response.Error.Code != "response_too_large" {
-		t.Fatalf("error = %+v, want code response_too_large", response.Error)
+	if response.ID != "r2" || response.Error != nil {
+		t.Fatalf("response = %+v, want the oversized result", response)
+	}
+	if err := json.Unmarshal(response.Result, &got); err != nil {
+		t.Fatalf("decode oversized result: %v", err)
+	}
+	if len(got) != len(oversized) {
+		t.Fatalf("result bytes = %d, want %d", len(got), len(oversized))
 	}
 
-	// 连接必须保持可用：后续请求仍能得到正常响应，而不是被断开重连。
+	// 连接必须保持可用：后续请求仍能得到正常响应。
 	requestHandler.results <- "ok"
 	transport.reads <- protocol.Frame{Type: protocol.FrameRequest, ID: "r3", Method: "session.messages"}
 	response = readFrame(t, transport)

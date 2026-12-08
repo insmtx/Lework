@@ -152,10 +152,11 @@ durable 消费同一条流，因此同一条 `permission.asked` 只推一次。�
   短暂看不到正在跑的会话，属于预期。
 - 每个实例都会运行心跳对账器；对账与网关的离线事件都是幂等的，重复执行
   不会让浏览器收到多条同样的状态。
-- NATS 的 `max_payload` 必须不小于 agent 单帧上限（8 MiB）；否则节点挂在别的
-  实例时，大响应（例如 200 条消息的 `session.messages`）会在转发时被拒绝。
-  自建 NATS 时同样要调大 `max_payload`（本地 `deployments/env/docker-compose.yml`
-  已用 `-m 8388608`）。
+- 控制面与 agent 之间不设单帧大小上限：帧内容就是节点上 Agent 生成的数据，
+  控制面对它不做裁剪。跨实例转发时唯一的上限是 NATS 的 `max_payload`；
+  节点挂在别的实例上、响应又超过该值时，转发会被拒绝。自建 NATS 时按最大
+  响应调整 `max_payload`（本地 `deployments/env/docker-compose.yml` 用
+  `-m 67108864`）。
 
 ### 故障表现
 

@@ -38,11 +38,6 @@ const (
 	// stdout) or supplied with OPENCODE_PASSWORD/OPENCODE_SERVER_PASSWORD.
 	authUsername = "opencode"
 
-	// messagesLimit keeps a single prompt's turn history on one page. The
-	// server defaults to a smaller page and returns newest first; the agent
-	// wants the whole turn, oldest first.
-	messagesLimit = 200
-
 	// sessionPageLimit is the page size requested when listing sessions.
 	sessionPageLimit = 50
 
@@ -281,28 +276,54 @@ func (c *Client) Prompt(
 	return resp.ID, nil
 }
 
-// Messages returns one page of a session's messages in chronological order.
-// The server pages newest-first and treats order as a first-page hint, so the
-// client requests desc and reverses each page; Next then points at older
-// history and the browser can prepend pages without renumbering anything.
+// Messages returns a session's messages in chronological order.
+//
+// limit > 0 is an explicit page request and is passed through untouched. With
+// no limit the client follows the server's older-page cursors until the whole
+// history has been read: the control plane does not define a message-count
+// ceiling, and the engine's page size is only a transport detail.
 func (c *Client) Messages(ctx context.Context, sessionID string, limit int, cursor string) (MessagePage, error) {
-	if limit <= 0 {
-		limit = messagesLimit
+	page, err := c.messagePage(ctx, sessionID, limit, cursor)
+	if err != nil {
+		return MessagePage{}, err
 	}
-	if limit > messagesLimit {
-		limit = messagesLimit
+	if limit > 0 {
+		return page, nil
 	}
+	for page.Next != "" {
+		older, err := c.messagePage(ctx, sessionID, 0, page.Next)
+		if err != nil {
+			return MessagePage{}, err
+		}
+		if older.Next == page.Next {
+			// 游标没有前进，避免服务端异常时死循环。
+			break
+		}
+		page.Messages = append(older.Messages, page.Messages...)
+		page.Next = older.Next
+	}
+	page.Previous = ""
+	return page, nil
+}
 
+// messagePage fetches one newest-first server page and reverses it into
+// chronological order.
+func (c *Client) messagePage(ctx context.Context, sessionID string, limit int, cursor string) (MessagePage, error) {
 	query := url.Values{}
-	query.Set("order", "desc")
-	query.Set("limit", strconv.Itoa(limit))
-	if cursor != "" {
+	if cursor == "" {
+		// 服务端把 order 当作第一页的方向提示，且拒绝与 cursor 同用：
+		// 游标自己已经带有方向。
+		query.Set("order", "desc")
+	} else {
 		query.Set("cursor", cursor)
+	}
+	if limit > 0 {
+		query.Set("limit", strconv.Itoa(limit))
 	}
 	path := sessionPath(sessionID) + "/message?" + query.Encode()
 
 	var envelope struct {
-		Data   []Message `json:"data"`
+		Data   []json.RawMessage `json:"data"`
 		Cursor struct {
 			Previous string `json:"previous"`
 			Next     string `json:"next"`
@@ -315,11 +336,26 @@ func (c *Client) Messages(ctx context.Context, sessionID string, limit int, curs
 		return MessagePage{}, fmt.Errorf("opencode GET %s: response missing data", path)
 	}
 
-	for i, j := 0, len(envelope.Data)-1; i < j; i, j = i+1, j-1 {
-		envelope.Data[i], envelope.Data[j] = envelope.Data[j], envelope.Data[i]
+	// 逐条解码：一条消息的载荷坏掉只让这一条降级，不能连累整页历史。
+	messages := make([]Message, len(envelope.Data))
+	for i, raw := range envelope.Data {
+		if err := json.Unmarshal(raw, &messages[i]); err != nil {
+			var head struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(raw, &head)
+			messages[i] = Message{
+				ID:    head.ID,
+				Error: &MessageError{Type: "decode_error", Message: "message payload could not be decoded"},
+			}
+		}
+	}
+
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
 	}
 	return MessagePage{
-		Messages: envelope.Data,
+		Messages: messages,
 		Previous: envelope.Cursor.Previous,
 		Next:     envelope.Cursor.Next,
 	}, nil

@@ -24,8 +24,9 @@ services:
   nats:
     image: registry.yygu.cn/library/nats:2.12.7
     container_name: lework-nats
-    # -m 8388608：agent 单帧上限 8 MiB，跨实例转发大响应需要足够的 max_payload。
-    command: ["--jetstream", "-m", "8388608"]
+    # -m 67108864：跨实例转发不再有 agent 单帧上限，只剩 NATS 的 max_payload；
+    # 取 nats-server 允许的最大值，避免大响应在转发时被拒绝。
+    command: ["--jetstream", "-m", "67108864"]
     ports:
       - "4222:4222"
       - "8222:8222"
