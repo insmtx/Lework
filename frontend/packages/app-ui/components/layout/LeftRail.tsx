@@ -9,7 +9,6 @@ import {
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	CalendarClock,
-	Cpu,
 	FolderGit2,
 	MessageSquare,
 	MessagesSquare,
@@ -46,7 +45,6 @@ const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; i
 		{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
 		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 		{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
-		{ route: "models", label: "模型管理", icon: <Cpu className="size-5" /> },
 		{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
 	];
 

@@ -39,18 +39,15 @@ describe("LeftRail", () => {
 	it("renders the primary entry points", () => {
 		renderRail();
 
-		for (const label of [
-			"新任务",
-			"会话",
-			"项目",
-			"定时任务",
-			"我的电脑",
-			"模型管理",
-			"待处理",
-			"设置",
-		]) {
+		for (const label of ["新任务", "会话", "项目", "定时任务", "我的电脑", "待处理", "设置"]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
+	});
+
+	it("keeps model management inside the nodes entry", () => {
+		renderRail();
+
+		expect(screen.queryByText("模型管理")).not.toBeInTheDocument();
 	});
 
 	it("控制台路径只高亮会话入口", () => {

@@ -32,7 +32,6 @@ const viewPaths = {
 	workspaces: consoleRoutes.workspaces,
 	schedules: consoleRoutes.schedules,
 	nodes: consoleRoutes.nodes,
-	models: consoleRoutes.models,
 	pending: consoleRoutes.pending,
 	settings: consoleRoutes.settings,
 } satisfies Record<Parameters<AppNavigation["goToRoute"]>[0], string>;
