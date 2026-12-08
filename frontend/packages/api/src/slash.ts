@@ -1,4 +1,4 @@
-import type { CommandInfo, PromptSkill, SkillInfo } from "./types";
+import type { Catalog, CommandInfo, PromptSkill, SkillInfo } from "./types";
 
 /** parseCommand 只在首个 token 是当前目录已知命令时返回；路径和未知斜杠文本必须按普通消息发送。 */
 export function parseCommand(
@@ -66,4 +66,84 @@ export function parseSkillMentions(text: string, skills: Pick<SkillInfo, "id">[]
 		mentions.push({ id: hit.id });
 	}
 	return mentions;
+}
+
+export type SlashMenuKind = "command" | "skill";
+
+export type SlashMenuTrigger = {
+	kind: SlashMenuKind;
+	start: number;
+	end: number;
+	query: string;
+};
+
+export type SlashMenuItem = {
+	kind: SlashMenuKind;
+	key: string;
+	label: string;
+	token: string;
+	description?: string;
+};
+
+export function findSlashMenuTrigger(text: string, caret: number): SlashMenuTrigger | null {
+	// 光标停在触发词中间时不算，避免选中后把后半截留在原地。
+	const following = text[caret] ?? "";
+	if (following !== "" && !/\s/.test(following)) return null;
+
+	const prefix = text.slice(0, caret);
+	const at = prefix.match(/(?:^|\s)@([^\s@#]*)$/);
+	if (at) {
+		const query = at[1] ?? "";
+		return { kind: "skill", start: caret - query.length - 1, end: caret, query };
+	}
+	const slash = prefix.match(/^(\s*)\/([^\s@/#]*)$/);
+	if (slash) {
+		const query = slash[2] ?? "";
+		return { kind: "command", start: (slash[1] ?? "").length, end: caret, query };
+	}
+	return null;
+}
+
+export function matchingSlashMenuItems(
+	catalog: Pick<Catalog, "skills" | "commands"> | undefined,
+	trigger: Pick<SlashMenuTrigger, "kind" | "query">,
+): SlashMenuItem[] {
+	if (!catalog) return [];
+	const keyword = trigger.query.trim().toLowerCase();
+	const matches = (text: string) => keyword === "" || text.toLowerCase().includes(keyword);
+
+	if (trigger.kind === "command") {
+		return catalog.commands
+			.filter((command) => matches(`${command.name} ${command.description}`))
+			.map((command) => ({
+				kind: "command",
+				key: `command:${command.name}`,
+				label: `/${command.name}`,
+				token: `/${command.name}`,
+				description: command.description || undefined,
+			}));
+	}
+
+	return catalog.skills
+		.filter((skill) => matches(`${skill.id} ${skill.name} ${skill.description}`))
+		.map((skill) => ({
+			kind: "skill",
+			key: `skill:${skill.id}`,
+			label: `@${skill.id}`,
+			token: `@${skill.id}`,
+			description: skill.description || undefined,
+		}));
+}
+
+export function applySlashMenuItem(
+	text: string,
+	trigger: SlashMenuTrigger,
+	item: SlashMenuItem,
+): { text: string; caret: number } {
+	const following = text[trigger.end] ?? "";
+	// 末尾或后面不是空白时补一个分隔空格；已有空白则不重复。
+	const separator = following !== "" && /\s/.test(following) ? "" : " ";
+	const tail = text.slice(trigger.end);
+	const next = `${text.slice(0, trigger.start)}${item.token}${separator}${tail}`;
+	return { text: next, caret: trigger.start + item.token.length + separator.length };
 }
