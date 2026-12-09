@@ -1,6 +1,6 @@
 "use client";
 
-import { conversationFinished, type PromptSkill } from "@lework/api";
+import type { PromptSkill } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useEffect, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
@@ -374,15 +374,12 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setMobilePane("list");
 	};
 
-	// 已结束的对话才给分叉入口：最后一条实质消息必须是跑完的助手回复。
-	const conversationDone = conversationFinished(messages);
-
 	// 分叉后跳到新会话；会话列表由 session.forked 事件重拉，这里先切选中，
 	// 列表补齐前面板短暂为空是正常过渡。
-	const forkSession = async () => {
+	const forkSession = async (before?: string) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		try {
-			const created = await client.forkSession(selectedNodeID, selectedSessionID);
+			const created = await client.forkSession(selectedNodeID, selectedSessionID, before);
 			workspace.refresh();
 			if (isMobile) selectForMobile(selectedNodeID, created.id);
 			else workspace.selectSession(selectedNodeID, created.id);
@@ -519,7 +516,6 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			loadingOlder={loadingOlder}
 			onLoadOlder={loadOlder}
 			onFork={
-				conversationDone &&
 				selectedSession &&
 				sessionEngine(selectedSession) === "opencode" &&
 				hasSessionFork(selectedNode)

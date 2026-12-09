@@ -59,6 +59,8 @@ export const MessageRow = memo(function MessageRow({
 	nodeID,
 	sessionID,
 	directory,
+	canFork = false,
+	onFork,
 }: {
 	message: Message;
 	/** 是否为本会话最后一条消息；最后一张工具卡片据此决定完成后的折叠时机。 */
@@ -67,6 +69,9 @@ export const MessageRow = memo(function MessageRow({
 	sessionID: string;
 	/** 会话工作目录：正文里相对文件链接按它解析。 */
 	directory: string;
+	/** 这一轮已结束、节点也支持时，在操作行里多给一个分叉入口。 */
+	canFork?: boolean;
+	onFork?: () => void;
 }) {
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
@@ -120,26 +125,41 @@ export const MessageRow = memo(function MessageRow({
 					{body}
 				</View>
 			) : null}
-			{showSpeech ? (
+			{showSpeech || canFork ? (
 				<View style={styles.actions}>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-						style={styles.actionButton}
-						onPress={copyMarkdown}
-					>
-						{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
-						<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
-					</Pressable>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
-						style={styles.actionButton}
-						onPress={speech.toggle}
-					>
-						{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
-						<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
-					</Pressable>
+					{showSpeech ? (
+						<>
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+								style={styles.actionButton}
+								onPress={copyMarkdown}
+							>
+								{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
+								<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
+							</Pressable>
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+								style={styles.actionButton}
+								onPress={speech.toggle}
+							>
+								{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
+								<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+							</Pressable>
+						</>
+					) : null}
+					{canFork ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="这一轮之后分叉"
+							style={styles.actionButton}
+							onPress={() => onFork?.()}
+						>
+							{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
+							<Text style={styles.actionIcon}>⑂</Text>
+						</Pressable>
+					) : null}
 				</View>
 			) : null}
 			{reasoning ? (

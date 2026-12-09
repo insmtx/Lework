@@ -1,6 +1,6 @@
 "use client";
 
-import type { Catalog, PromptSkill } from "@lework/api";
+import { type Catalog, forkBeforeAt, isTurnFinal, type PromptSkill } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -58,8 +58,8 @@ interface ConversationProps {
 	/** 会话目录；有目录且传入 onOpenFile 时，回复里的路径可点开。 */
 	directory?: string;
 	onOpenFile?: (path: string) => void;
-	/** 从当前对话尾部另起一条新会话；不传则隐藏入口。 */
-	onFork?: () => void | Promise<void>;
+	/** 在某一轮对话结束后分叉；before 为空表示复制全部历史。 */
+	onFork?: (before?: string) => void | Promise<void>;
 }
 
 // 内容列随窗口变宽：全屏/大屏上不再缩成居中的一小块，同时保留行宽上限。
@@ -80,6 +80,7 @@ function MessageTurn({
 	onOpenFile,
 	processDisplay,
 	toolDisplay,
+	onFork,
 }: {
 	message: Message;
 	nodeID: string;
@@ -88,6 +89,7 @@ function MessageTurn({
 	onOpenFile?: (path: string) => void;
 	processDisplay: "hidden" | "brief" | "full";
 	toolDisplay: "hidden" | "collapsed" | "expanded";
+	onFork?: () => void | Promise<void>;
 }) {
 	const canSpeak = message.role === "assistant" && Boolean(message.text);
 	const speech = useSpeech({
@@ -99,6 +101,16 @@ function MessageTurn({
 			: undefined,
 	});
 	const [copied, setCopied] = useState(false);
+	const [forking, setForking] = useState(false);
+	const fork = async () => {
+		if (!onFork || forking) return;
+		setForking(true);
+		try {
+			await onFork();
+		} finally {
+			setForking(false);
+		}
+	};
 	const copyMarkdown = async () => {
 		await navigator.clipboard.writeText(message.text ?? "");
 		setCopied(true);
@@ -177,24 +189,48 @@ function MessageTurn({
 					{message.error.message}
 				</div>
 			) : null}
-			{canSpeak ? (
+			{canSpeak || onFork ? (
 				<div className="flex items-center gap-1">
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-						onClick={copyMarkdown}
-					>
-						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
-						onClick={speech.toggle}
-					>
-						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
-					</Button>
+					{canSpeak ? (
+						<>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+								onClick={copyMarkdown}
+							>
+								{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
+								onClick={speech.toggle}
+							>
+								{speech.speaking ? (
+									<Square className="size-3.5" />
+								) : (
+									<Volume2 className="size-3.5" />
+								)}
+							</Button>
+						</>
+					) : null}
+					{onFork ? (
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="这一轮之后分叉"
+							title="复制到这轮对话为止，另起新会话"
+							disabled={forking}
+							onClick={() => void fork()}
+						>
+							{forking ? (
+								<Loader2 className="size-3.5 animate-spin" />
+							) : (
+								<GitFork className="size-3.5" />
+							)}
+						</Button>
+					) : null}
 				</div>
 			) : null}
 		</div>
@@ -232,18 +268,7 @@ export function Conversation({
 	// 内容容器的尺寸观察器：图片、Markdown 重排等异步长高时继续贴底。
 	const contentObserver = useRef<ResizeObserver | null>(null);
 	const [atBottom, setAtBottom] = useState(true);
-	const [forking, setForking] = useState(false);
 	const { prefs } = useDisplayPreferences();
-
-	const fork = async () => {
-		if (!onFork || forking) return;
-		setForking(true);
-		try {
-			await onFork();
-		} finally {
-			setForking(false);
-		}
-	};
 
 	const scrollToBottom = () => {
 		const node = scrollRef.current;
@@ -329,7 +354,7 @@ export function Conversation({
 								</Button>
 							</div>
 						) : null}
-						{messages.map((message) => (
+						{messages.map((message, index) => (
 							<MessageTurn
 								key={message.id}
 								message={message}
@@ -339,20 +364,13 @@ export function Conversation({
 								onOpenFile={onOpenFile}
 								processDisplay={prefs.processDisplay}
 								toolDisplay={prefs.toolDisplay}
+								onFork={
+									onFork && isTurnFinal(message)
+										? () => onFork(forkBeforeAt(messages, index))
+										: undefined
+								}
 							/>
 						))}
-						{onFork ? (
-							<div className="flex justify-center pt-2">
-								<Button variant="outline" size="sm" disabled={forking} onClick={() => void fork()}>
-									{forking ? (
-										<Loader2 className="size-3.5 animate-spin" />
-									) : (
-										<GitFork className="size-3.5" />
-									)}
-									从此处分叉
-								</Button>
-							</div>
-						) : null}
 					</div>
 				)}
 			</div>

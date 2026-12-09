@@ -1,6 +1,7 @@
 import {
 	attachmentNote,
-	conversationFinished,
+	forkBeforeAt,
+	isTurnFinal,
 	type ModelOption,
 	type ModelRef,
 	type PendingPermission,
@@ -312,11 +313,9 @@ export default function SessionScreen() {
 	const messageDirectory =
 		current?.directory || (project ? projectDirectoryOnNode(project, nodeID) : "");
 
-	// 已结束的对话才给分叉入口：最后一条实质消息必须是跑完的助手回复。
-	const conversationDone = conversationFinished(messages);
 	// Fork 只在 OpenCode 引擎上出现；节点显式缺 session.fork 时隐藏。
+	// 会话在跑时也不放开：边生成边 fork 容易切到半截上下文。
 	const canFork =
-		conversationDone &&
 		!sending &&
 		localState !== "running" &&
 		localState !== "waiting_permission" &&
@@ -325,20 +324,23 @@ export default function SessionScreen() {
 		Boolean(projects.nodes.find((item) => item.id === nodeID && nodeCanFork(item)));
 
 	const [forking, setForking] = useState(false);
-	const forkAt = useCallback(async () => {
-		if (!settings || forking) return;
-		setActionError(null);
-		setForking(true);
-		try {
-			const created = await createClient(settings).forkSession(nodeID, sessionID);
-			refreshSessions();
-			router.push(sessionRoute(nodeID, created.id));
-		} catch (caught) {
-			setActionError(caught instanceof Error ? caught.message : "分叉失败");
-		} finally {
-			setForking(false);
-		}
-	}, [settings, nodeID, sessionID, refreshSessions, forking]);
+	const forkAt = useCallback(
+		async (before?: string) => {
+			if (!settings || forking) return;
+			setActionError(null);
+			setForking(true);
+			try {
+				const created = await createClient(settings).forkSession(nodeID, sessionID, before);
+				refreshSessions();
+				router.push(sessionRoute(nodeID, created.id));
+			} catch (caught) {
+				setActionError(caught instanceof Error ? caught.message : "分叉失败");
+			} finally {
+				setForking(false);
+			}
+		},
+		[settings, nodeID, sessionID, refreshSessions, forking],
+	);
 
 	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
 	const { catalog } = useCatalog(
@@ -708,22 +710,12 @@ export default function SessionScreen() {
 									nodeID={nodeID}
 									sessionID={sessionID}
 									directory={messageDirectory}
+									canFork={canFork && isTurnFinal(message)}
+									onFork={() => void forkAt(forkBeforeAt(visibleMessages, index))}
 								/>
 							</Fragment>
 						))
 					)}
-
-					{canFork ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel="从此处分叉新会话"
-							disabled={forking}
-							style={styles.forkButton}
-							onPress={() => void forkAt()}
-						>
-							<Text style={styles.forkButtonText}>{forking ? "分叉中…" : "⑂ 从此处分叉"}</Text>
-						</Pressable>
-					) : null}
 
 					{forms.length + permissions.length > 0 ? (
 						<View style={styles.approvals}>
@@ -872,17 +864,6 @@ function createStyles(theme: Theme) {
 		},
 		newContentText: { fontSize: 12, fontWeight: "600", color: colors.actionText },
 		approvals: { gap: 10, marginTop: 12, marginBottom: 12 },
-		forkButton: {
-			alignSelf: "center",
-			marginTop: 16,
-			marginBottom: 8,
-			paddingHorizontal: 14,
-			paddingVertical: 8,
-			borderRadius: 18,
-			borderWidth: StyleSheet.hairlineWidth,
-			borderColor: colors.border,
-		},
-		forkButtonText: { fontSize: 13, color: colors.textSecondary },
 		pendingWrap: { alignItems: "center", paddingBottom: 8 },
 		pendingBarText: {
 			borderRadius: 14,

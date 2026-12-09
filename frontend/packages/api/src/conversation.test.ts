@@ -1,28 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { conversationFinished } from "./conversation";
+import { forkBeforeAt, isTurnFinal } from "./conversation";
 import type { Message } from "./types";
 
-const reply = (finish?: string): Message => ({
-	id: "msg_1",
+const ask = (id: string): Message => ({ id, role: "user", text: "q" });
+const reply = (id: string, finish?: string): Message => ({
+	id,
 	role: "assistant",
-	text: "hi",
+	text: "a",
 	finish,
 });
-const ask = (): Message => ({ id: "msg_2", role: "user", text: "next" });
+const idle = (id: string): Message => ({ id, role: "idle", outcome: "succeeded" });
 
-describe("conversationFinished", () => {
-	it("跑完的助手回复才算结束", () => {
-		expect(conversationFinished([ask(), reply("stop")])).toBe(true);
-		expect(conversationFinished([ask()])).toBe(false);
-		expect(conversationFinished([ask(), reply()])).toBe(false);
+describe("isTurnFinal", () => {
+	it("只有结束的助手回复算一轮对话", () => {
+		expect(isTurnFinal(reply("msg_1", "stop"))).toBe(true);
+		expect(isTurnFinal(reply("msg_1", "length"))).toBe(true);
+		expect(isTurnFinal(reply("msg_1", "tool-calls"))).toBe(false);
+		expect(isTurnFinal(reply("msg_1"))).toBe(false);
+		expect(isTurnFinal(ask("msg_1"))).toBe(false);
+	});
+});
+
+describe("forkBeforeAt", () => {
+	it("取下一条实质消息作为边界，包含这一轮", () => {
+		const messages = [ask("msg_1"), reply("msg_2", "stop"), ask("msg_3"), reply("msg_4", "stop")];
+		expect(forkBeforeAt(messages, 1)).toBe("msg_3");
+		expect(forkBeforeAt(messages, 3)).toBeUndefined();
 	});
 
-	it("忽略执行状态行", () => {
-		expect(conversationFinished([ask(), reply("stop"), { id: "idle", role: "idle" }])).toBe(true);
-		expect(conversationFinished([{ id: "idle", role: "idle" }])).toBe(false);
-	});
-
-	it("空会话不算结束", () => {
-		expect(conversationFinished([])).toBe(false);
+	it("跳过执行状态行", () => {
+		const messages = [ask("msg_1"), reply("msg_2", "stop"), idle("msg_3"), ask("msg_4")];
+		expect(forkBeforeAt(messages, 1)).toBe("msg_4");
 	});
 });
