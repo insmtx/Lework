@@ -1,9 +1,10 @@
 "use client";
 
+import { Button } from "@lework/ui/components/ui/button";
 import { Switch } from "@lework/ui/components/ui/switch";
 import { cn } from "@lework/ui/lib/utils";
-import { Moon, Sun } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { Check, Copy, Moon, Sun } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
 	CODE_BLOCK_THEME_EVENT,
@@ -20,6 +21,15 @@ type CodeBlockProps = {
 
 export function CodeBlock({ children, className, containerClassName }: CodeBlockProps) {
 	const [theme, setTheme] = useState<CodeBlockTheme>("light");
+	const [copied, setCopied] = useState(false);
+	const preRef = useRef<HTMLPreElement>(null);
+
+	const copyCode = async () => {
+		// 只取渲染后的文本，复制结果自然不含 Markdown 的 ``` 围栏。
+		await navigator.clipboard.writeText(preRef.current?.textContent ?? "");
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1500);
+	};
 
 	useEffect(() => {
 		const sync = () => setTheme(readCodeBlockTheme());
@@ -75,6 +85,18 @@ export function CodeBlock({ children, className, containerClassName }: CodeBlock
 					isDark ? "text-slate-400" : "text-slate-500",
 				)}
 			>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					className={cn(
+						"size-[26px]",
+						copied ? "text-green-500" : "text-slate-400 hover:text-slate-600",
+					)}
+					aria-label={copied ? "已复制代码" : "复制代码"}
+					onClick={copyCode}
+				>
+					{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+				</Button>
 				<Sun
 					aria-hidden
 					className={cn("size-3.5 shrink-0", isDark ? "text-slate-400" : "text-amber-500")}
@@ -95,6 +117,7 @@ export function CodeBlock({ children, className, containerClassName }: CodeBlock
 				/>
 			</div>
 			<pre
+				ref={preRef}
 				className={cn(
 					"m-0 overflow-x-auto p-3 pt-0 text-[13px] leading-6",
 					isDark ? "text-slate-100" : "text-slate-800",

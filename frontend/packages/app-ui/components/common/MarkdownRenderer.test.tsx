@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CODE_BLOCK_THEME_STORAGE_KEY } from "./codeBlockTheme";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -68,6 +68,29 @@ const answer = 42;
 		);
 		expect(screen.getByRole("switch", { name: "切换为暗色代码块" })).toBeInTheDocument();
 		expect(screen.getByText("const answer = 42;")).toBeInTheDocument();
+	});
+
+	it("copies code without the markdown fences", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText },
+		});
+
+		render(
+			<MarkdownRenderer
+				content={`\`\`\`ts
+const answer = 42;
+\`\`\``}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "复制代码" }));
+
+		expect(writeText).toHaveBeenCalledWith("const answer = 42;\n");
+		await waitFor(() => {
+			expect(screen.getByRole("button", { name: "已复制代码" })).toBeInTheDocument();
+		});
 	});
 
 	it("shares code theme across separate replies", () => {

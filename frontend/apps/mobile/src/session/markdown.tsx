@@ -1,17 +1,14 @@
+import { resolveFileLink } from "@lework/api";
+import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { memo, useCallback, useMemo } from "react";
-import { StyleSheet } from "react-native";
-import Markdown, { renderRules } from "react-native-markdown-display";
-
+import { memo, useCallback, useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Markdown, { type RenderRules, renderRules } from "react-native-markdown-display";
 import { fileRoute } from "../config";
 import { type ColorScheme, darkTheme, lightTheme, type Theme } from "../theme/theme";
 import { useFontScale } from "../theme/use-theme";
-import { resolveFileLink } from "@lework/api";
 import { withFilePathLinks } from "./path-link-rules";
 import { withSelectableText } from "./selectable-rules";
-
-// 长按选中复制：正文里的文本节点都来自默认规则，统一补 selectable。
-const selectableRules = withSelectableText(renderRules);
 
 /**
  * createMarkdownStyles 把主题色板映射成 Markdown 样式。
@@ -96,12 +93,22 @@ function createMarkdownStyles(theme: Theme, scale: number) {
 			fontSize: size(12),
 			lineHeight: size(18),
 			color: colors.codeText,
-			backgroundColor: colors.codeBackground,
-			borderWidth: 0,
-			borderRadius: 8,
-			padding: 10,
-			marginVertical: 4,
+			paddingHorizontal: 10,
+			paddingTop: 4,
+			paddingBottom: 10,
 		},
+		fenceBlock: {
+			backgroundColor: colors.codeBackground,
+			borderRadius: 8,
+			marginVertical: 4,
+			overflow: "hidden",
+		},
+		fenceCopyBar: {
+			alignItems: "flex-end",
+			paddingHorizontal: 10,
+			paddingTop: 6,
+		},
+		fenceCopy: { fontSize: size(12), color: colors.textSecondary },
 		code_block: {
 			fontFamily: "monospace",
 			fontSize: size(12),
@@ -136,6 +143,57 @@ function markdownStyles(scheme: ColorScheme, scale: number) {
 	return styles;
 }
 
+// markdown-it 的代码内容自带结尾换行；复制时去掉，粘进终端不会直接执行。
+function codeText(content: string): string {
+	return content.endsWith("\n") ? content.slice(0, -1) : content;
+}
+
+/**
+ * CopyableCode 在代码块右上角给一个复制入口。
+ *
+ * 复制的是解析后的代码文本，不含 Markdown 的 ``` 围栏。移动端没有悬浮按钮，
+ * 按钮常驻在代码块顶部；代码本体仍可长按选中。
+ */
+function CopyableCode({
+	code,
+	styles,
+}: {
+	code: string;
+	styles: ReturnType<typeof createMarkdownStyles>;
+}) {
+	const [copied, setCopied] = useState(false);
+	const copy = async () => {
+		await Clipboard.setStringAsync(code);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1500);
+	};
+	return (
+		<View style={styles.fenceBlock}>
+			<Pressable
+				style={styles.fenceCopyBar}
+				onPress={copy}
+				accessibilityRole="button"
+				accessibilityLabel={copied ? "已复制代码" : "复制代码"}
+				hitSlop={8}
+			>
+				<Text style={styles.fenceCopy}>{copied ? "已复制" : "复制"}</Text>
+			</Pressable>
+			<Text selectable style={styles.fence}>
+				{code}
+			</Text>
+		</View>
+	);
+}
+
+const codeCopyRules: RenderRules = {
+	fence: (node, _children, _parents, styles) => (
+		<CopyableCode key={node.key} code={codeText(node.content)} styles={styles} />
+	),
+	code_block: (node, _children, _parents, styles) => (
+		<CopyableCode key={node.key} code={codeText(node.content)} styles={styles} />
+	),
+};
+
 /**
  * MarkdownBody 渲染助手回复的 Markdown。
  *
@@ -168,14 +226,14 @@ export const MarkdownBody = memo(function MarkdownBody({
 	);
 	// 先包裸路径再套 selectable：含路径的文本不能加 selectable，否则吞掉 onPress。
 	const rules = useMemo(() => {
-		if (!nodeID) return selectableRules;
+		// 代码块的复制入口替换默认 fence / code_block 规则。
+		const base: RenderRules = { ...renderRules, ...codeCopyRules };
+		if (!nodeID) return withSelectableText(base);
 		const resolve = (token: string) => {
 			const target = resolveFileLink(token, directory ?? "");
 			return target ? fileRoute(nodeID, target.directory, target.path) : null;
 		};
-		return withSelectableText(
-			withFilePathLinks(renderRules, resolve, (route) => router.push(route)),
-		);
+		return withSelectableText(withFilePathLinks(base, resolve, (route) => router.push(route)));
 	}, [nodeID, directory]);
 	return (
 		<Markdown style={markdownStyles(scheme, scale)} rules={rules} onLinkPress={onLinkPress}>
