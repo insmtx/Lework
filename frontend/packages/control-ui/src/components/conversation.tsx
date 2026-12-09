@@ -116,17 +116,29 @@ function MessageTurn({
 					</div>
 					<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
 				</div>
-				{onFork ? (
+				{message.text || onFork ? (
 					<div className="flex items-center gap-1">
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="在这条消息之前分叉"
-							title="从这条消息之前分叉"
-							onClick={() => onFork(message)}
-						>
-							<GitFork className="size-3.5" />
-						</Button>
+						{message.text ? (
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={copied ? "已复制" : "复制这条消息"}
+								onClick={copyMarkdown}
+							>
+								{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+							</Button>
+						) : null}
+						{onFork ? (
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label="在这条消息之前分叉"
+								title="从这条消息之前分叉"
+								onClick={() => onFork(message)}
+							>
+								<GitFork className="size-3.5" />
+							</Button>
+						) : null}
 					</div>
 				) : null}
 			</div>

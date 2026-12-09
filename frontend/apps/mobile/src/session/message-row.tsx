@@ -122,47 +122,45 @@ export const MessageRow = memo(function MessageRow({
 	return (
 		<View style={[styles.turn, isUser ? styles.userTurn : styles.assistantTurn]}>
 			{text ? (
-				isUser ? (
-					<View style={[styles.bubble, styles.userBubble]}>{body}</View>
-				) : (
-					<View style={styles.assistantRow}>
-						<View style={[styles.bubble, styles.assistantBubble]}>{body}</View>
-						{showSpeech ? (
-							<View style={styles.actions}>
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-									style={styles.actionButton}
-									onPress={copyMarkdown}
-								>
-									{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
-									<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
-								</Pressable>
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
-									style={styles.actionButton}
-									onPress={speech.toggle}
-								>
-									{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
-									<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
-								</Pressable>
-							</View>
-						) : null}
-					</View>
-				)
+				<View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
+					{body}
+				</View>
 			) : null}
-			{forkable ? (
-				<View style={isUser ? styles.forkRowEnd : styles.forkRowStart}>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel="从这条消息之前分叉会话"
-						style={styles.actionButton}
-						onPress={() => onFork?.(message)}
-					>
-						{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
-						<Text style={styles.actionIcon}>⑂</Text>
-					</Pressable>
+			{text !== "" || forkable ? (
+				<View style={styles.actions}>
+					{text ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={copied ? "已复制" : "复制这条消息"}
+							style={styles.actionButton}
+							onPress={copyMarkdown}
+						>
+							{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
+							<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
+						</Pressable>
+					) : null}
+					{showSpeech ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+							style={styles.actionButton}
+							onPress={speech.toggle}
+						>
+							{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
+							<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+						</Pressable>
+					) : null}
+					{forkable ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="从这条消息之前分叉会话"
+							style={styles.actionButton}
+							onPress={() => onFork?.(message)}
+						>
+							{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
+							<Text style={styles.actionIcon}>⑂</Text>
+						</Pressable>
+					) : null}
 				</View>
 			) : null}
 			{reasoning ? (
@@ -202,12 +200,9 @@ function createStyles(theme: Theme) {
 		userTurn: { alignItems: "flex-end" },
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
-		assistantRow: { flexDirection: "row", alignItems: "flex-end", gap: 6, maxWidth: "92%" },
-		actions: { alignItems: "center", gap: 2, paddingBottom: 6 },
+		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 		actionButton: { paddingHorizontal: 4, paddingVertical: 2 },
 		actionIcon: { fontSize: 14, color: colors.textMuted },
-		forkRowEnd: { alignSelf: "flex-end", paddingHorizontal: 4 },
-		forkRowStart: { alignSelf: "flex-start", paddingHorizontal: 4 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },
