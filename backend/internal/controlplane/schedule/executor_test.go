@@ -413,6 +413,37 @@ func TestRunDueCreatesNewSessionWhenMissing(t *testing.T) {
 	}
 }
 
+func TestRunDueCreatesNewSessionWhenArchived(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	n := addOnlineNode(t, st, "a", now)
+	addProjectIndex(t, st, "p1", n.ID, "/work/p1")
+	if err := st.AddNodeMember(ctx, store.NodeMember{NodeID: n.ID, UserID: "u1", Role: store.NodeRoleOwner}); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	_, _ = st.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", UserID: "u1", ProjectKey: "p1", Name: "检查", Instruction: "跑一下",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21,
+		Enabled: true, NodeID: n.ID, SessionID: "s1", NextRunAt: ptrTime(now.Add(-time.Minute)),
+	})
+	if err := st.SetPreferenceFor(ctx, "u1", sessionArchivedPrefix+n.ID+".s1", "1"); err != nil {
+		t.Fatalf("archive session: %v", err)
+	}
+	router := newFakeRouter()
+	router.set("session.list", []map[string]any{{"id": "s1", "running": false}})
+	e := NewExecutor(st, router, Config{Now: func() time.Time { return now }, HeartbeatTimeout: time.Minute})
+	if err := e.RunDue(ctx); err != nil {
+		t.Fatalf("run due: %v", err)
+	}
+	if got := router.count("session.create"); got != 1 {
+		t.Fatalf("create calls = %d, want 1", got)
+	}
+	if got := paramsString(t, router.lastParams("session.prompt"), "session_id"); got != "s2" {
+		t.Fatalf("prompt session = %q, want s2 (archived session must not be reused)", got)
+	}
+}
+
 func TestRunDueSkipsWhenNoTarget(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

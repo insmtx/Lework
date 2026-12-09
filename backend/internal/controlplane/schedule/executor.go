@@ -473,9 +473,30 @@ func (e *Executor) advance(ctx context.Context, sch store.Schedule, trigger stri
 	return nil
 }
 
-// ensureSession 选出一个能下发 prompt 的会话：空闲则复用，忙或已删除则新建。
+// sessionArchivedPrefix 与前端 frontend/packages/api/src/archive.ts 的
+// SESSION_ARCHIVED_PREFIX 保持一致。归档只是写在用户偏好里的逻辑标记，
+// OpenCode 的会话列表不会告诉我们，调度器只能按同一组键去查。
+const sessionArchivedPrefix = "session.archived."
+
+// sessionArchived 判断目标会话是否被该账号归档。读不到偏好按未归档处理：
+// 一次偏好查询失败不该阻断触发，也不该凭空新建会话。
+func (e *Executor) sessionArchived(ctx context.Context, sch store.Schedule, nodeID, sessionID string) bool {
+	if sch.UserID == "" || sessionID == "" {
+		return false
+	}
+	value, ok, err := e.st.GetPreferenceFor(ctx, sch.UserID, sessionArchivedPrefix+nodeID+"."+sessionID)
+	if err != nil {
+		logs.Warnf("schedule: read archived preference for %q: %v", sessionID, err)
+		return false
+	}
+	return ok && strings.TrimSpace(value) != ""
+}
+
+// ensureSession 选出一个能下发 prompt 的会话：空闲则复用，忙、已删除或已被
+// 用户归档则新建。
 //
-// 总是先列会话是为了确认它还在、而且当前没有任务在跑；列表失败说明节点不可
+// 归档会话在侧栏里被降级，继续往里写等于让提醒静默消失，所以宁可换一条新的；
+// 总是先列会话是为了确认它还在、而且当前没有任务在跑，列表失败说明节点不可
 // 达，当作这次触发失败，而不是盲目新建会话。
 func (e *Executor) ensureSession(ctx context.Context, sch store.Schedule, run store.ScheduleRun) (store.ScheduleRun, error) {
 	sessions, err := e.listSessions(ctx, run.NodeID, run.Directory)
@@ -484,7 +505,7 @@ func (e *Executor) ensureSession(ctx context.Context, sch store.Schedule, run st
 	}
 
 	reusable := ""
-	if run.SessionID != "" {
+	if run.SessionID != "" && !e.sessionArchived(ctx, sch, run.NodeID, run.SessionID) {
 		for _, s := range sessions {
 			if s.ID == run.SessionID && !s.Running {
 				reusable = run.SessionID
