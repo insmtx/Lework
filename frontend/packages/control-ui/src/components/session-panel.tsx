@@ -3,6 +3,7 @@
 import type { Catalog, PromptSkill } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
+import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
 import {
 	Archive,
@@ -17,7 +18,7 @@ import {
 	SquareTerminal,
 	Workflow,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
 import { useControlApi } from "../context";
 import {
@@ -122,6 +123,12 @@ export function SessionPanel({
 	const [fileRequest, setFileRequest] = useState<{ path: string; key: number } | null>(null);
 	const [localModel, setLocalModel] = useState<ModelRef | null>(null);
 	const [modelError, setModelError] = useState<string | null>(null);
+	const [editingTitle, setEditingTitle] = useState(false);
+	const [titleDraft, setTitleDraft] = useState("");
+	const [savingTitle, setSavingTitle] = useState(false);
+	const [titleError, setTitleError] = useState<string | null>(null);
+	const titleSavingRef = useRef(false);
+	const titleCancelRef = useRef(false);
 	const speechFocus = useSpeechFocus();
 	const { client } = useControlApi();
 
@@ -133,6 +140,9 @@ export function SessionPanel({
 	useEffect(() => {
 		setTab("conversation");
 		setFileRequest(null);
+		setEditingTitle(false);
+		setTitleError(null);
+		titleCancelRef.current = false;
 	}, [session?.id]);
 
 	// 点提示条跳回的可能就是当前会话：地址不变，只能靠这个信号切回对话页签。
@@ -189,6 +199,45 @@ export function SessionPanel({
 		}
 	};
 
+	const startTitleEdit = () => {
+		if (!session) return;
+		titleCancelRef.current = false;
+		setTitleDraft(session.title ?? "");
+		setEditingTitle(true);
+		setTitleError(null);
+	};
+
+	const cancelTitleEdit = () => {
+		titleCancelRef.current = true;
+		setEditingTitle(false);
+	};
+
+	const saveTitle = async () => {
+		if (titleCancelRef.current) {
+			titleCancelRef.current = false;
+			return;
+		}
+		if (!session || !node || titleSavingRef.current) return;
+		const next = titleDraft.trim();
+		if (!next || next === (session.title ?? "")) {
+			setEditingTitle(false);
+			return;
+		}
+		titleSavingRef.current = true;
+		setSavingTitle(true);
+		setTitleError(null);
+		try {
+			await client.renameSession(node.id, session.id, next);
+			setEditingTitle(false);
+			onRefresh();
+		} catch (caught) {
+			setTitleError(caught instanceof Error ? caught.message : "无法重命名会话");
+		} finally {
+			titleSavingRef.current = false;
+			setSavingTitle(false);
+		}
+	};
+
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			{nodeStyle ? (
@@ -210,9 +259,32 @@ export function SessionPanel({
 					) : null}
 					<div className="min-w-0 flex-1">
 						<div className="flex min-w-0 items-center gap-2">
-							<h1 className="min-w-0 truncate text-sm font-semibold">
-								{session.title || session.id}
-							</h1>
+							{editingTitle ? (
+								<Input
+									aria-label="会话标题"
+									autoFocus
+									value={titleDraft}
+									disabled={savingTitle}
+									onChange={(event) => setTitleDraft(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key === "Enter") void saveTitle();
+										if (event.key === "Escape") cancelTitleEdit();
+									}}
+									onBlur={() => void saveTitle()}
+									className="h-7 min-w-0 flex-1 text-sm font-semibold"
+								/>
+							) : (
+								<h1 className="min-w-0 truncate text-sm font-semibold">
+									<button
+										type="button"
+										onClick={startTitleEdit}
+										title="重命名会话"
+										className="max-w-full truncate text-left hover:underline"
+									>
+										{session.title || session.id}
+									</button>
+								</h1>
+							)}
 							<Badge
 								variant={node?.connected ? "secondary" : "outline"}
 								className="max-w-24 shrink-0 gap-1.5 truncate md:max-w-40"
@@ -242,6 +314,11 @@ export function SessionPanel({
 								/>
 							) : null}
 						</div>
+						{titleError ? (
+							<p role="alert" className="mt-1 text-[11px] font-medium text-destructive">
+								{titleError}
+							</p>
+						) : null}
 						<div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
 							<code className="truncate font-mono">{directory || "目录不可用"}</code>
 							<span className="shrink-0">·</span>

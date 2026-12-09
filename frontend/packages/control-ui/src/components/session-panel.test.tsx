@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../context";
 import { focusSpeechSource } from "../speech-focus";
@@ -170,5 +170,75 @@ describe("SessionPanel 归档", () => {
 		expect(button).toHaveAttribute("aria-pressed", "true");
 		fireEvent.click(button);
 		expect(onToggleArchived).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("SessionPanel 重命名", () => {
+	it("点击标题编辑，回车保存", async () => {
+		const renameSession = vi.fn().mockResolvedValue(undefined);
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		const input = screen.getByLabelText("会话标题");
+		fireEvent.change(input, { target: { value: "新标题" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+
+		await waitFor(() => expect(renameSession).toHaveBeenCalledWith("n1", "s1", "新标题"));
+		await waitFor(() => expect(screen.queryByLabelText("会话标题")).toBeNull());
+	});
+
+	it("空标题不提交，恢复原标题", async () => {
+		const renameSession = vi.fn();
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		fireEvent.change(screen.getByLabelText("会话标题"), { target: { value: "  " } });
+		fireEvent.blur(screen.getByLabelText("会话标题"));
+
+		expect(renameSession).not.toHaveBeenCalled();
+		expect(screen.getByText("旧标题")).toBeTruthy();
+	});
+
+	it("未命名会话显示 id，编辑框从空开始", () => {
+		const renameSession = vi.fn();
+		renderPanel({ id: "s1", directory: "/repo" }, false, { client: { renameSession } });
+
+		fireEvent.click(screen.getByRole("button", { name: "s1" }));
+
+		expect(screen.getByLabelText("会话标题")).toHaveValue("");
+	});
+
+	it("保存失败保留输入并显示错误", async () => {
+		const renameSession = vi.fn().mockRejectedValue(new Error("boom"));
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		const input = screen.getByLabelText("会话标题");
+		fireEvent.change(input, { target: { value: "新标题" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+
+		expect(await screen.findByText("boom")).toBeTruthy();
+		expect(screen.getByLabelText("会话标题")).toHaveValue("新标题");
+	});
+
+	it("回车后失焦只提交一次", async () => {
+		const renameSession = vi.fn().mockResolvedValue(undefined);
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		const input = screen.getByLabelText("会话标题");
+		fireEvent.change(input, { target: { value: "新标题" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		fireEvent.blur(input);
+
+		await waitFor(() => expect(renameSession).toHaveBeenCalledTimes(1));
 	});
 });
