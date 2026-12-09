@@ -2,14 +2,23 @@
 
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { Archive, ArchiveRestore, FolderGit2, Inbox, Loader2, RefreshCw } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import {
+	Archive,
+	ArchiveRestore,
+	FolderGit2,
+	Inbox,
+	Loader2,
+	Pencil,
+	RefreshCw,
+} from "lucide-react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { engineLabel, sessionEngine } from "../engines";
 import { nodeColorStyle } from "../node-colors";
 import { projectDisplayName, type SessionRef, sessionKey } from "../projects/model";
 import { sessionStateClass } from "../session-state";
 import { buildSidebarGroups, formatRelativeTime } from "../sidebar/model";
 import type { NodeView, ProjectSummary, SessionState } from "../types";
+import { SessionRenameDialog, type SessionRenameTarget } from "./session-rename-dialog";
 
 export interface SessionSidebarProps {
 	projects: ProjectSummary[];
@@ -66,6 +75,7 @@ export function SessionSidebar({
 		selectedNodeID !== null && selectedSessionID !== null
 			? sessionKey(selectedNodeID, selectedSessionID)
 			: null;
+	const [renameTarget, setRenameTarget] = useState<SessionRenameTarget | null>(null);
 	const { groups, ungrouped } = buildSidebarGroups(
 		projects,
 		sessions,
@@ -166,6 +176,21 @@ export function SessionSidebar({
 								)}
 							</Button>
 						) : null}
+						<Button
+							size="icon-xs"
+							variant="ghost"
+							className="shrink-0"
+							aria-label={`重命名会话 ${ref.session.title || ref.session.id}`}
+							onClick={() =>
+								setRenameTarget({
+									nodeID: ref.nodeID,
+									sessionID: ref.session.id,
+									title: ref.session.title ?? "",
+								})
+							}
+						>
+							<Pencil className="size-3.5" />
+						</Button>
 					</div>
 				</div>
 			);
@@ -239,6 +264,14 @@ export function SessionSidebar({
 					</section>
 				) : null}
 			</div>
+
+			{renameTarget ? (
+				<SessionRenameDialog
+					target={renameTarget}
+					onClose={() => setRenameTarget(null)}
+					onSaved={onRefresh}
+				/>
+			) : null}
 		</aside>
 	);
 }

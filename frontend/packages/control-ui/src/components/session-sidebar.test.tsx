@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ControlApiProvider } from "../context";
 import type { NodeView, ProjectSummary, Session } from "../types";
 import { SessionSidebar } from "./session-sidebar";
 
@@ -196,5 +197,20 @@ describe("SessionSidebar", () => {
 		const root = container.querySelector("aside");
 		expect(root?.className ?? "").not.toContain("md:w-80");
 		expect(root?.className ?? "").not.toContain("bg-[var(--lework-sidebar-bg)]/50");
+	});
+
+	it("行尾铅笔打开重命名弹窗并刷新列表", async () => {
+		const renameSession = vi.fn().mockResolvedValue(undefined);
+		const onRefresh = vi.fn();
+		render(
+			<ControlApiProvider client={{ renameSession } as never}>
+				{sidebar({ onRefresh })}
+			</ControlApiProvider>,
+		);
+		fireEvent.click(screen.getByLabelText("重命名会话 修复登录"));
+		fireEvent.change(screen.getByLabelText("会话标题"), { target: { value: "新标题" } });
+		fireEvent.click(screen.getByText("保存"));
+		await waitFor(() => expect(renameSession).toHaveBeenCalledWith("n1", "s1", "新标题"));
+		expect(onRefresh).toHaveBeenCalled();
 	});
 });
