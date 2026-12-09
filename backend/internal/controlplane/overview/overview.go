@@ -201,7 +201,7 @@ func (i *Index) Apply(ev event.Event) {
 		}
 		sess.pendingCount = len(sess.pending)
 		if len(sess.pending) == 0 && sess.pendingFormCount == 0 {
-			sess.state = StateRunning
+			sess.state = stateAfterPendingCleared(sess.state)
 		}
 
 	case "form.created":
@@ -217,7 +217,7 @@ func (i *Index) Apply(ev event.Event) {
 		}
 		sess.pendingFormCount = len(sess.forms)
 		if len(sess.pending) == 0 && sess.pendingFormCount == 0 {
-			sess.state = StateRunning
+			sess.state = stateAfterPendingCleared(sess.state)
 		}
 
 	case "session.execution.started":
@@ -261,6 +261,17 @@ func (i *Index) Apply(ev event.Event) {
 	}
 
 	i.pruneLocked(at)
+}
+
+// stateAfterPendingCleared 在最后一个待审批/表单被处理后决定新状态。
+//
+// 只有等待态可以回到 running：迟到的回复/取消事件不能把已经结束的
+// idle/error 复活，否则总览会永久显示“正在执行”。
+func stateAfterPendingCleared(current State) State {
+	if current == StateIdle || current == StateError {
+		return current
+	}
+	return StateRunning
 }
 
 // applySnapshot 用 owner 的整节点快照替换该节点的全部投影。

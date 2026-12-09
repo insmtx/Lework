@@ -99,6 +99,21 @@ describe("applyEvent", () => {
 		expect(sessionOf(state.nodes)?.state).toBe("error");
 	});
 
+	it("结束后迟到的审批回复或表单取消不把 idle/error 复活成 running", () => {
+		let state = applyEvent(createOverviewState(base), asked("perm_1"));
+		state = applyEvent(state, event({ type: "session.execution.succeeded" }));
+		state = applyEvent(state, event({ type: "permission.replied", data: { id: "perm_1" } }));
+		expect(sessionOf(state.nodes)?.state).toBe("idle");
+
+		let failed = applyEvent(createOverviewState(base), formEvent({}));
+		failed = applyEvent(failed, event({ type: "session.execution.failed" }));
+		failed = applyEvent(
+			failed,
+			formEvent({ type: "form.cancelled", data: { id: "frm_1", sessionID: "ses_1" } }),
+		);
+		expect(sessionOf(failed.nodes)?.state).toBe("error");
+	});
+
 	it("新一轮执行开始把 idle/error 拉回 running", () => {
 		let state = applyEvent(
 			createOverviewState(base),

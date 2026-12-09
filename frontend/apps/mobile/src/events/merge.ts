@@ -169,6 +169,17 @@ function applyState(session: OverviewSession, type: string): SessionState {
 	}
 }
 
+/**
+ * stateAfterPendingCleared 在最后一个待审批/表单处理后决定状态。
+ *
+ * 只有等待态可以回到 running：迟到的回复/取消不能把已经结束的 idle/error
+ * 复活，否则列表会永久显示“运行中”。
+ */
+export function stateAfterPendingCleared(state: SessionState | null): SessionState {
+	if (state === "idle" || state === "error" || state === "offline") return state;
+	return "running";
+}
+
 // applyEvent 把一个事件并入快照。返回新的 state，不修改入参。
 export function applyEvent(state: OverviewState, event: ControlEvent): OverviewState {
 	if (event.type === RESYNC_EVENT) {
@@ -267,7 +278,7 @@ export function applyEvent(state: OverviewState, event: ControlEvent): OverviewS
 			session.state =
 				session.pending_permissions + (session.pending_forms ?? 0) > 0
 					? "waiting_permission"
-					: "running";
+					: stateAfterPendingCleared(session.state);
 			break;
 		}
 
@@ -287,7 +298,7 @@ export function applyEvent(state: OverviewState, event: ControlEvent): OverviewS
 			if (formID) delete seen[formKey(event.node_id, event.session_id, formID)];
 			session.pending_forms = Math.max(0, (session.pending_forms ?? 0) - 1);
 			if (session.pending_permissions + session.pending_forms <= 0) {
-				session.state = "running";
+				session.state = stateAfterPendingCleared(session.state);
 			}
 			break;
 		}

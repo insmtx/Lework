@@ -17,7 +17,7 @@ import {
 	type LiveBuffer,
 	mergeSnapshot,
 } from "../events/live-buffer";
-import { isResyncEvent } from "../events/merge";
+import { isResyncEvent, stateAfterPendingCleared } from "../events/merge";
 import { needsRefetch } from "../events/structural";
 import { useControlEvents } from "../events/use-control-events";
 import type { Settings } from "../settings/settings";
@@ -114,6 +114,13 @@ export function useSession(
 		formsRef.current = next;
 		setFormsState(next);
 	}, []);
+	// syncPendingState 在审批/表单数量变化后同步状态点：仍有待处理就等待，
+	// 否则只有等待态回到 running；迟到事件不能把已结束的会话复活。
+	const syncPendingState = useCallback((pending: number) => {
+		setState((previous) =>
+			pending > 0 ? "waiting_permission" : stateAfterPendingCleared(previous),
+		);
+	}, []);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
@@ -203,16 +210,14 @@ export function useSession(
 			if (event.type.startsWith("form.")) {
 				const next = mergeForm(formsRef.current, event);
 				setForms(next);
-				setState(
-					next.length + permissionsRef.current.length > 0 ? "waiting_permission" : "running",
-				);
+				syncPendingState(next.length + permissionsRef.current.length);
 			}
 
 			if (permissionEvent) {
 				const next = mergePermission(permissionsRef.current, event);
 				setPermissions(next);
 				// 审批与表单任一仍待处理，状态点就必须继续显示等待。
-				setState(next.length + formsRef.current.length > 0 ? "waiting_permission" : "running");
+				syncPendingState(next.length + formsRef.current.length);
 			}
 
 			switch (event.type) {
@@ -304,9 +309,9 @@ export function useSession(
 			}
 			const next = formsRef.current.filter((form) => form.id !== formID);
 			setForms(next);
-			setState(next.length + permissionsRef.current.length > 0 ? "waiting_permission" : "running");
+			syncPendingState(next.length + permissionsRef.current.length);
 		},
-		[client, nodeID, sessionID, loadForms, setForms],
+		[client, nodeID, sessionID, loadForms, setForms, syncPendingState],
 	);
 
 	const cancelForm = useCallback(
@@ -320,9 +325,9 @@ export function useSession(
 			}
 			const next = formsRef.current.filter((form) => form.id !== formID);
 			setForms(next);
-			setState(next.length + permissionsRef.current.length > 0 ? "waiting_permission" : "running");
+			syncPendingState(next.length + permissionsRef.current.length);
 		},
-		[client, nodeID, sessionID, loadForms, setForms],
+		[client, nodeID, sessionID, loadForms, setForms, syncPendingState],
 	);
 
 	const send = useCallback(

@@ -664,6 +664,35 @@ func TestExecutionEndClearsSessionForms(t *testing.T) {
 	}
 }
 
+// TestLatePendingReplyKeepsTerminalState 固化：执行结束后迟到的审批回复/表单取消
+// 不能把会话从 idle/error 复活成 running，否则总览会永久显示“正在执行”。
+func TestLatePendingReplyKeepsTerminalState(t *testing.T) {
+	at := time.Now()
+	perm, _ := json.Marshal(map[string]string{"id": "perm_1"})
+
+	t.Run("permission", func(t *testing.T) {
+		idx := NewIndex()
+		idx.Apply(event.Event{NodeID: "node_1", SessionID: "ses_1", Type: "permission.asked", Data: perm, Time: at})
+		idx.Apply(event.Event{NodeID: "node_1", SessionID: "ses_1", Type: "session.execution.interrupted", Time: at.Add(time.Second)})
+		idx.Apply(event.Event{NodeID: "node_1", SessionID: "ses_1", Type: "permission.replied", Data: perm, Time: at.Add(2 * time.Second)})
+
+		if got := idx.Snapshot()[0].Sessions[0].State; got != StateIdle {
+			t.Fatalf("state = %q, want idle after a late permission reply", got)
+		}
+	})
+
+	t.Run("form", func(t *testing.T) {
+		idx := NewIndex()
+		idx.Apply(formEvent("node_1", "ses_1", "form.created", "frm_1"))
+		idx.Apply(event.Event{NodeID: "node_1", SessionID: "ses_1", Type: "session.execution.failed", Time: at.Add(time.Second)})
+		idx.Apply(formEvent("node_1", "ses_1", "form.cancelled", "frm_1"))
+
+		if got := idx.Snapshot()[0].Sessions[0].State; got != StateError {
+			t.Fatalf("state = %q, want error after a late form cancel", got)
+		}
+	})
+}
+
 func TestApplyTracksGlobalFormsWithoutSession(t *testing.T) {
 	idx := NewIndex()
 	idx.Apply(formEvent("node_1", "global", "form.created", "frm_1"))
