@@ -43,6 +43,7 @@ function renderPanel(
 		client?: unknown;
 		archived?: boolean;
 		onToggleArchived?: () => void;
+		onRefresh?: () => void;
 	} = {},
 ) {
 	render(
@@ -61,7 +62,7 @@ function renderPanel(
 				onSubmitForm={noop}
 				onCancelForm={noop}
 				onResolvePermission={noop}
-				onRefresh={() => undefined}
+				onRefresh={extra.onRefresh ?? (() => undefined)}
 				hasOlder={false}
 				loadingOlder={false}
 				onLoadOlder={noop}
@@ -240,5 +241,50 @@ describe("SessionPanel 重命名", () => {
 		fireEvent.blur(input);
 
 		await waitFor(() => expect(renameSession).toHaveBeenCalledTimes(1));
+	});
+
+	it("失焦且有变化时保存并刷新", async () => {
+		const renameSession = vi.fn().mockResolvedValue(undefined);
+		const onRefresh = vi.fn();
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+			onRefresh,
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		const input = screen.getByLabelText("会话标题");
+		fireEvent.change(input, { target: { value: "新标题" } });
+		fireEvent.blur(input);
+
+		await waitFor(() => expect(renameSession).toHaveBeenCalledWith("n1", "s1", "新标题"));
+		expect(onRefresh).toHaveBeenCalled();
+	});
+
+	it("标题没变化时失焦不提交", async () => {
+		const renameSession = vi.fn();
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		fireEvent.blur(screen.getByLabelText("会话标题"));
+
+		expect(renameSession).not.toHaveBeenCalled();
+		expect(screen.getByText("旧标题")).toBeTruthy();
+	});
+
+	it("Esc 取消不提交", async () => {
+		const renameSession = vi.fn();
+		renderPanel({ id: "s1", title: "旧标题", directory: "/repo" }, false, {
+			client: { renameSession },
+		});
+
+		fireEvent.click(screen.getByText("旧标题"));
+		const input = screen.getByLabelText("会话标题");
+		fireEvent.change(input, { target: { value: "新标题" } });
+		fireEvent.keyDown(input, { key: "Escape" });
+
+		expect(renameSession).not.toHaveBeenCalled();
+		expect(screen.getByText("旧标题")).toBeTruthy();
 	});
 });

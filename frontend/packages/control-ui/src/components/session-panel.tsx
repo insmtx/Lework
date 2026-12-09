@@ -129,6 +129,8 @@ export function SessionPanel({
 	const [titleError, setTitleError] = useState<string | null>(null);
 	const titleSavingRef = useRef(false);
 	const titleCancelRef = useRef(false);
+	// 面板跨会话复用：旧会话的请求晚失败时不能把错误写到新会话上。
+	const liveSessionRef = useRef<string | null>(null);
 	const speechFocus = useSpeechFocus();
 	const { client } = useControlApi();
 
@@ -143,6 +145,8 @@ export function SessionPanel({
 		setEditingTitle(false);
 		setTitleError(null);
 		titleCancelRef.current = false;
+		titleSavingRef.current = false;
+		liveSessionRef.current = session?.id ?? null;
 	}, [session?.id]);
 
 	// 点提示条跳回的可能就是当前会话：地址不变，只能靠这个信号切回对话页签。
@@ -226,15 +230,18 @@ export function SessionPanel({
 		titleSavingRef.current = true;
 		setSavingTitle(true);
 		setTitleError(null);
+		const targetID = session.id;
 		try {
-			await client.renameSession(node.id, session.id, next);
+			await client.renameSession(node.id, targetID, next);
+			if (liveSessionRef.current !== targetID) return;
 			setEditingTitle(false);
 			onRefresh();
 		} catch (caught) {
+			if (liveSessionRef.current !== targetID) return;
 			setTitleError(caught instanceof Error ? caught.message : "无法重命名会话");
 		} finally {
 			titleSavingRef.current = false;
-			setSavingTitle(false);
+			if (liveSessionRef.current === targetID) setSavingTitle(false);
 		}
 	};
 
@@ -262,9 +269,11 @@ export function SessionPanel({
 							{editingTitle ? (
 								<Input
 									aria-label="会话标题"
+									placeholder="会话标题"
 									autoFocus
 									value={titleDraft}
 									disabled={savingTitle}
+									onFocus={(event) => event.currentTarget.select()}
 									onChange={(event) => setTitleDraft(event.target.value)}
 									onKeyDown={(event) => {
 										if (event.key === "Enter") void saveTitle();

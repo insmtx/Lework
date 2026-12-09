@@ -53,7 +53,8 @@ export function SessionRenameDialog({
 		<Dialog
 			open
 			onOpenChange={(open) => {
-				if (!open) onClose();
+				// 保存中不接受关闭：卸载后失败结果无处显示，会静默丢掉错误。
+				if (!open && !busy) onClose();
 			}}
 		>
 			<DialogContent className="max-w-sm">
@@ -62,6 +63,7 @@ export function SessionRenameDialog({
 				</DialogHeader>
 				<Input
 					aria-label="会话标题"
+					placeholder="会话标题"
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					onKeyDown={(event) => {

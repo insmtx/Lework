@@ -466,13 +466,14 @@ export function ProjectView({
 												size="icon-xs"
 												variant="ghost"
 												aria-label="重命名会话"
-												onClick={() =>
+												onClick={() => {
+													setActionError(null);
 													setRenameTarget({
 														nodeID: ref.nodeID,
 														sessionID: ref.session.id,
 														title: ref.session.title ?? "",
-													})
-												}
+													});
+												}}
 											>
 												<Pencil className="size-3.5" />
 											</Button>
@@ -516,7 +517,7 @@ export function ProjectView({
 					</DialogHeader>
 					<p className="text-xs text-[var(--lework-text-muted)]">
 						删除后无法恢复，确定删除「
-						{deleteRef?.session.title ?? "未命名会话"}
+						{deleteRef?.session.title?.trim() || "未命名会话"}
 						」？
 					</p>
 					<DialogFooter>
