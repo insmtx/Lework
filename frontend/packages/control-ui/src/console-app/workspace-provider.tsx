@@ -364,7 +364,8 @@ export function ConsoleWorkspaceProvider({
 			if (
 				event.type === "session.created" ||
 				event.type === "session.updated" ||
-				event.type === "session.deleted"
+				event.type === "session.deleted" ||
+				event.type === "session.forked"
 			) {
 				if (sessionsTimer.current) clearTimeout(sessionsTimer.current);
 				sessionsTimer.current = setTimeout(workspaceRefresh, REFRESH_DEBOUNCE_MS);

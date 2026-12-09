@@ -4,7 +4,16 @@ import type { Catalog, PromptSkill } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
-import { Check, ChevronUp, Copy, Loader2, MessageSquare, Square, Volume2 } from "lucide-react";
+import {
+	Check,
+	ChevronUp,
+	Copy,
+	GitFork,
+	Loader2,
+	MessageSquare,
+	Square,
+	Volume2,
+} from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
 import { useDisplayPreferences } from "../display-preferences";
@@ -49,6 +58,8 @@ interface ConversationProps {
 	/** 会话目录；有目录且传入 onOpenFile 时，回复里的路径可点开。 */
 	directory?: string;
 	onOpenFile?: (path: string) => void;
+	/** 从这条消息之前分叉会话；不传则隐藏入口。 */
+	onFork?: (message: Message) => void;
 }
 
 // 内容列随窗口变宽：全屏/大屏上不再缩成居中的一小块，同时保留行宽上限。
@@ -69,6 +80,7 @@ function MessageTurn({
 	onOpenFile,
 	processDisplay,
 	toolDisplay,
+	onFork,
 }: {
 	message: Message;
 	nodeID: string;
@@ -77,6 +89,7 @@ function MessageTurn({
 	onOpenFile?: (path: string) => void;
 	processDisplay: "hidden" | "brief" | "full";
 	toolDisplay: "hidden" | "collapsed" | "expanded";
+	onFork?: (message: Message) => void;
 }) {
 	const canSpeak = message.role === "assistant" && Boolean(message.text);
 	const speech = useSpeech({
@@ -96,11 +109,24 @@ function MessageTurn({
 
 	if (message.role === "user") {
 		return (
-			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
-				<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
-					你
+			<div className="flex items-end justify-end gap-1">
+				{onFork ? (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="在这条消息之前分叉"
+						title="从这条消息之前分叉"
+						onClick={() => onFork(message)}
+					>
+						<GitFork className="size-3.5" />
+					</Button>
+				) : null}
+				<div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
+					<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
+						你
+					</div>
+					<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
 				</div>
-				<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
 			</div>
 		);
 	}
@@ -186,6 +212,19 @@ function MessageTurn({
 					</Button>
 				</div>
 			) : null}
+			{onFork ? (
+				<div className="flex items-center gap-1">
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="在这条消息之前分叉"
+						title="从这条消息之前分叉"
+						onClick={() => onFork(message)}
+					>
+						<GitFork className="size-3.5" />
+					</Button>
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -214,6 +253,7 @@ export function Conversation({
 	onLoadOlder,
 	directory,
 	onOpenFile,
+	onFork,
 }: ConversationProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
@@ -316,6 +356,7 @@ export function Conversation({
 								onOpenFile={onOpenFile}
 								processDisplay={prefs.processDisplay}
 								toolDisplay={prefs.toolDisplay}
+								onFork={onFork}
 							/>
 						))}
 					</div>

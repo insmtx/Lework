@@ -360,7 +360,12 @@ describe("applyEvent", () => {
 
 describe("isSessionListEvent", () => {
 	it("会话增改删要重拉侧栏列表", () => {
-		for (const type of ["session.created", "session.updated", "session.deleted"]) {
+		for (const type of [
+			"session.created",
+			"session.updated",
+			"session.deleted",
+			"session.forked",
+		]) {
 			expect(isSessionListEvent(event({ type }))).toBe(true);
 		}
 	});

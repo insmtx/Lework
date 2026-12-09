@@ -148,6 +148,13 @@ type ChildSessionLister interface {
 	ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error)
 }
 
+// SessionForker is implemented by backends that can fork a session's history.
+// Only OpenCode supports it today; dsh and codex stay off the shared
+// SessionBackend interface so they do not have to stub it.
+type SessionForker interface {
+	ForkSession(ctx context.Context, sessionID, before string) (opencode.Session, error)
+}
+
 // FormLister is implemented by backends that expose pending forms for a
 // session; form.list prefers it over the OpenCode client.
 type FormLister interface {

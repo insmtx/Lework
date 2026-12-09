@@ -740,6 +740,37 @@ func TestAPICreateSession(t *testing.T) {
 	})
 }
 
+// TestAPIForkSession 覆盖 fork 的 before 透传与能力缺口。
+func TestAPIForkSession(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNodeWithCapabilities("dev-box",
+		[]string{"session.list", "session.fork"})
+
+	got := replyOK(t, agent, conn, `{"id":"ses_fork","fork":{"sessionID":"ses_1","boundary":{"type":"before","messageID":"msg_2"}}}`)
+	httpRec := env.do(http.MethodPost, "/api/sessions/"+rec.ID+"/ses_1/fork",
+		`{"before":"msg_2"}`)
+	requireStatus(t, httpRec, http.StatusOK)
+	if body := strings.TrimSpace(httpRec.Body.String()); !strings.Contains(body, `"ses_fork"`) {
+		t.Fatalf("body = %q, want raw agent result", body)
+	}
+
+	frame := waitFrame(t, got)
+	if frame.Method != "session.fork" {
+		t.Fatalf("method = %q, want session.fork", frame.Method)
+	}
+	params := decodeParams(t, frame)
+	if params["session_id"] != "ses_1" || params["before"] != "msg_2" {
+		t.Fatalf("params = %v", params)
+	}
+
+	t.Run("capability missing", func(t *testing.T) {
+		oldEnv := newTestEnv(t, time.Second)
+		oldRec, _, _ := oldEnv.addNodeWithCapabilities("old-box", []string{"session.list"})
+		httpRec := oldEnv.do(http.MethodPost, "/api/sessions/"+oldRec.ID+"/ses_1/fork", `{}`)
+		requireErrorCode(t, httpRec, http.StatusConflict, "capability_unavailable")
+	})
+}
+
 // TestCreateSessionEngine 覆盖 engine 字段的透传与校验：缺省时保持旧行为
 // 不往 agent 发该字段，显式值原样透传，非法值在控制面直接拒绝。
 func TestCreateSessionEngine(t *testing.T) {

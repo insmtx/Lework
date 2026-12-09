@@ -59,6 +59,8 @@ export const MessageRow = memo(function MessageRow({
 	nodeID,
 	sessionID,
 	directory,
+	canFork = false,
+	onFork,
 }: {
 	message: Message;
 	/** 是否为本会话最后一条消息；最后一张工具卡片据此决定完成后的折叠时机。 */
@@ -67,6 +69,9 @@ export const MessageRow = memo(function MessageRow({
 	sessionID: string;
 	/** 会话工作目录：正文里相对文件链接按它解析。 */
 	directory: string;
+	/** 节点与会话引擎都支持时允许从这条消息之前分叉。 */
+	canFork?: boolean;
+	onFork?: (message: Message) => void;
 }) {
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
@@ -104,6 +109,7 @@ export const MessageRow = memo(function MessageRow({
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
+	const forkable = canFork && Boolean(onFork);
 
 	const body = markdown ? (
 		<MarkdownBody content={text} scheme={theme.scheme} nodeID={nodeID} directory={directory} />
@@ -146,6 +152,19 @@ export const MessageRow = memo(function MessageRow({
 					</View>
 				)
 			) : null}
+			{forkable ? (
+				<View style={isUser ? styles.forkRowEnd : styles.forkRowStart}>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="从这条消息之前分叉会话"
+						style={styles.actionButton}
+						onPress={() => onFork?.(message)}
+					>
+						{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
+						<Text style={styles.actionIcon}>⑂</Text>
+					</Pressable>
+				</View>
+			) : null}
 			{reasoning ? (
 				<ReasoningCard
 					message={message}
@@ -187,6 +206,8 @@ function createStyles(theme: Theme) {
 		actions: { alignItems: "center", gap: 2, paddingBottom: 6 },
 		actionButton: { paddingHorizontal: 4, paddingVertical: 2 },
 		actionIcon: { fontSize: 14, color: colors.textMuted },
+		forkRowEnd: { alignSelf: "flex-end", paddingHorizontal: 4 },
+		forkRowStart: { alignSelf: "flex-start", paddingHorizontal: 4 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },

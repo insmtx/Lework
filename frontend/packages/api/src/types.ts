@@ -122,6 +122,17 @@ export interface Session {
 	engine?: "opencode" | "dsh" | "codex";
 	/** 会话下一次生成使用的模型；老节点不返回。 */
 	model?: ModelRef | null;
+	/** 非空表示这个会话由另一个会话分叉而来；老节点不返回。 */
+	fork?: SessionFork | null;
+}
+
+/** SessionFork 记录分叉来源与分叉点（before/through 边界消息）。 */
+export interface SessionFork {
+	sessionID: string;
+	boundary: {
+		type: string;
+		messageID?: string;
+	};
 }
 
 /** NodeEngineStatus 是节点上单个引擎的运行状态（agent 已是 snake_case）。 */

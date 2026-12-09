@@ -1,5 +1,6 @@
 import {
 	attachmentNote,
+	type Message,
 	type ModelOption,
 	type ModelRef,
 	type PendingPermission,
@@ -37,7 +38,11 @@ import {
 } from "../../../src/composer/attachments";
 import { sessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
-import { findProjectForSession, projectDirectoryOnNode } from "../../../src/projects/model";
+import {
+	findProjectForSession,
+	nodeCanFork,
+	projectDirectoryOnNode,
+} from "../../../src/projects/model";
 import {
 	engineLabel,
 	hasAlwaysApproval,
@@ -259,6 +264,7 @@ export default function SessionScreen() {
 		markRead,
 		recentSessions,
 		sidebarLoading,
+		refreshSessions,
 	} = useAppShell();
 	const {
 		messages,
@@ -305,6 +311,27 @@ export default function SessionScreen() {
 	// 退回该节点上的检出路径。
 	const messageDirectory =
 		current?.directory || (project ? projectDirectoryOnNode(project, nodeID) : "");
+
+	// Fork 只在 OpenCode 引擎上出现；节点显式缺 session.fork 时隐藏。
+	const canFork =
+		current !== null &&
+		sessionEngine(current) === "opencode" &&
+		Boolean(projects.nodes.find((item) => item.id === nodeID && nodeCanFork(item)));
+
+	const forkAt = useCallback(
+		async (message: Message) => {
+			if (!settings) throw new Error("未连接");
+			setActionError(null);
+			try {
+				const created = await createClient(settings).forkSession(nodeID, sessionID, message.id);
+				refreshSessions();
+				router.push(sessionRoute(nodeID, created.id));
+			} catch (caught) {
+				setActionError(caught instanceof Error ? caught.message : "分叉失败");
+			}
+		},
+		[settings, nodeID, sessionID, refreshSessions],
+	);
 
 	const catalogClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
 	const { catalog } = useCatalog(
@@ -674,6 +701,8 @@ export default function SessionScreen() {
 									nodeID={nodeID}
 									sessionID={sessionID}
 									directory={messageDirectory}
+									canFork={canFork}
+									onFork={forkAt}
 								/>
 							</Fragment>
 						))

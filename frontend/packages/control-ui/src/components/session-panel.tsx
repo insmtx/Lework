@@ -73,6 +73,8 @@ interface SessionPanelProps {
 	hasOlder: boolean;
 	loadingOlder: boolean;
 	onLoadOlder: () => Promise<void>;
+	/** 从某条消息之前分叉会话；不传则隐藏入口。 */
+	onFork?: (message: Message) => void;
 	/** 离线时禁用发送、审批与中断。 */
 	offline?: boolean;
 	/** 当前会话是否已归档；与 onToggleArchived 成对出现。 */
@@ -110,6 +112,7 @@ export function SessionPanel({
 	hasOlder,
 	loadingOlder,
 	onLoadOlder,
+	onFork,
 	offline = false,
 	archived = false,
 	onToggleArchived,
@@ -359,6 +362,7 @@ export function SessionPanel({
 					onLoadOlder={onLoadOlder}
 					directory={directory}
 					onOpenFile={openFile}
+					onFork={onFork}
 				/>
 			) : activeTab === "diff" ? (
 				<DiffView nodeID={node?.id ?? ""} sessionID={session.id} directory={directory} />

@@ -56,6 +56,12 @@ type fakeOpenCode struct {
 	deleteCalls     int
 	deleteSessionID string
 
+	forkCalls     int
+	forkSessionID string
+	forkBefore    string
+	forkSession   opencode.Session
+	forkErr       error
+
 	messagesCalls     int
 	messagesSessionID string
 	messagesLimit     int
@@ -244,6 +250,13 @@ func (f *fakeOpenCode) DeleteSession(_ context.Context, sessionID string) error 
 	f.deleteCalls++
 	f.deleteSessionID = sessionID
 	return nil
+}
+
+func (f *fakeOpenCode) ForkSession(_ context.Context, sessionID, before string) (opencode.Session, error) {
+	f.forkCalls++
+	f.forkSessionID = sessionID
+	f.forkBefore = before
+	return f.forkSession, f.forkErr
 }
 
 func (f *fakeOpenCode) Prompt(
@@ -877,6 +890,27 @@ func TestSessionDeletePassesSessionID(t *testing.T) {
 	}
 	if oc.deleteCalls != 1 || oc.deleteSessionID != "ses_1" {
 		t.Fatalf("delete args = %#v", oc)
+	}
+}
+
+func TestSessionForkPassesBefore(t *testing.T) {
+	oc := &fakeOpenCode{forkSession: opencode.Session{ID: "ses_fork"}}
+	h := New(oc, fakeSupervisor{})
+
+	result, err := h.Handle(
+		context.Background(),
+		"session.fork",
+		json.RawMessage(`{"session_id":"ses_1","before":"msg_2"}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oc.forkCalls != 1 || oc.forkSessionID != "ses_1" || oc.forkBefore != "msg_2" {
+		t.Fatalf("fork args = %#v", oc)
+	}
+	session, ok := result.(opencode.Session)
+	if !ok || session.ID != "ses_fork" || session.Engine != "opencode" {
+		t.Fatalf("result = %#v", result)
 	}
 }
 

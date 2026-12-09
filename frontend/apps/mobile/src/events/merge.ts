@@ -31,7 +31,8 @@ export function isSessionListEvent(event: ControlEvent): boolean {
 	return (
 		event.type === "session.created" ||
 		event.type === "session.updated" ||
-		event.type === "session.deleted"
+		event.type === "session.deleted" ||
+		event.type === "session.forked"
 	);
 }
 

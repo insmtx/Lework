@@ -113,6 +113,7 @@ export interface ApiClient {
 	): Promise<Session>;
 	renameSession(node: string, session: string, title: string): Promise<unknown>;
 	deleteSession(node: string, session: string): Promise<unknown>;
+	forkSession(node: string, session: string, before?: string): Promise<Session>;
 	listMessages(
 		node: string,
 		session: string,
@@ -422,6 +423,15 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			request<unknown>(`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}`, {
 				method: "DELETE",
 			}),
+
+		forkSession: (node, session, before) =>
+			request<Session>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/fork`,
+				{
+					method: "POST",
+					body: JSON.stringify({ before }),
+				},
+			),
 
 		listMessages: async (node, session, cursor, limit) => {
 			// 老控制面把 agent 的数组直接透传；统一成 MessagePage，调用方只认一种形状。

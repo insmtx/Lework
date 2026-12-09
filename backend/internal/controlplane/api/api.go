@@ -192,6 +192,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/route", a.handleRouteTask)
 	a.nodeRoute(mux, "PATCH /api/sessions/{nodeID}/{sessionID}", a.handleRenameSession)
 	a.nodeRoute(mux, "DELETE /api/sessions/{nodeID}/{sessionID}", a.handleDeleteSession)
+	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/fork", a.handleForkSession)
 	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/messages", a.handleSessionMessages)
 	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/children", a.handleListSessionChildren)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/prompt", a.handleSessionPrompt)

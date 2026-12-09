@@ -256,6 +256,18 @@ func (c *Client) CreateSession(ctx context.Context, directory string) (Session, 
 	return session, nil
 }
 
+// ForkSession copies a session's history up to (but excluding) before into a
+// new session. An empty before copies the whole history. OpenCode owns the
+// boundary semantics; only the new session's fork metadata is read back.
+func (c *Client) ForkSession(ctx context.Context, sessionID, before string) (Session, error) {
+	var session Session
+	req := forkSessionRequest{Before: before}
+	if err := c.doData(ctx, http.MethodPost, sessionPath(sessionID)+"/fork", req, &session); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
 // Prompt admits text into a session asynchronously and returns the ID of the
 // admitted inbox item. Admission only means the prompt was queued; the reply
 // text must be read back with Messages once the session goes idle.
@@ -802,6 +814,11 @@ func (c *Client) Command(ctx context.Context, sessionID, name, text string) erro
 
 type renameSessionRequest struct {
 	Title string `json:"title"`
+}
+
+// forkSessionRequest mirrors POST /api/session/{id}/fork; before is optional.
+type forkSessionRequest struct {
+	Before string `json:"before,omitempty"`
 }
 
 // promptResponse is the admitted inbox item. Its ID is the admission identity

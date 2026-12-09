@@ -43,8 +43,12 @@ export function SessionRow({
 	onToggleArchived?: () => void;
 }) {
 	const styles = useThemedStyles(createStyles);
-	const { isUnread } = useAppShell();
+	const { isUnread, recentSessions } = useAppShell();
 	const unread = isUnread(session.updatedAt, nodeID, session.id);
+	// 来源会话可能已归档或不在快照里，解析不到标题时退回「会话」。
+	const forkParent = session.fork
+		? recentSessions.find((ref) => ref.session.id === session.fork?.sessionID)?.session.title
+		: undefined;
 	const meta = [projectName ?? "", nodeName ?? "", formatRelativeTime(session.updatedAt)]
 		.filter(Boolean)
 		.join(" · ");
@@ -72,6 +76,11 @@ export function SessionRow({
 				<Text style={[styles.title, archived && styles.titleArchived]} numberOfLines={1}>
 					{session.title || session.id}
 				</Text>
+				{session.fork ? (
+					<Text style={styles.forkMeta} numberOfLines={1}>
+						分叉自 {forkParent || "会话"}
+					</Text>
+				) : null}
 				<View style={styles.metaRow}>
 					<Text style={styles.meta} numberOfLines={1}>
 						{meta}
@@ -101,6 +110,7 @@ function createStyles(theme: Theme) {
 		body: { flex: 1, gap: 2, paddingVertical: 10, paddingRight: 4 },
 		title: { fontSize: 15, color: colors.text },
 		titleArchived: { color: colors.textMuted, textDecorationLine: "line-through" },
+		forkMeta: { fontSize: 11, color: colors.textMuted },
 		metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
 		meta: { flex: 1, fontSize: 12, color: colors.textMuted },
 	});

@@ -39,3 +39,15 @@ export function hasModelSelection(
 ): boolean {
 	return node?.capabilities?.includes("model.list") ?? false;
 }
+
+/**
+ * hasSessionFork 表示节点支持从历史消息分叉会话。
+ *
+ * 能力列表为空表示旧 agent 没上报，按「可能支持」处理；显式缺
+ * session.fork 时隐藏入口，避免用户点了才收到 409。
+ */
+export function hasSessionFork(node: Pick<NodeView, "capabilities"> | null | undefined): boolean {
+	const capabilities = node?.capabilities;
+	if (!capabilities || capabilities.length === 0) return true;
+	return capabilities.includes("session.fork");
+}

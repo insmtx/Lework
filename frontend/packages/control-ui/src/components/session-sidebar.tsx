@@ -85,6 +85,10 @@ export function SessionSidebar({
 			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
 			const archived = (markedArchivedOf ?? archivedOf)?.(ref.nodeID, ref.session.id) ?? false;
 			const unread = unreadOf?.(ref.nodeID, ref.session.id, ref.session.updatedAt) ?? false;
+			// 分叉来源可能已归档或不在当前快照里，解析不到标题时退回「会话」。
+			const forkParent = ref.session.fork
+				? sessions.find((item) => item.session.id === ref.session.fork?.sessionID)?.session.title
+				: undefined;
 			return (
 				<div
 					key={rowKey}
@@ -120,6 +124,11 @@ export function SessionSidebar({
 										/>
 									) : null}
 								</span>
+								{ref.session.fork ? (
+									<span className="block truncate text-[11px] text-muted-foreground">
+										分叉自 {forkParent || "会话"}
+									</span>
+								) : null}
 								<span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
 									<span
 										className={cn(

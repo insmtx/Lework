@@ -119,6 +119,18 @@ export function nodeCanCreateProject(node: {
 	return node.capabilities.includes("project.create");
 }
 
+/**
+ * nodeCanFork 判断节点能否从历史消息分叉会话。
+ *
+ * 与新建会话同一条兼容策略：能力列表为空表示旧 agent 没上报，先展示入口，
+ * 调用失败再提示升级；显式缺 session.fork 则隐藏。
+ */
+export function nodeCanFork(node: { connected: boolean; capabilities?: string[] }): boolean {
+	if (!node.connected) return false;
+	if (!node.capabilities || node.capabilities.length === 0) return true;
+	return node.capabilities.includes("session.fork");
+}
+
 export interface InboxResolution {
 	project: ProjectSummary | null;
 	nodeID: string | null;

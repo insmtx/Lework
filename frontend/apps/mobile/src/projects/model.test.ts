@@ -6,6 +6,7 @@ import {
 	isPathPrefix,
 	nodeCanCreateProject,
 	nodeCanCreateSession,
+	nodeCanFork,
 	orderProjects,
 	projectDirectoryOnNode,
 	projectKeyOf,
@@ -462,6 +463,22 @@ describe("nodeCanCreateProject", () => {
 		expect(
 			nodeCanCreateProject({ connected: true, capabilities: ["session.create", "project.create"] }),
 		).toBe(true);
+	});
+});
+
+describe("nodeCanFork", () => {
+	it("离线节点不能分叉", () => {
+		expect(nodeCanFork({ connected: false, capabilities: ["session.fork"] })).toBe(false);
+	});
+
+	it("能力列表为空按旧 agent 处理，仍然尝试", () => {
+		expect(nodeCanFork({ connected: true })).toBe(true);
+		expect(nodeCanFork({ connected: true, capabilities: [] })).toBe(true);
+	});
+
+	it("声明了能力但缺少 session.fork 时不展示入口", () => {
+		expect(nodeCanFork({ connected: true, capabilities: ["session.create"] })).toBe(false);
+		expect(nodeCanFork({ connected: true, capabilities: ["session.fork"] })).toBe(true);
 	});
 });
 

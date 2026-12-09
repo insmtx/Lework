@@ -30,6 +30,11 @@ type sessionRenameRequest struct {
 	Title string `json:"title"`
 }
 
+// sessionForkRequest 是 POST .../fork 的请求体；before 为空表示复制全部历史。
+type sessionForkRequest struct {
+	Before string `json:"before,omitempty"`
+}
+
 // promptSkill 是请求体里的技能引用，与 OpenCode V2 的 skills 字段同形。
 type promptSkill struct {
 	ID string `json:"id"`
@@ -77,6 +82,8 @@ type sessionView struct {
 	Running    bool            `json:"running,omitempty"`
 	Engine     string          `json:"engine,omitempty"`
 	Model      json.RawMessage `json:"model,omitempty"`
+	// Fork 由 agent 透传新会话的分叉来源；老 agent 不返回。
+	Fork json.RawMessage `json:"fork,omitempty"`
 }
 
 // annotateProjectKeys 用项目索引给会话补 project_key；无法解析的会话留空，
@@ -126,6 +133,11 @@ type sessionRenameParams struct {
 
 type sessionDeleteParams struct {
 	SessionID string `json:"session_id"`
+}
+
+type sessionForkParams struct {
+	SessionID string `json:"session_id"`
+	Before    string `json:"before,omitempty"`
 }
 
 type sessionPromptParams struct {
@@ -427,6 +439,41 @@ func (a *API) handleRenameSession(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	result, err := a.callAgent(r.Context(), r.PathValue("nodeID"), "session.delete",
 		sessionDeleteParams{SessionID: r.PathValue("sessionID")})
+	if err != nil {
+		a.writeAgentError(w, err)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, result)
+}
+
+// handleForkSession 从某条消息之前分叉会话；控制面只透传 before 与结果。
+func (a *API) handleForkSession(w http.ResponseWriter, r *http.Request) {
+	var req sessionForkRequest
+	if err := decodeRequest(w, r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request body")
+		return
+	}
+	nodeID := r.PathValue("nodeID")
+	view, ok, err := a.findNode(r.Context(), nodeID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "node not found")
+		return
+	}
+	if !supportsMethod(view, "session.fork") {
+		writeAPIError(w, http.StatusConflict, "capability_unavailable",
+			"node agent does not support session.fork")
+		return
+	}
+
+	result, err := a.callAgent(r.Context(), nodeID, "session.fork",
+		sessionForkParams{
+			SessionID: r.PathValue("sessionID"),
+			Before:    strings.TrimSpace(req.Before),
+		})
 	if err != nil {
 		a.writeAgentError(w, err)
 		return

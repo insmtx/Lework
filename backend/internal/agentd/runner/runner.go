@@ -244,6 +244,7 @@ func Capabilities() []string {
 		"session.create",
 		"session.rename",
 		"session.delete",
+		"session.fork",
 		"session.prompt",
 		"session.command",
 		"catalog.list",

@@ -138,6 +138,13 @@ type SessionDeleteParams struct {
 	SessionID string `json:"session_id"`
 }
 
+// SessionForkParams are the parameters for session.fork. Before is the message
+// the new session stops before; empty copies the whole history.
+type SessionForkParams struct {
+	SessionID string `json:"session_id"`
+	Before    string `json:"before,omitempty"`
+}
+
 // SessionPromptParams are the parameters for session.prompt. IdempotencyKey is
 // mandatory so a control-plane retry cannot submit the same prompt twice.
 type SessionPromptParams struct {
@@ -660,6 +667,32 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 			return nil, errors.New("session.delete: session_id is required")
 		}
 		return nil, h.sessionEngine(p.SessionID).DeleteSession(ctx, p.SessionID)
+
+	case "session.fork":
+		var p SessionForkParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		if p.SessionID == "" {
+			return nil, errors.New("session.fork: session_id is required")
+		}
+		// 只有 OpenCode 有分叉能力；dsh/codex 显式拒绝，避免调用到错的引擎。
+		if h.sessionEngineName(p.SessionID) != engine.OpenCode {
+			return nil, errors.New("session.fork: engine does not support fork")
+		}
+		forker, ok := h.sessionEngine(p.SessionID).(SessionForker)
+		if !ok {
+			return nil, errors.New("session.fork: engine does not support fork")
+		}
+		session, err := forker.ForkSession(ctx, p.SessionID, strings.TrimSpace(p.Before))
+		if err != nil {
+			return nil, err
+		}
+		if session.Engine == "" {
+			session.Engine = engine.OpenCode
+		}
+		h.owners.put(session.ID, engine.OpenCode)
+		return session, nil
 
 	case "session.prompt":
 		return h.prompt(ctx, params)

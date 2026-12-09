@@ -11,7 +11,7 @@ import { SessionPanel } from "./components/session-panel";
 import { ConsoleSessionSidebar } from "./console-app/console-sidebar";
 import { useConsoleWorkspace } from "./console-app/workspace-provider";
 import { useControlApi } from "./context";
-import { sessionEngine } from "./engines";
+import { hasSessionFork, sessionEngine } from "./engines";
 import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import type {
 	ControlEvent,
@@ -374,6 +374,20 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setMobilePane("list");
 	};
 
+	// 分叉后跳到新会话；会话列表由 session.forked 事件重拉，这里先切选中，
+	// 列表补齐前面板短暂为空是正常过渡。
+	const forkSession = async (message: Message) => {
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
+		try {
+			const created = await client.forkSession(selectedNodeID, selectedSessionID, message.id);
+			workspace.refresh();
+			if (isMobile) selectForMobile(selectedNodeID, created.id);
+			else workspace.selectSession(selectedNodeID, created.id);
+		} catch (error) {
+			setMessagesError(errorMessage(error, "分叉失败"));
+		}
+	};
+
 	const send = async (text: string, files: File[], skills?: PromptSkill[]) => {
 		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
 		const directory = selectedSession?.directory;
@@ -501,6 +515,13 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			hasOlder={Boolean(nextCursor)}
 			loadingOlder={loadingOlder}
 			onLoadOlder={loadOlder}
+			onFork={
+				selectedSession &&
+				sessionEngine(selectedSession) === "opencode" &&
+				hasSessionFork(selectedNode)
+					? forkSession
+					: undefined
+			}
 			offline={offline}
 			archived={Boolean(
 				selectedNodeID &&

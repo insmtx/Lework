@@ -46,6 +46,22 @@ type Session struct {
 	Engine string `json:"engine,omitempty"`
 	// Model 是会话当前使用的模型；引擎未上报时为空，前端显示「默认」。
 	Model *ModelRef `json:"model,omitempty"`
+	// Fork 非空表示这个会话是从另一个会话分叉出来的；来源标题由前端按
+	// sessionID 在会话列表里解析。
+	Fork *SessionFork `json:"fork,omitempty"`
+}
+
+// SessionFork 记录分叉来源与分叉点：原会话 ID，以及复制到的边界消息。
+type SessionFork struct {
+	SessionID string              `json:"sessionID"`
+	Boundary  SessionForkBoundary `json:"boundary"`
+}
+
+// SessionForkBoundary 是分叉点。Type 为 "before" 时不含该消息，
+// "through" 时包含该消息；messageID 指向边界消息。
+type SessionForkBoundary struct {
+	Type      string `json:"type"`
+	MessageID string `json:"messageID,omitempty"`
 }
 
 // ModelRef 是会话实际使用的模型。ProviderID 表示模型来自哪个 provider，
@@ -203,7 +219,8 @@ type sessionWire struct {
 		Busy    float64 `json:"busy"`
 		Idle    float64 `json:"idle"`
 	} `json:"time"`
-	Model *ModelRef `json:"model"`
+	Model *ModelRef    `json:"model"`
+	Fork  *SessionFork `json:"fork,omitempty"`
 }
 
 // UnmarshalJSON accepts the nested v2 shape and flattens it for callers.
@@ -220,6 +237,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Title = wire.Title
 	s.Model = wire.Model
 	s.Outcome = wire.Outcome
+	s.Fork = wire.Fork
 	if wire.Time.Updated > 0 {
 		s.UpdatedAt = time.UnixMilli(int64(wire.Time.Updated)).UTC()
 	}
