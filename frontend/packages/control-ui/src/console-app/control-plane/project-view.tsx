@@ -10,7 +10,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@lework/ui/components/ui/dialog";
-import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
 import {
 	Archive,
@@ -26,6 +25,10 @@ import { useCatalog } from "../../catalog/use-catalog";
 import { Composer } from "../../components/composer";
 import { ModelPicker } from "../../components/model-picker";
 import { PageHeader } from "../../components/page-header";
+import {
+	SessionRenameDialog,
+	type SessionRenameTarget,
+} from "../../components/session-rename-dialog";
 import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
 import { nodeColorStyle } from "../../node-colors";
@@ -86,8 +89,8 @@ export function ProjectView({
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [engine, setEngine] = useState<Engine>("opencode");
 	const [model, setModel] = useState<ModelRef | null>(null);
-	const [dialog, setDialog] = useState<{ kind: "rename" | "delete"; ref: SessionRef } | null>(null);
-	const [renameDraft, setRenameDraft] = useState("");
+	const [deleteRef, setDeleteRef] = useState<SessionRef | null>(null);
+	const [renameTarget, setRenameTarget] = useState<SessionRenameTarget | null>(null);
 	const [rowBusy, setRowBusy] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const sendKey = useRef(newIdempotencyKey());
@@ -224,31 +227,14 @@ export function ProjectView({
 		onOpenSession(resolved.node.node_id, session.id);
 	};
 
-	const submitRename = async () => {
-		if (dialog?.kind !== "rename") return;
-		const value = renameDraft.trim();
-		if (!value || rowBusy) return;
-		setRowBusy(true);
-		setActionError(null);
-		try {
-			await client.renameSession(dialog.ref.nodeID, dialog.ref.session.id, value);
-			setDialog(null);
-			refresh();
-		} catch (caught) {
-			setActionError(caught instanceof Error ? caught.message : "无法重命名会话");
-		} finally {
-			setRowBusy(false);
-		}
-	};
-
 	const confirmDelete = async () => {
-		if (dialog?.kind !== "delete" || rowBusy) return;
+		if (!deleteRef || rowBusy) return;
 		setRowBusy(true);
 		setActionError(null);
 		try {
-			await client.deleteSession(dialog.ref.nodeID, dialog.ref.session.id);
-			void setArchived(dialog.ref.nodeID, dialog.ref.session.id, false);
-			setDialog(null);
+			await client.deleteSession(deleteRef.nodeID, deleteRef.session.id);
+			void setArchived(deleteRef.nodeID, deleteRef.session.id, false);
+			setDeleteRef(null);
 			refresh();
 		} catch (caught) {
 			setActionError(caught instanceof Error ? caught.message : "无法删除会话");
@@ -480,11 +466,13 @@ export function ProjectView({
 												size="icon-xs"
 												variant="ghost"
 												aria-label="重命名会话"
-												onClick={() => {
-													setRenameDraft(ref.session.title ?? "");
-													setActionError(null);
-													setDialog({ kind: "rename", ref });
-												}}
+												onClick={() =>
+													setRenameTarget({
+														nodeID: ref.nodeID,
+														sessionID: ref.session.id,
+														title: ref.session.title ?? "",
+													})
+												}
 											>
 												<Pencil className="size-3.5" />
 											</Button>
@@ -494,7 +482,7 @@ export function ProjectView({
 												aria-label="删除会话"
 												onClick={() => {
 													setActionError(null);
-													setDialog({ kind: "delete", ref });
+													setDeleteRef(ref);
 												}}
 											>
 												<Trash2 className="size-3.5" />
@@ -508,47 +496,18 @@ export function ProjectView({
 				</section>
 			</div>
 
-			<Dialog
-				open={dialog?.kind === "rename"}
-				onOpenChange={(open) => {
-					if (!open) setDialog(null);
-				}}
-			>
-				<DialogContent className="max-w-sm">
-					<DialogHeader>
-						<DialogTitle>重命名会话</DialogTitle>
-					</DialogHeader>
-					<Input
-						aria-label="会话标题"
-						value={renameDraft}
-						onChange={(event) => setRenameDraft(event.target.value)}
-						disabled={rowBusy}
-						autoFocus
-					/>
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => setDialog(null)}
-							disabled={rowBusy}
-						>
-							取消
-						</Button>
-						<Button
-							type="button"
-							onClick={() => void submitRename()}
-							disabled={rowBusy || !renameDraft.trim()}
-						>
-							保存
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{renameTarget ? (
+				<SessionRenameDialog
+					target={renameTarget}
+					onClose={() => setRenameTarget(null)}
+					onSaved={refresh}
+				/>
+			) : null}
 
 			<Dialog
-				open={dialog?.kind === "delete"}
+				open={deleteRef !== null}
 				onOpenChange={(open) => {
-					if (!open) setDialog(null);
+					if (!open) setDeleteRef(null);
 				}}
 			>
 				<DialogContent className="max-w-sm">
@@ -557,14 +516,14 @@ export function ProjectView({
 					</DialogHeader>
 					<p className="text-xs text-[var(--lework-text-muted)]">
 						删除后无法恢复，确定删除「
-						{dialog?.kind === "delete" ? (dialog.ref.session.title ?? "未命名会话") : ""}
+						{deleteRef?.session.title ?? "未命名会话"}
 						」？
 					</p>
 					<DialogFooter>
 						<Button
 							type="button"
 							variant="outline"
-							onClick={() => setDialog(null)}
+							onClick={() => setDeleteRef(null)}
 							disabled={rowBusy}
 						>
 							取消
