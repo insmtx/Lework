@@ -109,24 +109,26 @@ function MessageTurn({
 
 	if (message.role === "user") {
 		return (
-			<div className="flex items-end justify-end gap-1">
-				{onFork ? (
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label="在这条消息之前分叉"
-						title="从这条消息之前分叉"
-						onClick={() => onFork(message)}
-					>
-						<GitFork className="size-3.5" />
-					</Button>
-				) : null}
+			<div className="flex flex-col items-end gap-1">
 				<div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
 					<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
 						你
 					</div>
 					<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
 				</div>
+				{onFork ? (
+					<div className="flex items-center gap-1">
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="在这条消息之前分叉"
+							title="从这条消息之前分叉"
+							onClick={() => onFork(message)}
+						>
+							<GitFork className="size-3.5" />
+						</Button>
+					</div>
+				) : null}
 			</div>
 		);
 	}
@@ -192,37 +194,43 @@ function MessageTurn({
 					{message.error.message}
 				</div>
 			) : null}
-			{canSpeak ? (
+			{canSpeak || onFork ? (
 				<div className="flex items-center gap-1">
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-						onClick={copyMarkdown}
-					>
-						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
-						onClick={speech.toggle}
-					>
-						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
-					</Button>
-				</div>
-			) : null}
-			{onFork ? (
-				<div className="flex items-center gap-1">
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label="在这条消息之前分叉"
-						title="从这条消息之前分叉"
-						onClick={() => onFork(message)}
-					>
-						<GitFork className="size-3.5" />
-					</Button>
+					{canSpeak ? (
+						<>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+								onClick={copyMarkdown}
+							>
+								{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label={speech.speaking ? "停止朗读" : "朗读此回复"}
+								onClick={speech.toggle}
+							>
+								{speech.speaking ? (
+									<Square className="size-3.5" />
+								) : (
+									<Volume2 className="size-3.5" />
+								)}
+							</Button>
+						</>
+					) : null}
+					{onFork ? (
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="在这条消息之前分叉"
+							title="从这条消息之前分叉"
+							onClick={() => onFork(message)}
+						>
+							<GitFork className="size-3.5" />
+						</Button>
+					) : null}
 				</div>
 			) : null}
 		</div>
