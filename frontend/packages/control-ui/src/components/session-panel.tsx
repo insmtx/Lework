@@ -73,8 +73,8 @@ interface SessionPanelProps {
 	hasOlder: boolean;
 	loadingOlder: boolean;
 	onLoadOlder: () => Promise<void>;
-	/** 从某条消息之前分叉会话；不传则隐藏入口。 */
-	onFork?: (message: Message) => void;
+	/** 从当前对话尾部另起一条新会话；不传则隐藏入口。 */
+	onFork?: () => void | Promise<void>;
 	/** 离线时禁用发送、审批与中断。 */
 	offline?: boolean;
 	/** 当前会话是否已归档；与 onToggleArchived 成对出现。 */

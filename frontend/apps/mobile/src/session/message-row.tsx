@@ -59,8 +59,6 @@ export const MessageRow = memo(function MessageRow({
 	nodeID,
 	sessionID,
 	directory,
-	canFork = false,
-	onFork,
 }: {
 	message: Message;
 	/** 是否为本会话最后一条消息；最后一张工具卡片据此决定完成后的折叠时机。 */
@@ -69,9 +67,6 @@ export const MessageRow = memo(function MessageRow({
 	sessionID: string;
 	/** 会话工作目录：正文里相对文件链接按它解析。 */
 	directory: string;
-	/** 节点与会话引擎都支持时允许从这条消息之前分叉。 */
-	canFork?: boolean;
-	onFork?: (message: Message) => void;
 }) {
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
@@ -109,7 +104,6 @@ export const MessageRow = memo(function MessageRow({
 	const markdown = rendersMarkdown(message) && text !== "";
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
-	const forkable = canFork && Boolean(onFork);
 
 	const body = markdown ? (
 		<MarkdownBody content={text} scheme={theme.scheme} nodeID={nodeID} directory={directory} />
@@ -126,41 +120,26 @@ export const MessageRow = memo(function MessageRow({
 					{body}
 				</View>
 			) : null}
-			{text !== "" || forkable ? (
+			{showSpeech ? (
 				<View style={styles.actions}>
-					{text ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={copied ? "已复制" : "复制这条消息"}
-							style={styles.actionButton}
-							onPress={copyMarkdown}
-						>
-							{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
-							<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
-						</Pressable>
-					) : null}
-					{showSpeech ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
-							style={styles.actionButton}
-							onPress={speech.toggle}
-						>
-							{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
-							<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
-						</Pressable>
-					) : null}
-					{forkable ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel="从这条消息之前分叉会话"
-							style={styles.actionButton}
-							onPress={() => onFork?.(message)}
-						>
-							{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
-							<Text style={styles.actionIcon}>⑂</Text>
-						</Pressable>
-					) : null}
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
+						style={styles.actionButton}
+						onPress={copyMarkdown}
+					>
+						{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
+						<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
+					</Pressable>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+						style={styles.actionButton}
+						onPress={speech.toggle}
+					>
+						{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
+						<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+					</Pressable>
 				</View>
 			) : null}
 			{reasoning ? (
