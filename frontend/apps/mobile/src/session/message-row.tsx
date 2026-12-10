@@ -1,6 +1,7 @@
 import type { Message } from "@lework/api";
 import { reasoningText, visibleReasoning } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
+import { Check, Copy, GitFork, Square, Volume2 } from "lucide-react-native";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { sessionRoute } from "../config";
@@ -135,8 +136,12 @@ export const MessageRow = memo(function MessageRow({
 								style={styles.actionButton}
 								onPress={copyMarkdown}
 							>
-								{/* 与 PC 端 lucide Copy 一致：两个叠放的方框，不用剪贴板 emoji。 */}
-								<Text style={styles.actionIcon}>{copied ? "✓" : "⧉"}</Text>
+								{/* 与 PC 端同一套 lucide 图标，避免文本字形在不同字体下大小不一。 */}
+								{copied ? (
+									<Check size={16} color={theme.colors.textMuted} />
+								) : (
+									<Copy size={16} color={theme.colors.textMuted} />
+								)}
 							</Pressable>
 							<Pressable
 								accessibilityRole="button"
@@ -144,8 +149,11 @@ export const MessageRow = memo(function MessageRow({
 								style={styles.actionButton}
 								onPress={speech.toggle}
 							>
-								{/* 朗读用播放/停止字形，和复制按钮一样保持单色，不用彩色 emoji。 */}
-								<Text style={styles.actionIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+								{speech.speaking ? (
+									<Square size={16} color={theme.colors.textMuted} />
+								) : (
+									<Volume2 size={16} color={theme.colors.textMuted} />
+								)}
 							</Pressable>
 						</>
 					) : null}
@@ -156,8 +164,7 @@ export const MessageRow = memo(function MessageRow({
 							style={styles.actionButton}
 							onPress={() => onFork?.()}
 						>
-							{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
-							<Text style={[styles.actionIcon, styles.forkIcon]}>⑂</Text>
+							<GitFork size={16} color={theme.colors.textMuted} />
 						</Pressable>
 					) : null}
 				</View>
@@ -200,10 +207,7 @@ function createStyles(theme: Theme) {
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
 		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
-		actionButton: { paddingHorizontal: 4, paddingVertical: 2 },
-		actionIcon: { fontSize: 14, color: colors.textMuted },
-		// ⑂ 的笔画比 ⧉/▶ 细，同样字号下显得小一圈，单独放大补齐视觉重量。
-		forkIcon: { fontSize: 18, lineHeight: 20 },
+		actionButton: { paddingHorizontal: 6, paddingVertical: 4 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },
