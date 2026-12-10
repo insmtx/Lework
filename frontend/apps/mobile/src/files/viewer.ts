@@ -145,13 +145,17 @@ export function formatFileSize(bytes: number): string {
 
 // openWithSystemApp 把下载好的文件交给系统查看器；没有可用的分享/打开
 // 能力时抛错，由页面展示。
-export async function openWithSystemApp(uri: string, path: string): Promise<void> {
+export async function openWithSystemApp(
+	uri: string,
+	path: string,
+	dialogTitle = "打开文件",
+): Promise<void> {
 	const Sharing = await import("expo-sharing");
 	if (!(await Sharing.isAvailableAsync())) {
 		throw new Error("当前设备无法调用系统应用打开文件");
 	}
 	await Sharing.shareAsync(uri, {
 		mimeType: mimeTypeFor(path),
-		dialogTitle: "打开文件",
+		dialogTitle,
 	});
 }

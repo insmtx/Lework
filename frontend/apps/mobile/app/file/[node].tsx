@@ -190,13 +190,17 @@ export default function FilePreviewScreen() {
 		};
 	}, [settings, nodeID, directory, path]);
 
+	// 图片和二进制预览已经落在缓存里，直接复用；文本/Markdown 才需要整份下载。
 	const openFullFile = async () => {
 		if (!settings || !nodeID) return;
 		setBusy(true);
 		setError(null);
 		try {
-			const uri = await downloadToCache(settings, nodeID, directory, path, setProgress);
-			await openWithSystemApp(uri, path);
+			const uri =
+				preview && "uri" in preview
+					? preview.uri
+					: await downloadToCache(settings, nodeID, directory, path, setProgress);
+			await openWithSystemApp(uri, path, "保存或分享文件");
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "下载文件失败");
 		} finally {
@@ -235,6 +239,8 @@ export default function FilePreviewScreen() {
 		preview && (preview.kind === "markdown" || preview.kind === "text")
 			? truncationNotice(preview.truncated)
 			: null;
+	// 头部下载按钮覆盖所有已加载的预览，避免每种卡片各放一个等价入口。
+	const downloadable = preview !== null;
 
 	return (
 		<View style={styles.screen}>
@@ -247,11 +253,25 @@ export default function FilePreviewScreen() {
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此文件"}
-							style={styles.speechButton}
+							style={styles.headerButton}
 							onPress={speech.toggle}
 						>
 							{/* 与会话页一致：朗读用播放/停止字形，保持单色。 */}
-							<Text style={styles.speechIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+							<Text style={styles.headerIcon}>{speech.speaking ? "⏹" : "▶"}</Text>
+						</Pressable>
+					) : null}
+					{downloadable ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="下载文件"
+							disabled={busy}
+							style={[styles.headerButton, busy && styles.disabled]}
+							onPress={() => void openFullFile()}
+						>
+							{/* 与 PC 端 lucide Download 同义：向下箭头落到托盘，不引入图标依赖。 */}
+							<Text style={styles.headerIcon}>
+								{busy && progress !== null ? `${progress}%` : "⤓"}
+							</Text>
 						</Pressable>
 					) : null}
 				</View>
@@ -308,17 +328,9 @@ export default function FilePreviewScreen() {
 				<View style={styles.content}>
 					<View style={styles.binaryCard}>
 						<Text style={styles.binaryName}>{fileName(path)}</Text>
-						<Text style={styles.meta}>{formatFileSize(preview.size)} · 超过 50 MB，未预览</Text>
-						<Pressable
-							accessibilityRole="button"
-							disabled={busy}
-							style={[styles.button, busy && styles.disabled]}
-							onPress={() => void openFullFile()}
-						>
-							<Text style={styles.buttonText}>
-								{busy && progress !== null ? `下载中 ${progress}%` : "下载并打开"}
-							</Text>
-						</Pressable>
+						<Text style={styles.meta}>
+							{formatFileSize(preview.size)} · 超过 50 MB，未预览，点右上角 ⤓ 下载
+						</Text>
 					</View>
 				</View>
 			) : null}
@@ -332,24 +344,7 @@ export default function FilePreviewScreen() {
 								.filter((part) => part !== "" && part !== "0 B")
 								.join(" · ")}
 						</Text>
-						<Pressable
-							accessibilityRole="button"
-							disabled={busy}
-							style={[styles.button, busy && styles.disabled]}
-							onPress={async () => {
-								setBusy(true);
-								setError(null);
-								try {
-									await openWithSystemApp(preview.uri, path);
-								} catch (caught) {
-									setError(caught instanceof Error ? caught.message : "无法打开文件");
-								} finally {
-									setBusy(false);
-								}
-							}}
-						>
-							<Text style={styles.buttonText}>用系统应用打开</Text>
-						</Pressable>
+						<Text style={styles.meta}>点右上角 ⤓ 下载，或交给系统应用打开</Text>
 					</View>
 				</View>
 			) : null}
@@ -377,10 +372,10 @@ function createStyles(theme: Theme) {
 			borderBottomWidth: 1,
 			borderBottomColor: colors.borderSubtle,
 		},
-		fileName: { fontSize: 16, fontWeight: "600", color: colors.text },
+		fileName: { flex: 1, fontSize: 16, fontWeight: "600", color: colors.text },
 		headerTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-		speechButton: { paddingHorizontal: 4, paddingVertical: 2 },
-		speechIcon: { fontSize: 16, color: colors.textMuted },
+		headerButton: { paddingHorizontal: 4, paddingVertical: 2 },
+		headerIcon: { fontSize: 16, color: colors.textMuted },
 		path: { fontFamily: "monospace", fontSize: 11, color: colors.textMuted },
 		meta: { fontSize: 12, color: colors.textSecondary },
 		content: { padding: 16 },
