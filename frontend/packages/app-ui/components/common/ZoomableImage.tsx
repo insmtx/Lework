@@ -38,6 +38,7 @@ export function ZoomableImage({
 	const [scale, setScale] = useState(MIN_IMAGE_SCALE);
 	const [offset, setOffset] = useState({ x: 0, y: 0 });
 	const containerRef = useRef<HTMLDivElement>(null);
+	const imageRef = useRef<HTMLImageElement>(null);
 	const dragRef = useRef<DragState | null>(null);
 
 	// 换图时必须回到 100%，否则上一张的缩放和偏移会带到下一张。
@@ -54,13 +55,21 @@ export function ZoomableImage({
 		[],
 	);
 
+	const imageSize = useCallback(
+		() => ({
+			width: imageRef.current?.clientWidth ?? 0,
+			height: imageRef.current?.clientHeight ?? 0,
+		}),
+		[],
+	);
+
 	const applyScale = useCallback(
 		(next: number) => {
 			const value = clampScale(next);
 			setScale(value);
-			setOffset((current) => clampOffset(current, value, containerSize()));
+			setOffset((current) => clampOffset(current, value, containerSize(), imageSize()));
 		},
-		[containerSize],
+		[containerSize, imageSize],
 	);
 
 	const reset = useCallback(() => {
@@ -101,6 +110,7 @@ export function ZoomableImage({
 				},
 				scale,
 				containerSize(),
+				imageSize(),
 			),
 		);
 	};
@@ -109,6 +119,31 @@ export function ZoomableImage({
 		if (dragRef.current?.pointerId === event.pointerId) {
 			dragRef.current = null;
 		}
+	};
+
+	const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+		if (scale <= MIN_IMAGE_SCALE) return;
+		const { width, height } = containerSize();
+		const delta =
+			event.key === "ArrowLeft"
+				? { x: -width / 4, y: 0 }
+				: event.key === "ArrowRight"
+					? { x: width / 4, y: 0 }
+					: event.key === "ArrowUp"
+						? { x: 0, y: -height / 4 }
+						: event.key === "ArrowDown"
+							? { x: 0, y: height / 4 }
+							: null;
+		if (!delta) return;
+		event.preventDefault();
+		setOffset((current) =>
+			clampOffset(
+				{ x: current.x + delta.x, y: current.y + delta.y },
+				scale,
+				containerSize(),
+				imageSize(),
+			),
+		);
 	};
 
 	useEffect(() => {
@@ -137,6 +172,7 @@ export function ZoomableImage({
 			)}
 		>
 			<img
+				ref={imageRef}
 				src={src}
 				alt={alt}
 				draggable={false}
@@ -156,7 +192,12 @@ export function ZoomableImage({
 				}}
 			/>
 			<div className="absolute inset-x-0 bottom-3 flex justify-center">
-				<div className="flex items-center gap-1 rounded-full border border-[var(--lework-control-border)] bg-[var(--lework-surface)]/90 px-1.5 py-1 shadow-md">
+				<div
+					role="toolbar"
+					aria-label="图片缩放"
+					onKeyDown={handleKeyDown}
+					className="flex items-center gap-1 rounded-full border border-[var(--lework-control-border)] bg-[var(--lework-surface)]/90 px-1.5 py-1 shadow-md"
+				>
 					<button
 						type="button"
 						aria-label="缩小"
@@ -169,7 +210,7 @@ export function ZoomableImage({
 					</button>
 					<button
 						type="button"
-						aria-label="重置缩放"
+						aria-label={`重置缩放（当前 ${zoomPercent}）`}
 						title="恢复到 100%"
 						onClick={reset}
 						className="w-11 rounded-full py-1 text-center text-xs tabular-nums text-[var(--lework-text-muted)] transition-colors hover:bg-[var(--lework-surface-soft)]"

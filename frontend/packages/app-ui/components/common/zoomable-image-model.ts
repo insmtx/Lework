@@ -16,11 +16,13 @@ export function stepScale(scale: number, direction: -1 | 1): number {
 export function clampOffset(
 	offset: { x: number; y: number },
 	scale: number,
-	size: { width: number; height: number },
+	container: { width: number; height: number },
+	image: { width: number; height: number },
 ): { x: number; y: number } {
 	if (scale <= MIN_IMAGE_SCALE) return { x: 0, y: 0 };
-	const maxX = (size.width * (scale - 1)) / 2;
-	const maxY = (size.height * (scale - 1)) / 2;
+	// 按图片实际显示尺寸算溢出：图片没填满容器的轴不允许平移，否则会被拖出视野。
+	const maxX = Math.max(0, (image.width * scale - container.width) / 2);
+	const maxY = Math.max(0, (image.height * scale - container.height) / 2);
 	return {
 		x: Math.min(Math.max(offset.x, -maxX), maxX),
 		y: Math.min(Math.max(offset.y, -maxY), maxY),
