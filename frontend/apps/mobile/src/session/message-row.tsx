@@ -157,7 +157,7 @@ export const MessageRow = memo(function MessageRow({
 							onPress={() => onFork?.()}
 						>
 							{/* 分支字形，与 PC 端 GitFork 图标同义，不引入图标依赖。 */}
-							<Text style={styles.actionIcon}>⑂</Text>
+							<Text style={[styles.actionIcon, styles.forkIcon]}>⑂</Text>
 						</Pressable>
 					) : null}
 				</View>
@@ -202,6 +202,8 @@ function createStyles(theme: Theme) {
 		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 		actionButton: { paddingHorizontal: 4, paddingVertical: 2 },
 		actionIcon: { fontSize: 14, color: colors.textMuted },
+		// ⑂ 的笔画比 ⧉/▶ 细，同样字号下显得小一圈，单独放大补齐视觉重量。
+		forkIcon: { fontSize: 18, lineHeight: 20 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
 		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },
