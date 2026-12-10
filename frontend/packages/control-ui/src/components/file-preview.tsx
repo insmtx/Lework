@@ -2,6 +2,7 @@
 
 import { MAX_FILE_PREVIEW_BYTES } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
+import { ZoomableImage } from "@lework/app-ui/components/common/ZoomableImage";
 import { Button } from "@lework/ui/components/ui/button";
 import { ChevronLeft, Download, FileText, Square, Volume2 } from "lucide-react";
 import type { FileReadResult } from "../types";
@@ -143,13 +144,7 @@ export function FilePreview({
 					/>
 				</div>
 			) : media?.kind === "image" && source ? (
-				<div className="m-auto max-h-full max-w-full overflow-auto p-4">
-					<img
-						src={source}
-						alt={fileName}
-						className="mx-auto max-h-full max-w-full object-contain"
-					/>
-				</div>
+				<ZoomableImage src={source} alt={fileName} className="min-h-0 flex-1" />
 			) : media?.kind === "pdf" && source ? (
 				<iframe className="min-h-0 w-full flex-1 border-0" src={source} title={fileName} />
 			) : media?.kind === "audio" && source ? (

@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CodeBlock } from "../common/CodeBlock";
 import { MarkdownRenderer } from "../common/MarkdownRenderer";
+import { ZoomableImage } from "../common/ZoomableImage";
 import { DocxSelectionToolbar } from "./DocxSelectionToolbar";
 import {
 	docxSelectionComposerActions,
@@ -923,13 +924,11 @@ function FilePreviewContent({
 
 	if (previewKind === "image" && preview.objectUrl) {
 		return (
-			<div className="flex flex-1 items-center justify-center overflow-auto rounded-xl bg-white p-4 shadow-sm">
-				<img
-					src={preview.objectUrl}
-					alt={displayTitle}
-					className="max-h-full max-w-full object-contain"
-				/>
-			</div>
+			<ZoomableImage
+				src={preview.objectUrl}
+				alt={displayTitle}
+				className="rounded-xl bg-white shadow-sm"
+			/>
 		);
 	}
 
