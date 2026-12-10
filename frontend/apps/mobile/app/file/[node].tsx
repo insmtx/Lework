@@ -2,6 +2,7 @@ import { fileBaseDirectory, MAX_FILE_PREVIEW_BYTES } from "@lework/api";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import ImageView from "react-native-image-viewing";
 import { createClient } from "../../src/api/client";
 import { fileRoute } from "../../src/config";
 import { downloadFile, fileDownloadUrl, previewCachePath } from "../../src/files/download";
@@ -82,6 +83,7 @@ export default function FilePreviewScreen() {
 	const [progress, setProgress] = useState<number | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [imageViewerOpen, setImageViewerOpen] = useState(false);
 	const previewText =
 		preview && (preview.kind === "markdown" || preview.kind === "text") ? preview.content : "";
 	const speech = useSpeech({
@@ -319,9 +321,19 @@ export default function FilePreviewScreen() {
 			) : null}
 
 			{preview?.kind === "image" ? (
-				<ScrollView contentContainerStyle={styles.content}>
-					<Image source={{ uri: preview.uri }} resizeMode="contain" style={styles.image} />
-				</ScrollView>
+				<View style={styles.content}>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="放大查看图片"
+						style={styles.imagePressable}
+						onPress={() => setImageViewerOpen(true)}
+					>
+						<Image source={{ uri: preview.uri }} resizeMode="contain" style={styles.image} />
+						<View style={styles.zoomHint}>
+							<Text style={styles.zoomHintText}>点击放大</Text>
+						</View>
+					</Pressable>
+				</View>
 			) : null}
 
 			{preview?.kind === "too-large" ? (
@@ -356,6 +368,20 @@ export default function FilePreviewScreen() {
 					</Pressable>
 				</View>
 			) : null}
+
+			<ImageView
+				images={preview?.kind === "image" ? [{ uri: preview.uri }] : []}
+				imageIndex={0}
+				visible={imageViewerOpen}
+				onRequestClose={() => setImageViewerOpen(false)}
+				swipeToCloseEnabled
+				doubleTapToZoomEnabled
+				FooterComponent={() => (
+					<View style={styles.viewerFooter}>
+						<Text style={styles.viewerHint}>双指缩放 · 双击放大 · 下滑关闭</Text>
+					</View>
+				)}
+			/>
 		</View>
 	);
 }
@@ -381,6 +407,19 @@ function createStyles(theme: Theme) {
 		content: { padding: 16 },
 		mono: { fontFamily: "monospace", fontSize: 12, lineHeight: 18, color: colors.text },
 		image: { width: "100%", height: 360, borderRadius: 8 },
+		imagePressable: { borderRadius: 8, overflow: "hidden" },
+		zoomHint: {
+			position: "absolute",
+			right: 8,
+			bottom: 8,
+			backgroundColor: "rgba(15, 23, 42, 0.72)",
+			borderRadius: 999,
+			paddingHorizontal: 10,
+			paddingVertical: 4,
+		},
+		zoomHintText: { color: "#ffffff", fontSize: 11 },
+		viewerFooter: { alignItems: "center", paddingBottom: 32 },
+		viewerHint: { color: "rgba(255,255,255,0.75)", fontSize: 12 },
 		error: { color: colors.danger, paddingHorizontal: 16, paddingTop: 8 },
 		center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
 		title: { fontSize: 18, fontWeight: "600", color: colors.text },
