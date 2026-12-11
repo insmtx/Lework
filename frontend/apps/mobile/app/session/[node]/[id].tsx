@@ -52,8 +52,9 @@ import {
 } from "../../../src/session/engine";
 import { FormCard } from "../../../src/session/form-card";
 import { MessageRow } from "../../../src/session/message-row";
-import { filterVisibleMessages } from "../../../src/session/messages";
+import { sessionRows } from "../../../src/session/messages";
 import { groupModels, isCurrentModel } from "../../../src/session/model";
+import { ProcessSummaryRow } from "../../../src/session/process-summary-row";
 import { runSend } from "../../../src/session/send-flow";
 import { statusColor, statusTone } from "../../../src/session/status";
 import { SessionStatusIcon } from "../../../src/session/status-icon";
@@ -489,11 +490,8 @@ export default function SessionScreen() {
 		}, [nodeID, sessionID, settings]),
 	);
 
-	// idle 结束标记与只有被隐藏的过程内容的消息不占位，列表里只剩真正可读的内容。
-	const visibleMessages = useMemo(
-		() => filterVisibleMessages(messages, preferences),
-		[messages, preferences],
-	);
+	// 被隐藏的工具/思考不再逐条留空行，连续的一段折成一行计数（原生 OpenCode 的做法）。
+	const rows = useMemo(() => sessionRows(messages, preferences), [messages, preferences]);
 
 	// 已读水位只在「贴底且内容有更新」时推进，并且节流 5s：
 	// 流式文本每几毫秒就变一次，每次都写 keystore 既费电又没必要。
@@ -533,9 +531,9 @@ export default function SessionScreen() {
 	// 流式推进；这里的依赖是故意多出来的。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 需要响应文本内容变化
 	useEffect(() => {
-		if (loading || visibleMessages.length === 0 || !following) return;
+		if (loading || rows.length === 0 || !following) return;
 		markReadNow();
-	}, [loading, visibleMessages.length, messages, following, markReadNow]);
+	}, [loading, rows.length, messages, following, markReadNow]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时要重置跟随，而不是等 ref 变化
 	useEffect(() => {
@@ -694,25 +692,29 @@ export default function SessionScreen() {
 					{...listHandlers}
 					scrollEventThrottle={16}
 				>
-					{visibleMessages.length === 0 ? (
+					{rows.length === 0 ? (
 						loading ? null : (
 							<View style={styles.center}>
 								<Text style={styles.hint}>No messages yet.</Text>
 							</View>
 						)
 					) : (
-						visibleMessages.map((message, index) => (
-							<Fragment key={message.id}>
+						rows.map((row, index) => (
+							<Fragment key={row.kind === "process" ? row.id : row.message.id}>
 								{index > 0 ? <MessageSeparator /> : null}
-								<MessageRow
-									message={message}
-									isLastMessage={index === visibleMessages.length - 1}
-									nodeID={nodeID}
-									sessionID={sessionID}
-									directory={messageDirectory}
-									canFork={canFork && isTurnFinal(message)}
-									onFork={() => void forkAt(forkBeforeAt(visibleMessages, index))}
-								/>
+								{row.kind === "process" ? (
+									<ProcessSummaryRow label={row.label} />
+								) : (
+									<MessageRow
+										message={row.message}
+										isLastMessage={index === rows.length - 1}
+										nodeID={nodeID}
+										sessionID={sessionID}
+										directory={messageDirectory}
+										canFork={canFork && isTurnFinal(row.message)}
+										onFork={() => void forkAt(forkBeforeAt(messages, row.index))}
+									/>
+								)}
 							</Fragment>
 						))
 					)}

@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createClient } from "../../api/client";
 import { MarkdownBody } from "../../session/markdown";
 import { MessageRow } from "../../session/message-row";
-import { filterVisibleMessages } from "../../session/messages";
+import { sessionRows } from "../../session/messages";
+import { ProcessSummaryRow } from "../../session/process-summary-row";
 import { isNearBottom } from "../../session/scroll";
 import { statusColor, statusLabel, statusTone } from "../../session/status";
 import { keepVisibleContent, useAutoFollow } from "../../session/use-auto-follow";
@@ -296,10 +297,7 @@ function LiveConversation({
 }) {
 	const styles = useToolStyles();
 	const { preferences } = useThemePreference();
-	const visible = useMemo(
-		() => filterVisibleMessages(messages, preferences),
-		[messages, preferences],
-	);
+	const rows = useMemo(() => sessionRows(messages, preferences), [messages, preferences]);
 	const { listRef, handlers, follow, reset } = useAutoFollow({
 		following,
 		setFollowing,
@@ -334,23 +332,27 @@ function LiveConversation({
 					) : null}
 				</View>
 
-				{visible.length === 0 ? (
+				{rows.length === 0 ? (
 					loading ? (
 						<BrandSpinner size={20} style={styles.sheetLoading} />
 					) : (
 						<Text style={styles.muted}>子代理还没有输出。</Text>
 					)
 				) : (
-					visible.map((message, index) => (
-						<Fragment key={message.id}>
+					rows.map((row, index) => (
+						<Fragment key={row.kind === "process" ? row.id : row.message.id}>
 							{index > 0 ? <LiveSeparator /> : null}
-							<MessageRow
-								message={message}
-								isLastMessage={index === visible.length - 1}
-								nodeID={nodeID}
-								sessionID={childSessionID}
-								directory={directory}
-							/>
+							{row.kind === "process" ? (
+								<ProcessSummaryRow label={row.label} />
+							) : (
+								<MessageRow
+									message={row.message}
+									isLastMessage={index === rows.length - 1}
+									nodeID={nodeID}
+									sessionID={childSessionID}
+									directory={directory}
+								/>
+							)}
 						</Fragment>
 					))
 				)}

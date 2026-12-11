@@ -236,4 +236,96 @@ describe("Conversation tool display", () => {
 			expect(screen.queryByRole("button", { name: "展开或收起工具调用详情" })).toBeNull(),
 		);
 	});
+
+	it("隐藏工具和思考时，连续的过程消息合并成一行计数", () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "hidden", processDisplay: "hidden" }),
+		);
+		renderConversation([
+			{
+				id: "m1",
+				role: "assistant",
+				parts: [
+					{ type: "reasoning", text: "先看目录结构" },
+					{
+						type: "tool",
+						tool: "bash",
+						callID: "c1",
+						state: { status: "completed", input: { command: "ls" } },
+					},
+				],
+			},
+			{
+				id: "m2",
+				role: "assistant",
+				parts: [
+					{
+						type: "tool",
+						tool: "read",
+						callID: "c2",
+						state: { status: "completed", input: { filePath: "a.ts" } },
+					},
+				],
+			},
+		]);
+
+		expect(screen.getByText("1 次命令 · 1 段思考 · 1 次读取")).toBeTruthy();
+		expect(screen.queryByText("助手")).toBeNull();
+	});
+
+	it("正文把过程计数切成两段", () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "hidden", processDisplay: "hidden" }),
+		);
+		renderConversation([
+			{
+				id: "m1",
+				role: "assistant",
+				parts: [
+					{
+						type: "tool",
+						tool: "bash",
+						callID: "c1",
+						state: { status: "completed", input: { command: "ls" } },
+					},
+				],
+			},
+			{ id: "m2", role: "assistant", text: "完成", parts: [{ type: "text", text: "完成" }] },
+			{
+				id: "m3",
+				role: "assistant",
+				parts: [
+					{
+						type: "tool",
+						tool: "bash",
+						callID: "c2",
+						state: { status: "completed", input: { command: "pwd" } },
+					},
+				],
+			},
+		]);
+
+		expect(screen.getAllByText("1 次命令")).toHaveLength(2);
+	});
+
+	it("隐藏工具但仍展示思考时保留这条消息", () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ toolDisplay: "hidden", processDisplay: "brief" }),
+		);
+		renderConversation([
+			{
+				id: "m1",
+				role: "assistant",
+				parts: [
+					{ type: "reasoning", text: "先看目录结构" },
+					{ type: "tool", tool: "bash", callID: "c1" },
+				],
+			},
+		]);
+
+		expect(screen.getByText("思考过程")).toBeTruthy();
+	});
 });

@@ -1,5 +1,6 @@
 import type { ContentPart, Message } from "@lework/api";
 import { visibleReasoning } from "@lework/api";
+import { type ChatRow, groupProcessRows } from "@lework/tool-view";
 
 import type { ProcessDisplay, ToolDisplay } from "../settings/preferences";
 
@@ -56,7 +57,7 @@ function failedRun(message: Message): boolean {
  * shouldRenderMessage 决定一条消息是否进入列表。
  *
  * idle 是控制面合成的「本轮结束」标记，不是用户或助手的发言；成功时隐藏，
- * 失败时保留，让错误仍然可见。只有 reasoning 的消息同理不占位。
+ * 失败时保留，让错误仍然可见。
  */
 export function shouldRenderMessage(message: Message): boolean {
 	if (message.role === "idle") {
@@ -68,20 +69,28 @@ export function shouldRenderMessage(message: Message): boolean {
 }
 
 /**
- * filterVisibleMessages 按展示偏好挑出会话流里真正要渲染的消息。
+ * isMessageVisible 决定一条消息本身是否有可渲染的内容。
  *
- * 会话页与子代理页共用同一套规则：只有被隐藏的过程内容（工具/思考）的消息
- * 不该占位；需要回答的 question 与失败的 idle 结束标记仍要显示。
+ * 需要回答的 question 与失败的 idle 结束标记始终可见；只有空白的正文不占位。
  */
-export function filterVisibleMessages(
+function isMessageVisible(
+	message: Message,
+	options: { toolDisplay: ToolDisplay; processDisplay: ProcessDisplay },
+): boolean {
+	if (message.role === "idle") return shouldRenderMessage(message);
+	if (messageText(message).trim() !== "") return true;
+	if (message.error) return true;
+	if (visibleToolParts(message, options.toolDisplay).length > 0) return true;
+	return visibleReasoning(message, options.processDisplay) !== null;
+}
+
+/**
+ * sessionRows 把消息流切成渲染行：可见消息逐条保留，连续的隐藏过程合并成
+ * 一行计数（与 OpenCode 原生一致），不再留下一条条空记录。
+ */
+export function sessionRows(
 	messages: Message[],
 	options: { toolDisplay: ToolDisplay; processDisplay: ProcessDisplay },
-): Message[] {
-	return messages.filter((message) => {
-		if (message.role === "idle") return shouldRenderMessage(message);
-		if (messageText(message) !== "") return true;
-		if (message.error) return true;
-		if (visibleToolParts(message, options.toolDisplay).length > 0) return true;
-		return visibleReasoning(message, options.processDisplay) !== null;
-	});
+): ChatRow[] {
+	return groupProcessRows(messages, (message) => isMessageVisible(message, options));
 }

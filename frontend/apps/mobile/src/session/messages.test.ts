@@ -2,9 +2,9 @@ import type { Message } from "@lework/api";
 import { describe, expect, it } from "vitest";
 
 import {
-	filterVisibleMessages,
 	messageText,
 	rendersMarkdown,
+	sessionRows,
 	shouldRenderMessage,
 	toolParts,
 	visibleToolParts,
@@ -115,36 +115,50 @@ describe("toolParts", () => {
 	});
 });
 
-describe("filterVisibleMessages", () => {
+describe("sessionRows", () => {
 	const options = { toolDisplay: "collapsed" as const, processDisplay: "brief" as const };
+	const hidden = { toolDisplay: "hidden" as const, processDisplay: "hidden" as const };
+
+	const ids = (rows: ReturnType<typeof sessionRows>) =>
+		rows.map((row) => (row.kind === "message" ? row.message.id : row.label));
 
 	it("保留有正文的消息，过滤只有成功 idle 的结束标记", () => {
 		const messages = [
 			message({ id: "m1", text: "hello" }),
 			message({ id: "m2", role: "idle", outcome: "succeeded" }),
 		];
-		expect(filterVisibleMessages(messages, options).map((item) => item.id)).toEqual(["m1"]);
+		expect(ids(sessionRows(messages, options))).toEqual(["m1"]);
 	});
 
-	it("过程内容全部隐藏时，只剩工具调用的消息也过滤掉", () => {
-		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
-		expect(
-			filterVisibleMessages(messages, { toolDisplay: "hidden", processDisplay: "hidden" }),
-		).toHaveLength(0);
+	it("只有空白正文的消息不占位", () => {
+		const messages = [message({ id: "m1", text: " \n " })];
+		expect(sessionRows(messages, options)).toHaveLength(0);
 	});
 
-	it("工具调用可见时保留只有工具的消息", () => {
+	it("连续隐藏的过程内容合并成一行计数", () => {
+		const messages = [
+			message({
+				id: "m1",
+				parts: [
+					{ type: "reasoning", text: "先看目录" },
+					{ type: "tool", tool: "bash" },
+				],
+			}),
+			message({ id: "m2", parts: [{ type: "tool", tool: "read" }] }),
+		];
+		expect(sessionRows(messages, hidden)).toEqual([
+			{ kind: "process", id: "process:m1", label: "1 次命令 · 1 段思考 · 1 次读取" },
+		]);
+	});
+
+	it("工具调用可见时逐条保留工具消息", () => {
 		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
-		expect(filterVisibleMessages(messages, options).map((item) => item.id)).toEqual(["m1"]);
+		expect(ids(sessionRows(messages, options))).toEqual(["m1"]);
 	});
 
 	it("过程内容全部隐藏时，需要回答的 question 仍然保留", () => {
 		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "question" }] })];
-		expect(
-			filterVisibleMessages(messages, { toolDisplay: "hidden", processDisplay: "hidden" }).map(
-				(item) => item.id,
-			),
-		).toEqual(["m1"]);
+		expect(ids(sessionRows(messages, hidden))).toEqual(["m1"]);
 	});
 });
 

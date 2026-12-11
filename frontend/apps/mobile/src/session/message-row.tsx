@@ -78,7 +78,8 @@ export const MessageRow = memo(function MessageRow({
 	const styles = useThemedStyles(createStyles);
 	const { preferences } = useThemePreference();
 	const text = messageText(message);
-	const showSpeech = message.role !== "user" && text !== "";
+	const hasText = text.trim() !== "";
+	const showSpeech = message.role !== "user" && hasText;
 	const speech = useSpeech({
 		key: message.id,
 		text,
@@ -107,9 +108,12 @@ export const MessageRow = memo(function MessageRow({
 	const isUser = message.role === "user";
 	const tools = visibleToolParts(message, preferences.toolDisplay);
 	// 非用户正文按 Markdown 渲染；用户输入保持纯文本。
-	const markdown = rendersMarkdown(message) && text !== "";
+	const markdown = rendersMarkdown(message) && hasText;
 	const reasoning =
 		!isUser && preferences.processDisplay !== "hidden" && reasoningText(message) !== "";
+
+	// 过滤层已经会丢掉只剩隐藏过程的消息；这里兜底，保证空消息永远不占行。
+	if (!hasText && tools.length === 0 && !reasoning && !message.error) return null;
 
 	const body = markdown ? (
 		<MarkdownBody content={text} scheme={theme.scheme} nodeID={nodeID} directory={directory} />
@@ -121,7 +125,7 @@ export const MessageRow = memo(function MessageRow({
 
 	return (
 		<View style={[styles.turn, isUser ? styles.userTurn : styles.assistantTurn]}>
-			{text ? (
+			{hasText ? (
 				<View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
 					{body}
 				</View>

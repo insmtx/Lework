@@ -1,7 +1,14 @@
 "use client";
 
-import { type Catalog, forkBeforeAt, isTurnFinal, type PromptSkill } from "@lework/api";
+import {
+	type Catalog,
+	forkBeforeAt,
+	isTurnFinal,
+	type PromptSkill,
+	reasoningText,
+} from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
+import { groupProcessRows } from "@lework/tool-view";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
 import {
@@ -14,7 +21,7 @@ import {
 	Square,
 	Volume2,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { consoleSessionPath } from "../console-app/routes";
 import { useDisplayPreferences } from "../display-preferences";
 import type { FormAnswerValue, Message, PendingForm, PermissionRequest } from "../types";
@@ -70,6 +77,25 @@ function roleLabel(role: string): string {
 	if (role === "assistant") return "助手";
 	if (role === "idle") return "执行";
 	return role;
+}
+
+/** isTurnVisible 判断一条消息在展示偏好下是否还有可渲染的内容。 */
+function isTurnVisible(
+	message: Message,
+	toolDisplay: "hidden" | "collapsed" | "expanded",
+	processDisplay: "hidden" | "brief" | "full",
+): boolean {
+	if (message.role === "user" || message.role === "idle") return true;
+	if ((message.text ?? "").trim() !== "") return true;
+	if (message.error) return true;
+	if (
+		(message.parts ?? []).some(
+			(part) => part.type === "tool" && (toolDisplay !== "hidden" || part.tool === "question"),
+		)
+	) {
+		return true;
+	}
+	return processDisplay !== "hidden" && reasoningText(message) !== "";
 }
 
 function MessageTurn({
@@ -149,6 +175,12 @@ function MessageTurn({
 		);
 	}
 
+	// 过程隐藏时仍保留需要回答的 question 工具。
+	const parts = message.parts?.filter(
+		(part) => part.type === "tool" && (toolDisplay !== "hidden" || part.tool === "question"),
+	);
+	if (!isTurnVisible(message, toolDisplay, processDisplay)) return null;
+
 	return (
 		<div className="max-w-[92%] space-y-2">
 			<div className="flex items-center gap-2">
@@ -173,17 +205,9 @@ function MessageTurn({
 			{processDisplay !== "hidden" ? (
 				<ReasoningCard message={message} mode={processDisplay === "full" ? "full" : "brief"} />
 			) : null}
-			{
-				/* 过程隐藏时仍保留需要回答的 question 工具。 */
-				(() => {
-					const parts = message.parts?.filter(
-						(part) => toolDisplay !== "hidden" || part.type !== "tool" || part.tool === "question",
-					);
-					return parts?.length ? (
-						<ToolCardList parts={parts} defaultExpanded={toolDisplay === "expanded"} />
-					) : null;
-				})()
-			}
+			{parts?.length ? (
+				<ToolCardList parts={parts} defaultExpanded={toolDisplay === "expanded"} />
+			) : null}
 			{message.error ? (
 				<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
 					{message.error.message}
@@ -269,6 +293,14 @@ export function Conversation({
 	const contentObserver = useRef<ResizeObserver | null>(null);
 	const [atBottom, setAtBottom] = useState(true);
 	const { prefs } = useDisplayPreferences();
+	// 被隐藏的工具/思考不再逐条留空行，连续的一段折成一行计数（原生 OpenCode 的做法）。
+	const rows = useMemo(
+		() =>
+			groupProcessRows(messages, (message) =>
+				isTurnVisible(message, prefs.toolDisplay, prefs.processDisplay),
+			),
+		[messages, prefs.toolDisplay, prefs.processDisplay],
+	);
 
 	const scrollToBottom = () => {
 		const node = scrollRef.current;
@@ -354,23 +386,29 @@ export function Conversation({
 								</Button>
 							</div>
 						) : null}
-						{messages.map((message, index) => (
-							<MessageTurn
-								key={message.id}
-								message={message}
-								nodeID={nodeID}
-								sessionID={sessionID}
-								directory={directory}
-								onOpenFile={onOpenFile}
-								processDisplay={prefs.processDisplay}
-								toolDisplay={prefs.toolDisplay}
-								onFork={
-									onFork && isTurnFinal(message)
-										? () => onFork(forkBeforeAt(messages, index))
-										: undefined
-								}
-							/>
-						))}
+						{rows.map((row) =>
+							row.kind === "process" ? (
+								<div key={row.id} className="px-2 text-xs text-muted-foreground">
+									{row.label}
+								</div>
+							) : (
+								<MessageTurn
+									key={row.message.id}
+									message={row.message}
+									nodeID={nodeID}
+									sessionID={sessionID}
+									directory={directory}
+									onOpenFile={onOpenFile}
+									processDisplay={prefs.processDisplay}
+									toolDisplay={prefs.toolDisplay}
+									onFork={
+										onFork && isTurnFinal(row.message)
+											? () => onFork(forkBeforeAt(messages, row.index))
+											: undefined
+									}
+								/>
+							),
+						)}
 					</div>
 				)}
 			</div>
