@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FilePreview } from "./file-preview";
 
 afterEach(cleanup);
@@ -19,6 +19,31 @@ describe("FilePreview", () => {
 			/>,
 		);
 		expect(screen.getByText("export const a = 1;")).toBeTruthy();
+	});
+
+	it("copies the whole text content", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText },
+		});
+
+		render(
+			<FilePreview
+				file={{
+					path: "a.ts",
+					encoding: "utf-8",
+					content: "export const a = 1;",
+					size: 19,
+					truncated: false,
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "复制文件内容" }));
+
+		expect(writeText).toHaveBeenCalledWith("export const a = 1;");
+		expect(await screen.findByRole("button", { name: "已复制文件内容" })).toBeTruthy();
 	});
 
 	it("offers a download for complete binary content", () => {

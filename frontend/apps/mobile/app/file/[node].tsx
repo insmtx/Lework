@@ -1,5 +1,7 @@
 import { fileBaseDirectory, MAX_FILE_PREVIEW_BYTES } from "@lework/api";
+import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
+import { Check, Copy } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import ImageView from "react-native-image-viewing";
@@ -84,6 +86,7 @@ export default function FilePreviewScreen() {
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [imageViewerOpen, setImageViewerOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const previewText =
 		preview && (preview.kind === "markdown" || preview.kind === "text") ? preview.content : "";
 	const speech = useSpeech({
@@ -192,6 +195,12 @@ export default function FilePreviewScreen() {
 		};
 	}, [settings, nodeID, directory, path]);
 
+	const copyContent = async () => {
+		await Clipboard.setStringAsync(previewText);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1500);
+	};
+
 	// 图片和二进制预览已经落在缓存里，直接复用；文本/Markdown 才需要整份下载。
 	const openFullFile = async () => {
 		if (!settings || !nodeID) return;
@@ -251,6 +260,20 @@ export default function FilePreviewScreen() {
 					<Text style={styles.fileName} numberOfLines={2}>
 						{fileName(path)}
 					</Text>
+					{previewText !== "" ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={copied ? "已复制文件内容" : "复制文件内容"}
+							style={styles.headerButton}
+							onPress={copyContent}
+						>
+							{copied ? (
+								<Check size={16} color={theme.colors.textMuted} />
+							) : (
+								<Copy size={16} color={theme.colors.textMuted} />
+							)}
+						</Pressable>
+					) : null}
 					{previewText !== "" ? (
 						<Pressable
 							accessibilityRole="button"

@@ -4,7 +4,8 @@ import { MAX_FILE_PREVIEW_BYTES } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { ZoomableImage } from "@lework/app-ui/components/common/ZoomableImage";
 import { Button } from "@lework/ui/components/ui/button";
-import { ChevronLeft, Download, FileText, Square, Volume2 } from "lucide-react";
+import { Check, ChevronLeft, Copy, Download, FileText, Square, Volume2 } from "lucide-react";
+import { useState } from "react";
 import type { FileReadResult } from "../types";
 import { useSpeech } from "../use-speech";
 import { formatBytes } from "./file-paths";
@@ -95,6 +96,12 @@ export function FilePreview({
 		downloadUrl ??
 		(completeBinary ? `data:application/octet-stream;base64,${file.content}` : undefined);
 	const fileName = file.path.split("/").pop() || file.path;
+	const [copied, setCopied] = useState(false);
+	const copyContent = async () => {
+		await navigator.clipboard.writeText(file.content);
+		setCopied(true);
+		window.setTimeout(() => setCopied(false), 1400);
+	};
 
 	return (
 		<div className="flex h-full flex-col">
@@ -114,6 +121,16 @@ export function FilePreview({
 						onClick={speech.toggle}
 					>
 						{speech.speaking ? <Square className="size-3.5" /> : <Volume2 className="size-3.5" />}
+					</Button>
+				) : null}
+				{canSpeak ? (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={copied ? "已复制文件内容" : "复制文件内容"}
+						onClick={() => void copyContent()}
+					>
+						{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
 					</Button>
 				) : null}
 				{downloadHref ? (
