@@ -41,10 +41,34 @@ describe("selectProjectSessionRefs", () => {
 			},
 		];
 
-		expect(selectProjectSessionRefs(refs, project("repo")).map((ref) => ref.session.id)).toEqual([
-			"new",
-			"old",
-		]);
+		expect(
+			selectProjectSessionRefs(refs, project("repo"), [project("repo")]).map(
+				(ref) => ref.session.id,
+			),
+		).toEqual(["new", "old"]);
+	});
+
+	it("嵌套项目按最长路径归属，子项目会话不出现在父项目", () => {
+		const outer = { ...project("global:/w/repo"), id: "global", canonical: "/w/repo" };
+		const inner = {
+			...project("global:/w/repo/pkg"),
+			id: "global",
+			canonical: "/w/repo/pkg",
+		};
+		const refs = [
+			{
+				nodeID: "n1",
+				session: session({ id: "inner", projectID: "global", directory: "/w/repo/pkg/src" }),
+			},
+			{
+				nodeID: "n1",
+				session: session({ id: "outer", projectID: "global", directory: "/w/repo/src" }),
+			},
+		];
+
+		expect(
+			selectProjectSessionRefs(refs, outer, [outer, inner]).map((ref) => ref.session.id),
+		).toEqual(["outer"]);
 	});
 
 	it("归档会话排在未归档之后", () => {
@@ -60,9 +84,12 @@ describe("selectProjectSessionRefs", () => {
 		];
 
 		expect(
-			selectProjectSessionRefs(refs, project("repo"), (ref) => ref.session.id === "recent").map(
-				(ref) => ref.session.id,
-			),
+			selectProjectSessionRefs(
+				refs,
+				project("repo"),
+				[project("repo")],
+				(ref) => ref.session.id === "recent",
+			).map((ref) => ref.session.id),
 		).toEqual(["older", "recent"]);
 	});
 });

@@ -44,16 +44,19 @@ export function selectNodeSessions(refs: ProjectSessionRef[], nodeID: string): S
 /**
  * selectProjectSessionRefs 从跨节点会话列表里挑出属于该项目的行。
  *
- * 项目页与会话页共用根布局的同一份会话快照，避免各自拉取后在页面上不同步。
+ * 必须传全部项目，让目录兜底走最长前缀：只拿当前项目比对会把嵌套子项目的
+ * 会话也算进来。项目页与会话页共用根布局的同一份会话快照，避免各自拉取后
+ * 在页面上不同步。
  */
 export function selectProjectSessionRefs(
 	refs: ProjectSessionRef[],
 	project: ProjectSummary,
+	projects: ProjectSummary[],
 	isArchived?: (ref: ProjectSessionRef) => boolean,
 ): ProjectSessionRef[] {
 	return sortSessionsByActivity(
 		refs.filter(
-			(ref) => findProjectForSession(ref.session, [project], ref.nodeID)?.key === project.key,
+			(ref) => findProjectForSession(ref.session, projects, ref.nodeID)?.key === project.key,
 		),
 		isArchived,
 	);
