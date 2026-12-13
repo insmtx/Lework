@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { NODE_COLOR_STYLES, NODE_COLOR_TOKENS, nodeColorStyle } from "./node-colors";
+import {
+	NODE_COLOR_STYLES,
+	NODE_COLOR_TOKENS,
+	nodeColorStyle,
+	nodeSweepStyle,
+} from "./node-colors";
 
 describe("nodeColorStyle", () => {
 	it("覆盖 8 个预设且每个字段都有实际类名", () => {
@@ -29,5 +34,17 @@ describe("nodeColorStyle", () => {
 		for (const token of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
 			expect(nodeColorStyle(token)).toBeNull();
 		}
+	});
+});
+
+describe("nodeSweepStyle", () => {
+	it("已知 token 产出 running 扫光色，未知/空值回落到主色", () => {
+		expect(nodeSweepStyle("blue")).toEqual({ "--lework-session-sweep-color": "#38bdf8" });
+		expect(nodeSweepStyle("chartreuse")).toBeUndefined();
+		expect(nodeSweepStyle("")).toBeUndefined();
+		expect(nodeSweepStyle(undefined)).toBeUndefined();
+		expect(nodeSweepStyle(null)).toBeUndefined();
+		// 原型链名字同样不能命中。
+		expect(nodeSweepStyle("constructor")).toBeUndefined();
 	});
 });

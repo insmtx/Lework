@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { filesRoute, projectRoute, sessionRoute } from "../config";
 import { nodeColorSwatch } from "../nodes/colors";
 import { projectDisplayName } from "../projects/model";
-import { formatRelativeTime, RECENT_SESSION_LIMIT, type SidebarGroup } from "../sidebar/model";
+import { formatRelativeTime, type SidebarGroup } from "../sidebar/model";
 import type { Theme } from "../theme/theme";
 import { useThemedStyles } from "../theme/use-theme";
 import { useAppShell } from "./app-shell-context";
@@ -103,7 +103,7 @@ function ProjectGroup({
 				);
 			})}
 
-			{group.total > RECENT_SESSION_LIMIT ? (
+			{group.total > group.recent.length ? (
 				<Pressable style={styles.moreRow} onPress={onOpenProject}>
 					<Text style={styles.moreText}>全部会话 ›</Text>
 				</Pressable>

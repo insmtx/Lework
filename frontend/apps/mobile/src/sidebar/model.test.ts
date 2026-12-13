@@ -249,6 +249,39 @@ describe("buildSidebarGroups", () => {
 		expect(group.total).toBe(4);
 	});
 
+	it("运行中的会话全部露出，不被固定 3 条截断", () => {
+		const sessions = [
+			{ nodeID: "node-1", session: session("r1", "2026-11-14T10:00:00Z") },
+			{ nodeID: "node-1", session: session("r2", "2026-11-14T11:00:00Z") },
+			{ nodeID: "node-1", session: session("r3", "2026-11-14T12:00:00Z") },
+			{ nodeID: "node-1", session: session("r4", "2026-11-14T13:00:00Z") },
+			{ nodeID: "node-1", session: session("idle", "2026-11-14T14:00:00Z") },
+		];
+		const stateOf = (_nodeID: string, sessionID: string) =>
+			sessionID.startsWith("r") ? ("running" as const) : ("idle" as const);
+
+		const [group] = buildSidebarGroups([project()], sessions, ["node-1"], undefined, stateOf);
+
+		expect(group.recent.map((row) => row.session.id)).toEqual(["r4", "r3", "r2", "r1"]);
+		expect(group.total).toBe(5);
+	});
+
+	it("少于 3 条运行中时仍露出 3 条，并让运行中可见", () => {
+		const sessions = [
+			{ nodeID: "node-1", session: session("run", "2026-11-14T10:00:00Z") },
+			{ nodeID: "node-1", session: session("i1", "2026-11-14T11:00:00Z") },
+			{ nodeID: "node-1", session: session("i2", "2026-11-14T12:00:00Z") },
+			{ nodeID: "node-1", session: session("i3", "2026-11-14T13:00:00Z") },
+			{ nodeID: "node-1", session: session("i4", "2026-11-14T14:00:00Z") },
+		];
+		const stateOf = (_nodeID: string, sessionID: string) =>
+			sessionID === "run" ? ("running" as const) : ("idle" as const);
+
+		const [group] = buildSidebarGroups([project()], sessions, ["node-1"], undefined, stateOf);
+
+		expect(group.recent.map((row) => row.session.id)).toEqual(["run", "i4", "i3"]);
+	});
+
 	it("不重复：被提前的会话不会在补位时出现两次", () => {
 		const sessions = [
 			{ nodeID: "node-1", session: session("waiting", "2026-11-14T13:00:00Z") },

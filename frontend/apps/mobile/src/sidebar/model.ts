@@ -3,13 +3,13 @@ import type { ProjectSummary, SessionState } from "@lework/api";
 import { findProjectForSession, orderProjects } from "../projects/model";
 import { type ProjectSessionRef, sortSessionsByActivity } from "../sessions/select";
 
-/** RECENT_SESSION_LIMIT 是侧边栏每个项目最多露出的会话数。 */
+/** RECENT_SESSION_LIMIT 是侧边栏每个项目至少露出的会话数；运行中/待审批的会话另算。 */
 export const RECENT_SESSION_LIMIT = 3;
 
 /** SidebarGroup 是侧边栏里的一个项目分组。 */
 export interface SidebarGroup {
 	project: ProjectSummary;
-	/** 该项目最近活动的会话，最多 RECENT_SESSION_LIMIT 条。 */
+	/** 该项目最近活动的会话，至少 RECENT_SESSION_LIMIT 条，且包含全部在途会话。 */
 	recent: ProjectSessionRef[];
 	/** 该项目在当前在线节点上的会话总数，决定是否显示「全部会话」。 */
 	total: number;
@@ -30,9 +30,9 @@ export interface SidebarGroup {
  * 每个项目只留最近几条会话；完整列表在项目页。离线节点的会话不出现，
  * 因为控制面没有缓存会话快照，点进去也只会失败。
  *
- * 名额分配是「先选后截断」：等待审批的会话无条件进前 RECENT_SESSION_LIMIT，
- * 剩余名额按活动时间补。否则排第 4 的待审批会话永远看不见，而它恰恰是
- * 唯一需要人立刻动手的。归档会话不参与插队，只用未归档挑剩下的名额。
+ * 名额是 RECENT_SESSION_LIMIT 与在途会话数（运行中 / 等待审批）的较大者：
+ * 固定 3 条会把第 4 个正在执行的会话藏起来，用户会以为它没在跑。等待审批
+ * 仍排在运行中之前，归档会话不参与插队，只用剩余名额。
  */
 export function buildSidebarGroups(
 	projects: ProjectSummary[],
@@ -105,7 +105,8 @@ function sortGroupsByActivity(groups: SidebarGroup[], inboxKey?: string | null):
 	});
 }
 
-// selectRecent 在活动序基础上把等待审批的未归档会话提前，并按名额截断；
+// selectRecent 在活动序基础上把在途会话（等待审批、运行中）提前并全部保留；
+// 名额取 RECENT_SESSION_LIMIT 与在途会话数的较大者，其余按活动时间补足。
 // 归档会话只用剩余名额，即使正在等待审批也不插队。
 function selectRecent(
 	sorted: ProjectSessionRef[],
@@ -115,15 +116,19 @@ function selectRecent(
 	const archived = (ref: ProjectSessionRef) => isArchived?.(ref.nodeID, ref.session.id) ?? false;
 	const active = sorted.filter((ref) => !archived(ref));
 	const archivedRefs = sorted.filter(archived);
+	const stateOfRef = (ref: ProjectSessionRef) => stateOf?.(ref.nodeID, ref.session.id);
 
-	const waiting = stateOf
-		? active.filter((ref) => stateOf(ref.nodeID, ref.session.id) === "waiting_permission")
-		: [];
-	const rest = active.filter(
-		(ref) => stateOf?.(ref.nodeID, ref.session.id) !== "waiting_permission",
-	);
-	const picked = [...waiting, ...rest].slice(0, RECENT_SESSION_LIMIT);
-	return [...picked, ...archivedRefs.slice(0, RECENT_SESSION_LIMIT - picked.length)];
+	// 等待审批最急，排在运行中之前；两者都不受固定条数截断。
+	const pinned = [
+		...active.filter((ref) => stateOfRef(ref) === "waiting_permission"),
+		...active.filter((ref) => stateOfRef(ref) === "running"),
+	];
+	const pinnedSet = new Set(pinned);
+	const rest = active.filter((ref) => !pinnedSet.has(ref));
+
+	const limit = Math.max(RECENT_SESSION_LIMIT, pinned.length);
+	const picked = [...pinned, ...rest].slice(0, limit);
+	return [...picked, ...archivedRefs.slice(0, limit - picked.length)];
 }
 
 /**

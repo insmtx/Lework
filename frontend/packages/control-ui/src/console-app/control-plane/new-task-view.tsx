@@ -19,7 +19,7 @@ import { ModelPicker } from "../../components/model-picker";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
-import { nodeColorStyle } from "../../node-colors";
+import { nodeColorStyle, nodeSweepStyle } from "../../node-colors";
 import {
 	findProjectForSession,
 	nodeCanCreateSession,
@@ -542,6 +542,11 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 											"group flex items-center gap-2 border-b px-3 last:border-b-0 transition-colors hover:bg-[var(--lework-surface-soft)]",
 											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 										)}
+										style={
+											stateOf(ref.nodeID, ref.session.id) === "running"
+												? nodeSweepStyle(rowNode?.color)
+												: undefined
+										}
 									>
 										<button
 											type="button"

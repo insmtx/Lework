@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export type NodeColorToken =
 	| "blue"
 	| "violet"
@@ -97,4 +99,28 @@ export function nodeColorStyle(token?: string | null): NodeColorStyle | null {
 	// "constructor" 这类原型链名字当成命中，返回函数并渲染出空圆点。
 	const matched = NODE_COLOR_TOKENS.find((candidate) => candidate === token);
 	return matched ? NODE_COLOR_STYLES[matched] : null;
+}
+
+/** 节点色 → running 扫光色，色值与移动端 nodeColorSwatch 保持一致。 */
+const NODE_COLOR_SWEEP: Record<NodeColorToken, string> = {
+	blue: "#38bdf8",
+	violet: "#a78bfa",
+	pink: "#f472b6",
+	red: "#fb7185",
+	orange: "#fb923c",
+	green: "#34d399",
+	teal: "#2dd4bf",
+	gray: "#94a3b8",
+};
+
+/**
+ * nodeSweepStyle 把节点色转成会话行 running 扫光用的 CSS 变量。
+ *
+ * 未设色或未知 token 返回 undefined，让样式表回落到 --lework-primary
+ * （节点默认紫），与列表里节点圆点的默认表现一致。
+ */
+export function nodeSweepStyle(token?: string | null): CSSProperties | undefined {
+	const matched = NODE_COLOR_TOKENS.find((candidate) => candidate === token);
+	if (!matched) return undefined;
+	return { "--lework-session-sweep-color": NODE_COLOR_SWEEP[matched] } as CSSProperties;
 }
