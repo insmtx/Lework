@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { usageSessionRoute } from "../../src/config";
+import { projectDisplayName } from "../../src/projects/model";
 import type { Theme } from "../../src/theme/theme";
 import { useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
@@ -22,20 +23,22 @@ const presets: Array<{ key: UsagePreset; label: string }> = [
 ];
 
 /**
- * UsageScreen 是手机端的用量总览：只展示总量、每日趋势与会话列表。
+ * UsageScreen 是手机端的用量总览：总量、项目排行与会话列表。
  * 明细与核对在会话详情页，避免一屏塞满表格。
  */
 export default function UsageScreen() {
 	useScreenTitle("使用量");
 	const styles = useThemedStyles(createStyles);
-	const { settings, settingsLoading } = useAppShell();
+	const { settings, settingsLoading, projects: projectState } = useAppShell();
 	const [preset, setPreset] = useState<UsagePreset>("7d");
 	const overview = useUsageOverview(settings, preset);
 
 	const totals = overview.summary?.totals;
 	const known = overview.summary?.known;
 	const buckets = overview.summary?.buckets ?? [];
-	const maxRuntime = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
+	const projectNames = new Map(
+		projectState.projects.map((project) => [project.key, projectDisplayName(project)]),
+	);
 
 	return (
 		<ScrollView
@@ -87,22 +90,23 @@ export default function UsageScreen() {
 
 			{buckets.length > 0 ? (
 				<View style={styles.card}>
-					<Text style={styles.cardTitle}>每日运行时长</Text>
-					<View style={styles.bars}>
-						{buckets.map((bucket) => (
-							<View
-								key={bucket.key}
-								style={[
-									styles.bar,
-									{ height: `${Math.max((bucket.runtime_ms / maxRuntime) * 100, 3)}%` },
-								]}
-							/>
-						))}
-					</View>
-					<View style={styles.axis}>
-						<Text style={styles.axisText}>{buckets[0]?.key}</Text>
-						<Text style={styles.axisText}>{buckets[buckets.length - 1]?.key}</Text>
-					</View>
+					<Text style={styles.cardTitle}>项目</Text>
+					{buckets.map((bucket) => (
+						<View key={bucket.key} style={styles.row}>
+							<View style={styles.rowMain}>
+								<Text style={styles.rowTitle} numberOfLines={1}>
+									{projectNames.get(bucket.key) ?? bucket.key}
+								</Text>
+								<Text style={styles.rowMeta} numberOfLines={1}>
+									{bucket.turns} 轮
+								</Text>
+							</View>
+							<View style={styles.rowSide}>
+								<Text style={styles.rowValue}>{formatDuration(bucket.runtime_ms)}</Text>
+								<Text style={styles.rowMeta}>{formatCosts(bucket.costs)}</Text>
+							</View>
+						</View>
+					))}
 				</View>
 			) : null}
 
@@ -185,10 +189,13 @@ function createStyles(theme: Theme) {
 			fontVariant: ["tabular-nums"],
 		},
 		tokens: { fontSize: 11, color: colors.textMuted },
-		bars: { flexDirection: "row", alignItems: "flex-end", gap: 3, height: 72 },
-		bar: { flex: 1, minWidth: 2, borderRadius: 2, backgroundColor: colors.accent },
-		axis: { flexDirection: "row", justifyContent: "space-between" },
-		axisText: { fontSize: 10, color: colors.textSubtle },
+		rowSide: { alignItems: "flex-end", gap: 2 },
+		rowValue: {
+			fontSize: 12,
+			fontWeight: "600",
+			color: colors.text,
+			fontVariant: ["tabular-nums"],
+		},
 		row: {
 			flexDirection: "row",
 			alignItems: "center",

@@ -13,12 +13,14 @@ import { formatCosts, formatDuration, formatTokens } from "../../../src/usage/fo
  * UsageSessionScreen 展示单个会话的轮次明细并支持按需核对。
  *
  * 核对直接对源会话翻页重算，不经过 session.list，因此子代理会话也能核对；
- * 「多出来的轮次」只报告不删除。
+ * 「多出来的轮次」只报告不删除，修复操作只在网页/CLI 提供。
  */
 export default function UsageSessionScreen() {
-	const params = useLocalSearchParams<{ node?: string | string[]; id?: string | string[] }>();
+	const params = useLocalSearchParams<{ node?: string | string[]; session?: string | string[] }>();
 	const nodeID = Array.isArray(params.node) ? (params.node[0] ?? "") : (params.node ?? "");
-	const sessionID = Array.isArray(params.id) ? (params.id[0] ?? "") : (params.id ?? "");
+	const sessionID = Array.isArray(params.session)
+		? (params.session[0] ?? "")
+		: (params.session ?? "");
 	const styles = useThemedStyles(createStyles);
 	const { settings } = useAppShell();
 	const [detail, setDetail] = useState<UsageSessionDetail | null>(null);
@@ -55,13 +57,13 @@ export default function UsageSessionScreen() {
 		void load();
 	}, [load]);
 
-	const runVerify = async (repair: boolean) => {
+	// 移动端只核对不修复：修复会改派生表，按设计留给网页与 CLI。
+	const runVerify = async () => {
 		if (!client) return;
 		setBusy(true);
 		try {
-			const report = await client.verifyUsage({ node_id: nodeID, session_id: sessionID, repair });
+			const report = await client.verifyUsage({ node_id: nodeID, session_id: sessionID });
 			setVerify(report);
-			if (report.repaired) await load();
 			setError(null);
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "核对失败");
@@ -69,8 +71,6 @@ export default function UsageSessionScreen() {
 			setBusy(false);
 		}
 	};
-
-	const canRepair = Boolean(verify && (verify.missing.length > 0 || verify.mismatched.length > 0));
 
 	return (
 		<ScrollView
@@ -110,14 +110,9 @@ export default function UsageSessionScreen() {
 			) : null}
 
 			<View style={styles.actions}>
-				<Pressable style={styles.button} disabled={busy} onPress={() => void runVerify(false)}>
+				<Pressable style={styles.button} disabled={busy} onPress={() => void runVerify()}>
 					<Text style={styles.buttonText}>核对</Text>
 				</Pressable>
-				{canRepair ? (
-					<Pressable style={styles.button} disabled={busy} onPress={() => void runVerify(true)}>
-						<Text style={styles.buttonText}>修复差异</Text>
-					</Pressable>
-				) : null}
 			</View>
 
 			{verify ? (
@@ -130,7 +125,6 @@ export default function UsageSessionScreen() {
 					<Text style={styles.meta}>
 						缺 {verify.missing.length} · 多 {verify.extra.length}（保留） · 不一致{" "}
 						{verify.mismatched.length}
-						{verify.repaired ? " · 已修复" : ""}
 					</Text>
 					{verify.extra.length > 0 ? (
 						<Text style={styles.hint}>多出来的轮次在源端已不可见，本地历史按口径保留。</Text>

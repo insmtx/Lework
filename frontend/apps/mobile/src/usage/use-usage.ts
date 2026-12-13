@@ -14,7 +14,7 @@ export interface UsageNodeOption {
 /**
  * useUsageOverview 拉取指定范围的汇总、会话列表与采集状态。
  *
- * 汇总固定按天分组：手机屏幕只展示趋势柱与总量，分组明细留给网页。
+ * 汇总按项目分组：手机一屏先看总量与项目，再进会话看轮次。
  */
 export function useUsageOverview(settings: Settings | null, preset: UsagePreset, nodeID?: string) {
 	const [summary, setSummary] = useState<UsageSummary | null>(null);
@@ -31,7 +31,7 @@ export function useUsageOverview(settings: Settings | null, preset: UsagePreset,
 		if (!client) return;
 		setLoading(true);
 		Promise.all([
-			client.getUsageSummary({ ...range, tz, node: nodeID || undefined, group_by: "day" }),
+			client.getUsageSummary({ ...range, tz, node: nodeID || undefined, group_by: "project" }),
 			client.listUsageSessions({ ...range, tz, node: nodeID || undefined, limit: 50 }),
 			client.getUsageStatus(),
 		])
