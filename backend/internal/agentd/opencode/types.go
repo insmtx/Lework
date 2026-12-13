@@ -46,6 +46,10 @@ type Session struct {
 	Engine string `json:"engine,omitempty"`
 	// Model 是会话当前使用的模型；引擎未上报时为空，前端显示「默认」。
 	Model *ModelRef `json:"model,omitempty"`
+	// Cost/Tokens are the engine's session-level totals, used to reconcile the
+	// derived turn metrics. Nil means the engine does not report them.
+	Cost   *Money      `json:"cost,omitempty"`
+	Tokens *TokenUsage `json:"tokens,omitempty"`
 	// Fork 非空表示这个会话是从另一个会话分叉出来的；来源标题由前端按
 	// sessionID 在会话列表里解析。
 	Fork *SessionFork `json:"fork,omitempty"`
@@ -129,6 +133,63 @@ type Message struct {
 	Finish  string        `json:"finish,omitempty"`
 	Outcome string        `json:"outcome,omitempty"`
 	Error   *MessageError `json:"error,omitempty"`
+	// Usage fields are projected only when the engine reports them; callers
+	// treat nil as "unknown" rather than zero.
+	Time   *MessageTime `json:"time,omitempty"`
+	Cost   *Money       `json:"cost,omitempty"`
+	Tokens *TokenUsage  `json:"tokens,omitempty"`
+	Model  *ModelRef    `json:"model,omitempty"`
+	// TurnID groups the item-level messages of one Codex turn; OpenCode leaves
+	// it empty because one assistant message is already one turn.
+	TurnID string `json:"turnID,omitempty"`
+}
+
+// MessageTime is the millisecond timeline of one assistant message. Completed
+// is zero while a run is still streaming or after it was interrupted.
+type MessageTime struct {
+	Created   int64 `json:"created,omitempty"`
+	Streamed  int64 `json:"streamed,omitempty"`
+	Completed int64 `json:"completed,omitempty"`
+}
+
+// Money keeps OpenCode's {amount,currency} shape; the control plane converts
+// it to integer micro-units before storing.
+type Money struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency,omitempty"`
+}
+
+// TokenUsage is the flattened token accounting of a message or session.
+type TokenUsage struct {
+	Input      int64 `json:"input,omitempty"`
+	Output     int64 `json:"output,omitempty"`
+	Reasoning  int64 `json:"reasoning,omitempty"`
+	CacheRead  int64 `json:"cacheRead,omitempty"`
+	CacheWrite int64 `json:"cacheWrite,omitempty"`
+}
+
+// tokenUsageWire decodes the nested v2 cache shape and flattens it.
+type tokenUsageWire struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	Reasoning int64 `json:"reasoning"`
+	Cache     struct {
+		Read  int64 `json:"read"`
+		Write int64 `json:"write"`
+	} `json:"cache"`
+}
+
+func (w *tokenUsageWire) usage() *TokenUsage {
+	if w == nil {
+		return nil
+	}
+	return &TokenUsage{
+		Input:      w.Input,
+		Output:     w.Output,
+		Reasoning:  w.Reasoning,
+		CacheRead:  w.Cache.Read,
+		CacheWrite: w.Cache.Write,
+	}
 }
 
 // PermissionRequest is a pending approval from OpenCode. It mirrors the
@@ -234,8 +295,10 @@ type sessionWire struct {
 		Busy    float64 `json:"busy"`
 		Idle    float64 `json:"idle"`
 	} `json:"time"`
-	Model *ModelRef    `json:"model"`
-	Fork  *SessionFork `json:"fork,omitempty"`
+	Model  *ModelRef       `json:"model"`
+	Fork   *SessionFork    `json:"fork,omitempty"`
+	Cost   *Money          `json:"cost"`
+	Tokens *tokenUsageWire `json:"tokens"`
 }
 
 // UnmarshalJSON accepts the nested v2 shape and flattens it for callers.
@@ -253,6 +316,8 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Model = wire.Model
 	s.Outcome = wire.Outcome
 	s.Fork = wire.Fork
+	s.Cost = wire.Cost
+	s.Tokens = wire.Tokens.usage()
 	if wire.Time.Updated > 0 {
 		s.UpdatedAt = time.UnixMilli(int64(wire.Time.Updated)).UTC()
 	}
@@ -268,13 +333,18 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 // messageWire mirrors the union message shape: user turns carry "text",
 // assistant turns carry "content", and idle turns carry "outcome".
 type messageWire struct {
-	ID      string        `json:"id"`
-	Type    string        `json:"type"`
-	Text    string        `json:"text"`
-	Content []ContentPart `json:"content"`
-	Finish  string        `json:"finish"`
-	Outcome string        `json:"outcome"`
-	Error   *MessageError `json:"error"`
+	ID      string          `json:"id"`
+	Type    string          `json:"type"`
+	Text    string          `json:"text"`
+	Content []ContentPart   `json:"content"`
+	Finish  string          `json:"finish"`
+	Outcome string          `json:"outcome"`
+	Error   *MessageError   `json:"error"`
+	Time    *MessageTime    `json:"time"`
+	Cost    *Money          `json:"cost"`
+	Tokens  *tokenUsageWire `json:"tokens"`
+	Model   *ModelRef       `json:"model"`
+	TurnID  string          `json:"turnID"`
 }
 
 // UnmarshalJSON projects the union into the flat Message shape.
@@ -290,6 +360,11 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	m.Finish = wire.Finish
 	m.Outcome = wire.Outcome
 	m.Error = wire.Error
+	m.Time = wire.Time
+	m.Cost = wire.Cost
+	m.Tokens = wire.Tokens.usage()
+	m.Model = wire.Model
+	m.TurnID = wire.TurnID
 	for i := range wire.Content {
 		part := &wire.Content[i]
 		if part.Type == "text" {

@@ -73,6 +73,51 @@ func TestAdapterToSessionFallbacks(t *testing.T) {
 	}
 }
 
+func TestAdapterToMessagesTagsTurnUsageOnce(t *testing.T) {
+	thread := Thread{
+		ID: "th_1",
+		Turns: []Turn{{
+			ID:          "tu_1",
+			StartedAt:   100,
+			CompletedAt: 160,
+			Items: []ThreadItem{
+				{ID: "it_1", Type: "userMessage", Content: []UserInput{{Type: "text", Text: "go"}}},
+				{ID: "it_2", Type: "agentMessage", Text: "first"},
+				{ID: "it_3", Type: "commandExecution", Command: "ls"},
+				{ID: "it_4", Type: "agentMessage", Text: "done"},
+			},
+		}},
+	}
+
+	got := toMessages(thread)
+	byID := make(map[string]opencode.Message, len(got))
+	for _, msg := range got {
+		byID[msg.ID] = msg
+	}
+	last := byID["it_4"]
+	if last.TurnID != "tu_1" || last.Time == nil {
+		t.Fatalf("last agent message = %+v, want TurnID tu_1 with Time", last)
+	}
+	if last.Time.Created != 100000 || last.Time.Completed != 160000 {
+		t.Fatalf("Time = %+v, want seconds converted to milliseconds", last.Time)
+	}
+	for _, id := range []string{"it_2", "it_3"} {
+		if msg := byID[id]; msg.Time != nil || msg.TurnID != "" {
+			t.Fatalf("%s = %+v, want no duplicated turn timing", id, msg)
+		}
+	}
+}
+
+func TestAdapterToMessagesLeavesTimeOffWhenTurnHasNoTimestamps(t *testing.T) {
+	got := toMessages(Thread{ID: "th_1", Turns: []Turn{{
+		ID:    "tu_1",
+		Items: []ThreadItem{{ID: "it_1", Type: "agentMessage", Text: "hi"}},
+	}}})
+	if len(got) != 1 || got[0].Time != nil {
+		t.Fatalf("messages = %+v, want one message without Time", got)
+	}
+}
+
 func TestAdapterToMessages(t *testing.T) {
 	exitCode := 0
 	durationMs := int64(42)

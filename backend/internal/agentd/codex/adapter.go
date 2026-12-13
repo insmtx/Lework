@@ -88,6 +88,7 @@ func toSession(thread Thread) opencode.Session {
 func toMessages(thread Thread) []opencode.Message {
 	messages := make([]opencode.Message, 0)
 	for _, turn := range thread.Turns {
+		lastAgent := -1
 		for _, item := range turn.Items {
 			switch item.Type {
 			case "userMessage":
@@ -103,6 +104,7 @@ func toMessages(thread Thread) []opencode.Message {
 					Text:  item.Text,
 					Parts: []opencode.ContentPart{{Type: "text", Text: item.Text}},
 				})
+				lastAgent = len(messages) - 1
 			case "commandExecution":
 				part := opencode.ContentPart{
 					Type:   "tool",
@@ -127,6 +129,15 @@ func toMessages(thread Thread) []opencode.Message {
 					Role:  "assistant",
 					Parts: []opencode.ContentPart{part},
 				})
+			}
+		}
+		// One Codex turn owns several item messages; only the last agentMessage
+		// carries the turn timing so usage stays one row per turn.
+		if lastAgent >= 0 && turn.ID != "" && turn.StartedAt > 0 && turn.CompletedAt > 0 {
+			messages[lastAgent].TurnID = turn.ID
+			messages[lastAgent].Time = &opencode.MessageTime{
+				Created:   turn.StartedAt * 1000,
+				Completed: turn.CompletedAt * 1000,
 			}
 		}
 	}
