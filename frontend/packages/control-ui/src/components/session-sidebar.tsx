@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { engineLabel, sessionEngine } from "../engines";
-import { nodeColorStyle } from "../node-colors";
+import { nodeColorStyle, nodeSweepStyle } from "../node-colors";
 import { projectDisplayName, type SessionRef, sessionKey } from "../projects/model";
 import { sessionStateClass } from "../session-state";
 import { buildSidebarGroups, formatRelativeTime } from "../sidebar/model";
@@ -92,7 +92,8 @@ export function SessionSidebar({
 			const rowKey = sessionKey(ref.nodeID, ref.session.id);
 			const nodeStyle = nodeColorStyle(node?.color);
 			const pending = pendingOf(ref.nodeID, ref.session.id);
-			const stateClass = sessionStateClass(stateOf(ref.nodeID, ref.session.id));
+			const state = stateOf(ref.nodeID, ref.session.id);
+			const stateClass = sessionStateClass(state);
 			const archived = (markedArchivedOf ?? archivedOf)?.(ref.nodeID, ref.session.id) ?? false;
 			const unread = unreadOf?.(ref.nodeID, ref.session.id, ref.session.updatedAt) ?? false;
 			// 分叉来源可能已归档或不在当前快照里，解析不到标题时退回「会话」。
@@ -109,6 +110,7 @@ export function SessionSidebar({
 							? "bg-background shadow-sm ring-1 ring-border"
 							: "hover:bg-muted",
 					)}
+					style={state === "running" ? nodeSweepStyle(node?.color) : undefined}
 				>
 					<div className="flex w-full min-w-0 items-start gap-1 px-2">
 						<button

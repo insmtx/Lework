@@ -31,7 +31,7 @@ import {
 } from "../../components/session-rename-dialog";
 import { useControlApi } from "../../context";
 import { availableEngines, type Engine, engineLabel, hasModelSelection } from "../../engines";
-import { nodeColorStyle } from "../../node-colors";
+import { nodeColorStyle, nodeSweepStyle } from "../../node-colors";
 import {
 	findProjectForSession,
 	projectDisplayName,
@@ -454,6 +454,11 @@ export function ProjectView({
 											"group flex items-center gap-2 border-b px-3 py-2 last:border-b-0 transition-colors hover:bg-[var(--lework-surface-soft)]",
 											sessionStateClass(stateOf(ref.nodeID, ref.session.id)),
 										)}
+										style={
+											stateOf(ref.nodeID, ref.session.id) === "running"
+												? nodeSweepStyle(rowNode?.color)
+												: undefined
+										}
 									>
 										<button
 											type="button"
