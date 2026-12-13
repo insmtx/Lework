@@ -1012,13 +1012,26 @@ func TestSessionCreateAllowsExistingProjectOutsideWorkspaceRoot(t *testing.T) {
 		t.Fatalf("project.list calls = %d, want the cached set reused", oc.projectsCalls)
 	}
 
-	// Only the exact project root is allowed; a child directory stays outside.
+	// OpenCode creates sessions in project subdirectories, so a child of an
+	// existing project is still inside that authorized project.
 	nested, err := json.Marshal(SessionCreateParams{Directory: filepath.Join(project, "nested")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Handle(context.Background(), "session.create", nested); err == nil {
-		t.Fatal("expected a project child directory to stay confined")
+	if _, err := h.Handle(context.Background(), "session.create", nested); err != nil {
+		t.Fatalf("Handle() error = %v, want nil for a project child directory", err)
+	}
+	if oc.createdDirectory != filepath.Join(project, "nested") {
+		t.Fatalf("directory = %q, want the project child", oc.createdDirectory)
+	}
+
+	// A project never widens access to its parent.
+	parent, err := json.Marshal(SessionCreateParams{Directory: filepath.Dir(project)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Handle(context.Background(), "session.create", parent); err == nil {
+		t.Fatal("expected the project parent to stay confined")
 	}
 }
 

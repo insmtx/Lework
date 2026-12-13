@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
@@ -63,6 +65,48 @@ func TestModelListRoutesToEngine(t *testing.T) {
 	}
 	if catalog.Models == nil || len(catalog.Models) != 1 || catalog.Models[0].ID != "m" {
 		t.Fatalf("Models = %+v", catalog.Models)
+	}
+}
+
+func TestModelListAllowsProjectSubdirectoryOutsideWorkspaceRoot(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	directory := filepath.Join(project, "src")
+	oc := &fakeOpenCode{
+		projects:     []opencode.Project{{ID: "abc", Canonical: project}},
+		modelCatalog: opencode.ModelCatalog{Models: []opencode.ModelOption{{ProviderID: "p", ID: "m"}}},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Sessions created below an OpenCode project still select models from that
+	// session directory, which is not the project root itself.
+	if _, err := h.Handle(context.Background(), "model.list",
+		rawJSON(`{"engine":"opencode","directory":"`+directory+`"}`)); err != nil {
+		t.Fatalf("model.list error = %v, want a project subdirectory to pass", err)
+	}
+	if oc.modelsDirectory != directory {
+		t.Fatalf("directory = %q, want %q", oc.modelsDirectory, directory)
+	}
+}
+
+func TestModelListIgnoresBoundaryForEnginesWithoutDirectoryConfig(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	backend := &modelFakeBackend{}
+	h := New(&fakeOpenCode{}, fakeSupervisor{}, WithWorkspaceRoots(root))
+	h.AddEngine(engine.DSH, backend, fakeSupervisor{status: supervisor.Status{Running: true}})
+
+	// dsh reports one model catalog regardless of directory, so the roots check
+	// must not block the picker.
+	if _, err := h.Handle(context.Background(), "model.list",
+		rawJSON(`{"engine":"dsh","directory":"`+outside+`"}`)); err != nil {
+		t.Fatalf("model.list error = %v, want nil for dsh", err)
+	}
+	if backend.listDirectory != outside {
+		t.Fatalf("directory = %q, want %q passed through", backend.listDirectory, outside)
 	}
 }
 

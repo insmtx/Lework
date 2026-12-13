@@ -742,8 +742,12 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if name != engine.OpenCode && !h.engineRunning(name) {
 			return nil, fmt.Errorf("model.list: engine %q is not running: %w", name, ErrEngineNotRunning)
 		}
-		if err := h.confineDirectory(ctx, p.Directory); err != nil {
-			return nil, err
+		// 只有 OpenCode 按目录读取配置；codex/dsh 的模型目录与目录无关，
+		// 再按 workspace_roots 拒绝一次只会挡住可用的模型列表。
+		if name == engine.OpenCode {
+			if err := h.confineDirectory(ctx, p.Directory); err != nil {
+				return nil, err
+			}
 		}
 		return backend.ListSessionModels(ctx, p.Directory)
 
@@ -1408,7 +1412,7 @@ func (h *Handler) resolveWorkspaceDirectory(ctx context.Context, directory strin
 	if len(h.workspaceRoots) == 0 {
 		return abs, nil
 	}
-	if h.insideWorkspaceRoot(abs) || h.knownProjectDir(abs) {
+	if h.insideWorkspaceRoot(abs) || h.insideKnownProject(abs) {
 		return abs, nil
 	}
 
@@ -1416,7 +1420,7 @@ func (h *Handler) resolveWorkspaceDirectory(ctx context.Context, directory strin
 	// project.list), so refresh once before rejecting an explicit selection.
 	if projects, listErr := h.opencode.ListProjects(ctx); listErr == nil {
 		h.rememberProjects(projects)
-		if h.knownProjectDir(abs) {
+		if h.insideKnownProject(abs) {
 			return abs, nil
 		}
 	}
@@ -1435,8 +1439,9 @@ func (h *Handler) insideWorkspaceRoot(abs string) bool {
 	return false
 }
 
-// rememberProjects refreshes the directories OpenCode already serves. Only the
-// exact project root is allowed, so a project never widens access to its parent.
+// rememberProjects refreshes the directories OpenCode already serves. Their
+// subdirectories are accepted too, so sessions created below a project root
+// keep working; the project's parent is never opened.
 func (h *Handler) rememberProjects(projects []opencode.Project) {
 	dirs := make(map[string]struct{}, len(projects))
 	for _, project := range projects {
@@ -1450,13 +1455,19 @@ func (h *Handler) rememberProjects(projects []opencode.Project) {
 	h.projectMu.Unlock()
 }
 
-// knownProjectDir reports whether abs is one of the cached OpenCode projects.
-func (h *Handler) knownProjectDir(abs string) bool {
+// insideKnownProject reports whether abs is a cached OpenCode project or a path
+// below one. OpenCode creates sessions in project subdirectories, so descendants
+// must stay valid; access never widens to the project's parent.
+func (h *Handler) insideKnownProject(abs string) bool {
 	resolved := resolvePath(abs)
 	h.projectMu.RLock()
-	_, ok := h.projectDirs[resolved]
-	h.projectMu.RUnlock()
-	return ok
+	defer h.projectMu.RUnlock()
+	for dir := range h.projectDirs {
+		if pathWithin(dir, resolved) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvePath returns an absolute, symlink-resolved path. It falls back to the
