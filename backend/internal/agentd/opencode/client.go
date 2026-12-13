@@ -44,6 +44,10 @@ const (
 	// maxSessionPages bounds the cursor walk so a server that keeps answering
 	// with a next cursor cannot hold the request open.
 	maxSessionPages = 2
+
+	// maxAllSessionPages is the bound for the usage collector's backfill: a
+	// larger window is acceptable there because it runs off the request path.
+	maxAllSessionPages = 100
 )
 
 // Sentinel errors let callers branch on cause without matching message text.
@@ -138,9 +142,26 @@ func (c *Client) ListSessions(ctx context.Context, directory string) ([]Session,
 	if directory != "" {
 		query.Set("directory", directory)
 	}
+	sessions, _, err := c.listSessions(ctx, query, func(session Session) bool {
+		return session.ParentID == ""
+	}, maxSessionPages)
+	return sessions, err
+}
+
+// ListAllSessions is the usage collector's backfill variant of ListSessions.
+//
+// It walks up to maxAllSessionPages pages and reports whether more history
+// exists, so the collector can warn that its numbers are incomplete instead of
+// silently treating the first pages as everything.
+func (c *Client) ListAllSessions(ctx context.Context, directory string) ([]Session, bool, error) {
+	query := url.Values{}
+	query.Set("parentID", "null")
+	if directory != "" {
+		query.Set("directory", directory)
+	}
 	return c.listSessions(ctx, query, func(session Session) bool {
 		return session.ParentID == ""
-	})
+	}, maxAllSessionPages)
 }
 
 // ListChildSessions returns the sessions created by subagent runs under
@@ -161,23 +182,26 @@ func (c *Client) ListChildSessions(ctx context.Context, parentID, directory stri
 	if directory != "" {
 		query.Set("directory", directory)
 	}
-	return c.listSessions(ctx, query, func(session Session) bool {
+	sessions, _, err := c.listSessions(ctx, query, func(session Session) bool {
 		return session.ParentID == parentID
-	})
+	}, maxSessionPages)
+	return sessions, err
 }
 
 // listSessions walks the session endpoint with the given filters, keeping the
 // sessions accepted by keep. Both top-level and child listings page the same
-// way, so the cursor walk and de-duplication live here once.
+// way, so the cursor walk and de-duplication live here once. truncated reports
+// that the page bound was reached while the server still had a next cursor.
 func (c *Client) listSessions(
 	ctx context.Context,
 	filters url.Values,
 	keep func(Session) bool,
-) ([]Session, error) {
+	maxPages int,
+) ([]Session, bool, error) {
 	var sessions []Session
 	seen := make(map[string]struct{})
 	cursor := ""
-	for page := 0; page < maxSessionPages; page++ {
+	for page := 0; page < maxPages; page++ {
 		query := url.Values{}
 		for key, values := range filters {
 			query[key] = append([]string(nil), values...)
@@ -195,10 +219,10 @@ func (c *Client) listSessions(
 			} `json:"cursor"`
 		}
 		if err := c.doJSON(ctx, http.MethodGet, path, nil, &envelope); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if envelope.Data == nil {
-			return nil, fmt.Errorf("opencode GET %s: response missing data", path)
+			return nil, false, fmt.Errorf("opencode GET %s: response missing data", path)
 		}
 		for _, session := range envelope.Data {
 			if !keep(session) {
@@ -211,11 +235,11 @@ func (c *Client) listSessions(
 			sessions = append(sessions, session)
 		}
 		if envelope.Cursor.Next == "" {
-			break
+			return sessions, false, nil
 		}
 		cursor = envelope.Cursor.Next
 	}
-	return sessions, nil
+	return sessions, true, nil
 }
 
 // ListProjects returns every project the server knows about. The endpoint

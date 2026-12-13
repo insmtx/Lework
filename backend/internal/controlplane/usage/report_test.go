@@ -1,0 +1,95 @@
+package usage
+
+import (
+	"testing"
+	"time"
+
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
+)
+
+func turnFixture(node, session, id string, startedMS, durationMS int64, currency string, cost int64) store.UsageTurn {
+	input, output := int64(10), int64(20)
+	started := time.UnixMilli(startedMS).UTC()
+	return store.UsageTurn{
+		NodeID: node, SessionID: session, TurnID: id, ProjectKey: "p1", Engine: "opencode",
+		StartedAt: started, CompletedAt: started.Add(time.Duration(durationMS) * time.Millisecond),
+		DurationMS: durationMS, InputTokens: &input, OutputTokens: &output,
+		CostMicros: &cost, CostCurrency: currency,
+	}
+}
+
+func TestSummaryBucketsByDayAndTotalsCosts(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load tz: %v", err)
+	}
+	// 2026-12-12T16:30:00Z 在上海是 12-13 00:30。
+	dayOne := time.Date(2026, 12, 12, 16, 30, 0, 0, time.UTC).UnixMilli()
+	dayTwo := time.Date(2026, 12, 13, 17, 0, 0, 0, time.UTC).UnixMilli()
+	rows := []store.UsageTurn{
+		turnFixture("n1", "s1", "a1", dayOne, 1000, "USD", 100),
+		turnFixture("n1", "s1", "a2", dayOne+5000, 2000, "USD", 200),
+		turnFixture("n2", "s2", "a3", dayTwo, 4000, "EUR", 300),
+	}
+
+	totals, buckets, known := Summary(rows, "day", loc)
+
+	if totals.Turns != 3 || totals.RuntimeMS != 7000 || totals.Sessions != 2 {
+		t.Fatalf("totals = %+v", totals)
+	}
+	if totals.InputTokens != 30 || totals.OutputTokens != 60 || !known.Tokens {
+		t.Fatalf("tokens = %+v known=%+v", totals, known)
+	}
+	// 两个币种必须并列，不能合并成一个数。
+	if len(totals.Costs) != 2 || totals.CostMicros != 0 || totals.CostCurrency != "" {
+		t.Fatalf("costs = %+v micros=%d currency=%q", totals.Costs, totals.CostMicros, totals.CostCurrency)
+	}
+	if !known.Cost {
+		t.Fatalf("known = %+v, want cost known", known)
+	}
+	if len(buckets) != 2 || buckets[0].Key != "2026-12-13" || buckets[1].Key != "2026-12-14" {
+		t.Fatalf("buckets = %+v, want tz-aware days", buckets)
+	}
+	if buckets[0].Turns != 2 || buckets[0].RuntimeMS != 3000 {
+		t.Fatalf("first bucket = %+v", buckets[0])
+	}
+}
+
+func TestSummaryBucketByProjectAndSingleCurrency(t *testing.T) {
+	rows := []store.UsageTurn{
+		turnFixture("n1", "s1", "a1", 1000, 1000, "USD", 100),
+		turnFixture("n1", "s2", "a2", 2000, 3000, "USD", 200),
+	}
+	rows[1].ProjectKey = "p2"
+
+	totals, buckets, _ := Summary(rows, "project", time.UTC)
+	if totals.CostMicros != 300 || totals.CostCurrency != "USD" {
+		t.Fatalf("totals = %+v, want flat single-currency cost", totals)
+	}
+	if len(buckets) != 2 {
+		t.Fatalf("buckets = %+v", buckets)
+	}
+	// 非日期分组按运行时长降序，p2 有 3000ms。
+	if buckets[0].Key != "p2" || buckets[0].RuntimeMS != 3000 {
+		t.Fatalf("buckets = %+v, want longest first", buckets)
+	}
+}
+
+func TestAggregateSessionsGroupsTurns(t *testing.T) {
+	rows := []store.UsageTurn{
+		turnFixture("n1", "s1", "a1", 1000, 1000, "USD", 100),
+		turnFixture("n1", "s1", "a2", 5000, 2000, "USD", 200),
+		turnFixture("n1", "s2", "a3", 9000, 3000, "", 0),
+	}
+	agg := AggregateSessions(rows)
+	first := agg[Key{NodeID: "n1", SessionID: "s1"}]
+	if first.Turns != 2 || first.RuntimeMS != 3000 || len(first.Costs) != 1 || first.Costs[0].Micros != 300 {
+		t.Fatalf("s1 aggregate = %+v", first)
+	}
+	if first.FirstTurnAt == nil || first.LastTurnAt == nil || !first.LastTurnAt.After(*first.FirstTurnAt) {
+		t.Fatalf("s1 window = %+v", first)
+	}
+	if second := agg[Key{NodeID: "n1", SessionID: "s2"}]; second.Turns != 1 || len(second.Costs) != 1 || second.Costs[0].Currency != "" {
+		t.Fatalf("s2 aggregate = %+v", second)
+	}
+}

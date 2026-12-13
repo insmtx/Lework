@@ -500,3 +500,197 @@ export interface Catalog {
 export interface PromptSkill {
 	id: string;
 }
+
+/** UsageCost 是单一币种的金额，单位是 1e-6；多币种并列不换汇。 */
+export interface UsageCost {
+	currency: string;
+	micros: number;
+}
+
+/** UsageTotals 是一段范围内的轮次聚合读数。 */
+export interface UsageTotals {
+	turns: number;
+	runtime_ms: number;
+	sessions: number;
+	input_tokens: number;
+	output_tokens: number;
+	reasoning_tokens: number;
+	cache_read_tokens: number;
+	cache_write_tokens: number;
+	costs: UsageCost[];
+	/** 仅单一币种时出现，方便一行展示。 */
+	cost_micros?: number;
+	cost_currency?: string;
+}
+
+/** UsageBucket 是某个分组键（日期/项目/节点/模型/引擎）的聚合。 */
+export interface UsageBucket {
+	key: string;
+	turns: number;
+	runtime_ms: number;
+	sessions: number;
+	costs: UsageCost[];
+	cost_micros?: number;
+	cost_currency?: string;
+}
+
+/** UsageKnown 告诉前端指标是真的有值还是未知，未知显示破折号。 */
+export interface UsageKnown {
+	tokens: boolean;
+	cost: boolean;
+}
+
+/** UsageSummary 是 `/api/usage/summary` 的响应。 */
+export interface UsageSummary {
+	range: { from: string; to: string; tz: string };
+	totals: UsageTotals;
+	buckets: UsageBucket[];
+	known: UsageKnown;
+}
+
+/** UsageSessionRow 是会话维度的一行读数。 */
+export interface UsageSessionRow {
+	node_id: string;
+	session_id: string;
+	parent_id?: string;
+	project_key: string;
+	title: string;
+	engine: string;
+	model_provider?: string;
+	model_id?: string;
+	first_turn_at?: string;
+	last_turn_at?: string;
+	turn_count: number;
+	runtime_ms: number;
+	input_tokens: number;
+	output_tokens: number;
+	reasoning_tokens: number;
+	cache_read_tokens: number;
+	cache_write_tokens: number;
+	costs: UsageCost[];
+	tokens_known: boolean;
+	cost_known: boolean;
+	last_seen_at: string;
+}
+
+/** UsageSessionList 是 `/api/usage/sessions` 的响应。 */
+export interface UsageSessionList {
+	sessions: UsageSessionRow[];
+	total: number;
+}
+
+/** UsageTurn 是单个轮次的明细。 */
+export interface UsageTurn {
+	turn_id: string;
+	message_id: string;
+	prompt_message_id?: string;
+	prompt_at?: string;
+	started_at: string;
+	completed_at: string;
+	duration_ms: number;
+	copied: boolean;
+	model_provider?: string;
+	model_id?: string;
+	engine: string;
+	finish?: string;
+	outcome?: string;
+	input_tokens?: number;
+	output_tokens?: number;
+	reasoning_tokens?: number;
+	cache_read_tokens?: number;
+	cache_write_tokens?: number;
+	cost_micros?: number;
+	cost_currency?: string;
+}
+
+/** UsageTurnsPage 是会话明细的游标分页。 */
+export interface UsageTurnsPage {
+	turns: UsageTurn[];
+	next?: string;
+}
+
+/** UsageSum 是引擎自报或本地求和的 token/cost 汇总。 */
+export interface UsageSum {
+	input_tokens: number;
+	output_tokens: number;
+	reasoning_tokens: number;
+	cache_read_tokens: number;
+	cache_write_tokens: number;
+	cost_micros: number;
+	cost_currency?: string;
+}
+
+/** UsageSessionDetail 是会话详情与两层对账读数。 */
+export interface UsageSessionDetail {
+	session: UsageSessionRow;
+	totals: UsageTotals;
+	reported?: UsageSum;
+	computed: UsageSum;
+	diff?: Partial<UsageSum>;
+	synced_at: string;
+	last_seen_at: string;
+}
+
+/** UsageStatusNode 是单个节点的采集状态。 */
+export interface UsageStatusNode {
+	node_id: string;
+	name: string;
+	online: boolean;
+	last_started_at: string;
+	last_finished_at?: string;
+	last_error?: string;
+	sessions_seen: number;
+	sessions_failed: number;
+	list_truncated: boolean;
+}
+
+/** UsageStatus 是采集健康度与数据范围。 */
+export interface UsageStatus {
+	nodes: UsageStatusNode[];
+	leader: { owner?: string; until?: string; idle: boolean };
+	data_range: { earliest?: string; latest?: string };
+}
+
+/** UsageMismatch 是一个轮次字段与源端不一致。 */
+export interface UsageMismatch {
+	turn_id: string;
+	field: string;
+	stored: unknown;
+	source: unknown;
+}
+
+/** UsageVerifyReport 是按需核对结果；extra 只报告不删除。 */
+export interface UsageVerifyReport {
+	source_turns: number;
+	stored_turns: number;
+	truncated: boolean;
+	missing: string[];
+	extra: string[];
+	mismatched: UsageMismatch[];
+	reported?: UsageSum;
+	computed?: UsageSum;
+	diff?: Partial<UsageSum>;
+	repaired: boolean;
+}
+
+/** UsageSessionsQuery 在公共过滤之外加上排序与分页。 */
+export interface UsageSessionsQuery extends UsageQuery {
+	offset?: number;
+	limit?: number;
+	/** activity（默认）| runtime | cost */
+	order?: string;
+}
+
+/** UsageQuery 是用量查询的公共过滤参数。 */
+export interface UsageQuery {
+	from: string;
+	to: string;
+	tz?: string;
+	group_by?: string;
+	node?: string;
+	project?: string;
+	engine?: string;
+	model?: string;
+	include_children?: boolean;
+	include_copied?: boolean;
+}

@@ -89,8 +89,19 @@ type SupervisorAPI interface {
 
 // SessionListParams are the parameters for session.list. Directory is an
 // optional location filter; an empty value lists every session on the node.
+// All asks for the collector's wider backfill window; engines that cannot
+// page further ignore it and keep the default window.
 type SessionListParams struct {
 	Directory string `json:"directory"`
+	All       bool   `json:"all,omitempty"`
+}
+
+// SessionListResult is the session.list response when All is set. Truncated
+// reports that the engine still had history after the page bound, so the
+// collector can mark its numbers as incomplete.
+type SessionListResult struct {
+	Sessions  []opencode.Session `json:"sessions"`
+	Truncated bool               `json:"truncated"`
 }
 
 // SessionChildrenParams are the parameters for session.children. SessionID is
@@ -566,7 +577,14 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 				return nil, err
 			}
 		}
-		return h.listSessionsMerged(ctx, p.Directory)
+		sessions, truncated, err := h.listSessionsMerged(ctx, p.Directory, p.All)
+		if err != nil {
+			return nil, err
+		}
+		if !p.All {
+			return sessions, nil
+		}
+		return SessionListResult{Sessions: sessions, Truncated: truncated}, nil
 
 	case "session.children":
 		var p SessionChildrenParams

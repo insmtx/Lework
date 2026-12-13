@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { formatCosts, formatDuration, formatTokens, usageRange } from "./usage-format";
+
+describe("usage formatting", () => {
+	it("formats durations by magnitude", () => {
+		expect(formatDuration(0)).toBe("—");
+		expect(formatDuration(42_000)).toBe("42s");
+		expect(formatDuration(125_000)).toBe("2m5s");
+		expect(formatDuration(3 * 3_600_000 + 42 * 60_000)).toBe("3h42m");
+	});
+
+	it("keeps multi-currency costs separate", () => {
+		expect(formatCosts([])).toBe("—");
+		expect(formatCosts([{ currency: "USD", micros: 1_230_000 }])).toBe("$1.23");
+		expect(
+			formatCosts([
+				{ currency: "EUR", micros: 1_000_000 },
+				{ currency: "USD", micros: 2_000_000 },
+			]),
+		).toBe("€1.00 + $2.00");
+		expect(formatCosts([{ currency: "CHF", micros: 500_000 }])).toBe("0.50 CHF");
+	});
+
+	it("abbreviates tokens", () => {
+		expect(formatTokens(999)).toBe("999");
+		expect(formatTokens(12_400)).toBe("12k");
+		expect(formatTokens(1_500_000)).toBe("1.5M");
+	});
+
+	it("covers whole days for each preset", () => {
+		const now = new Date(2026, 11, 13, 15, 30);
+		const week = usageRange("7d", now);
+		const start = new Date(week.from);
+		const end = new Date(week.to);
+		expect(start.getDate()).toBe(7);
+		expect(start.getHours()).toBe(0);
+		expect(end.getDate()).toBe(14);
+		expect(end.getHours()).toBe(0);
+	});
+});

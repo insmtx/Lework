@@ -232,6 +232,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/preferences", a.handleListPreferences)
 	mux.HandleFunc("PUT /api/preferences/{key}", a.handleSetPreference)
 
+	// 用量只读：汇总与会话列表按可见节点过滤，明细/核对走 nodeRoute 的成员判定。
+	mux.HandleFunc("GET /api/usage/summary", a.handleUsageSummary)
+	mux.HandleFunc("GET /api/usage/sessions", a.handleUsageSessions)
+	mux.HandleFunc("GET /api/usage/status", a.handleUsageStatus)
+	mux.HandleFunc("POST /api/usage/verify", a.handleUsageVerify)
+	a.nodeRoute(mux, "GET /api/usage/sessions/{nodeID}/{sessionID}", a.handleUsageSessionDetail)
+	a.nodeRoute(mux, "GET /api/usage/sessions/{nodeID}/{sessionID}/turns", a.handleUsageTurns)
+
 	mux.HandleFunc("GET /api/devices", a.handleListDevices)
 	mux.HandleFunc("POST /api/devices", a.handleRegisterDevice)
 	mux.HandleFunc("DELETE /api/devices/{id}", a.handleDeleteDevice)

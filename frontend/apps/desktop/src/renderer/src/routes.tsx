@@ -11,6 +11,7 @@ import {
 	ProjectFilesView,
 	ProjectView,
 	SchedulesView,
+	UsageView,
 	WorkspacesView,
 	workspaceFilesPath,
 	workspacePath,
@@ -29,6 +30,7 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.workspaces + "/:key"} element={<ProjectViewRoute />} />
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
 			<Route path={consoleRoutes.schedules} element={<SchedulesView />} />
+			<Route path={consoleRoutes.usage} element={<UsageView />} />
 			<Route path={consoleRoutes.nodes} element={<NodesRoute />} />
 			<Route path={consoleRoutes.nodeModels} element={<NodeModelsRoute />} />
 			<Route path="/models" element={<Navigate to={consoleRoutes.nodes} replace />} />

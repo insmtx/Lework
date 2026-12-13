@@ -9,6 +9,7 @@ export const consoleRoutes = {
 	workspaces: "/workspaces",
 	workspacesConsole: "/workspaces/console",
 	schedules: "/schedules",
+	usage: "/usage",
 	nodes: "/nodes",
 	nodeModels: "/nodes/models",
 	pending: "/pending",

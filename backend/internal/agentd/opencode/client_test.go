@@ -1064,6 +1064,29 @@ func TestListSessionsStopsAtPageLimit(t *testing.T) {
 	}
 }
 
+func TestListAllSessionsMarksTruncatedAtPageLimit(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"data":[{"id":"x"}],"cursor":{"next":"more"}}`))
+	}))
+	defer srv.Close()
+
+	got, truncated, err := New(srv.URL, srv.Client()).ListAllSessions(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != maxAllSessionPages {
+		t.Fatalf("calls = %d, want %d", calls, maxAllSessionPages)
+	}
+	if !truncated {
+		t.Fatal("truncated = false, want true when the page bound is reached")
+	}
+	if len(got) != 1 {
+		t.Fatalf("sessions = %#v", got)
+	}
+}
+
 func TestListSkillsUsesDirectoryQueryAndDropsContent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/skill" {

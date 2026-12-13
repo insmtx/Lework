@@ -148,6 +148,13 @@ type ChildSessionLister interface {
 	ListChildSessions(ctx context.Context, parentID string) ([]opencode.Session, error)
 }
 
+// AllSessionLister is implemented by backends that can page beyond the default
+// session window. Only OpenCode has a server-side window today; other engines
+// already return everything and ignore the all flag.
+type AllSessionLister interface {
+	ListAllSessions(ctx context.Context, directory string) ([]opencode.Session, bool, error)
+}
+
 // SessionForker is implemented by backends that can fork a session's history.
 // Only OpenCode supports it today; dsh and codex stay off the shared
 // SessionBackend interface so they do not have to stub it.
@@ -292,8 +299,10 @@ func (h *Handler) stopEngine(ctx context.Context, name string) error {
 
 // listSessionsMerged reads every engine and tolerance-fails: one stopped engine
 // must not hide the other engine's sessions. It only errors when all fail.
-func (h *Handler) listSessionsMerged(ctx context.Context, directory string) ([]opencode.Session, error) {
+// all asks backends that support it for the wider collector window.
+func (h *Handler) listSessionsMerged(ctx context.Context, directory string, all bool) ([]opencode.Session, bool, error) {
 	sessions := make([]opencode.Session, 0)
+	truncated := false
 	var errs []error
 	attempted := 0
 	for _, name := range engineOrder {
@@ -302,10 +311,23 @@ func (h *Handler) listSessionsMerged(ctx context.Context, directory string) ([]o
 			continue
 		}
 		attempted++
-		listed, err := backend.ListSessions(ctx, directory)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-			continue
+		listed := []opencode.Session(nil)
+		listTruncated := false
+		if lister, ok := backend.(AllSessionLister); ok && all {
+			var err error
+			listed, listTruncated, err = lister.ListAllSessions(ctx, directory)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+			truncated = truncated || listTruncated
+		} else {
+			var err error
+			listed, err = backend.ListSessions(ctx, directory)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
 		}
 		for _, session := range listed {
 			if session.Directory != "" && filepath.Clean(session.Directory) == filepath.Clean(h.routerDirectory()) {
@@ -319,9 +341,9 @@ func (h *Handler) listSessionsMerged(ctx context.Context, directory string) ([]o
 		}
 	}
 	if attempted > 0 && len(errs) == attempted {
-		return nil, errors.Join(errs...)
+		return nil, false, errors.Join(errs...)
 	}
-	return sessions, nil
+	return sessions, truncated, nil
 }
 
 // listPermissionsMerged merges pending approvals from every engine, then
