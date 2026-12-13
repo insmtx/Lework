@@ -1,0 +1,60 @@
+import type { UsageCost } from "@lework/api";
+
+/** UsagePreset 是顶部时间范围快捷项。 */
+export type UsagePreset = "today" | "7d" | "30d";
+
+/**
+ * usageRange 返回整天的查询窗口：结束取明天 0 点，避免「今天」只剩半天。
+ * 时间按设备本地时区，接口的 tz 用同一个时区。
+ */
+export function usageRange(
+	preset: UsagePreset,
+	now: Date = new Date(),
+): { from: string; to: string } {
+	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	if (preset === "7d") start.setDate(start.getDate() - 6);
+	if (preset === "30d") start.setDate(start.getDate() - 29);
+	const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+	return { from: start.toISOString(), to: end.toISOString() };
+}
+
+/** localTimezone 给出接口需要的 IANA 时区名。 */
+export function localTimezone(): string {
+	return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** formatDuration 把毫秒压成 3h42m / 42m / 42s。 */
+export function formatDuration(ms: number): string {
+	if (!Number.isFinite(ms) || ms <= 0) return "—";
+	const total = Math.round(ms / 1000);
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor((total % 3600) / 60);
+	const seconds = total % 60;
+	if (hours > 0) return `${hours}h${minutes}m`;
+	if (minutes > 0) return `${minutes}m${seconds}s`;
+	return `${seconds}s`;
+}
+
+/** formatTokens 用 k/M 缩写。 */
+export function formatTokens(value: number): string {
+	if (!Number.isFinite(value) || value <= 0) return "0";
+	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+	if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+	return String(value);
+}
+
+const symbols: Record<string, string> = { USD: "$", EUR: "€", CNY: "¥", GBP: "£", JPY: "¥" };
+
+/** formatCost 把微单位金额按币种展示。 */
+export function formatCost(currency: string, micros: number): string {
+	const amount = micros / 1_000_000;
+	const symbol = symbols[currency];
+	if (symbol) return `${symbol}${amount.toFixed(2)}`;
+	return currency ? `${amount.toFixed(2)} ${currency}` : amount.toFixed(2);
+}
+
+/** formatCosts 并行展示多币种；没有成本时返回破折号。 */
+export function formatCosts(costs: UsageCost[] | undefined): string {
+	if (!costs || costs.length === 0) return "—";
+	return costs.map((cost) => formatCost(cost.currency, cost.micros)).join(" + ");
+}

@@ -10,6 +10,7 @@ describe("createConsoleNavigation", () => {
 		nav.goToRoute("console");
 		nav.goToRoute("workspaces");
 		nav.goToRoute("schedules");
+		nav.goToRoute("usage");
 		nav.goToRoute("nodes");
 		nav.goToRoute("pending");
 		nav.goToRoute("settings");
@@ -20,6 +21,7 @@ describe("createConsoleNavigation", () => {
 			"/workspaces/console",
 			"/workspaces",
 			"/schedules",
+			"/usage",
 			"/nodes",
 			"/pending",
 			"/settings",

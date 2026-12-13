@@ -7,6 +7,11 @@ export function sessionRoute(nodeID: string, sessionID: string): string {
 	return `/session/${encodeURIComponent(nodeID)}/${encodeURIComponent(sessionID)}`;
 }
 
+// usageSessionRoute 返回会话用量详情路径；两段都要编码。
+export function usageSessionRoute(nodeID: string, sessionID: string): string {
+	return `/usage/${encodeURIComponent(nodeID)}/${encodeURIComponent(sessionID)}`;
+}
+
 // projectRoute 返回项目页路径。项目 key 可能是 "global:/abs/path"，
 // 必须整体编码成一个路径段。
 export function projectRoute(key: string): string {

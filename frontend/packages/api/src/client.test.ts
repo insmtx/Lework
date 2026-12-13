@@ -801,3 +801,35 @@ describe("节点模型配置", () => {
 		expect((init as RequestInit).method).toBe("DELETE");
 	});
 });
+
+describe("usage endpoints", () => {
+	it("encodes filters and drops empty ones", async () => {
+		stubFetch(new Response("{}", { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.getUsageSummary({
+			from: "2026-12-06T00:00:00Z",
+			to: "2026-12-14T00:00:00Z",
+			group_by: "day",
+			node: "",
+			include_copied: false,
+		});
+		const path = fetchMock.mock.calls[0]?.[0] as string;
+		expect(path).toContain("from=2026-12-06T00%3A00%3A00Z");
+		expect(path).toContain("group_by=day");
+		expect(path).toContain("include_copied=false");
+		expect(path).not.toContain("node=");
+	});
+
+	it("sends verification input as JSON", async () => {
+		stubFetch(new Response("{}", { status: 200 }));
+		const api = createApiClient();
+		await api.verifyUsage({ node_id: "n1", session_id: "s1", repair: true });
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(init.method).toBe("POST");
+		expect(JSON.parse(String(init.body))).toEqual({
+			node_id: "n1",
+			session_id: "s1",
+			repair: true,
+		});
+	});
+});

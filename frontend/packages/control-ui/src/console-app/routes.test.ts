@@ -16,6 +16,7 @@ describe("consoleRoutes", () => {
 			"pending",
 			"schedules",
 			"settings",
+			"usage",
 			"workspaces",
 			"workspacesConsole",
 		]);

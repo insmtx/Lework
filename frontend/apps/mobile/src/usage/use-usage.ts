@@ -1,0 +1,55 @@
+import type { UsageSessionRow, UsageSummary } from "@lework/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { createClient } from "../api/client";
+import type { Settings } from "../settings/settings";
+import { localTimezone, type UsagePreset, usageRange } from "./format";
+
+/** UsageNodeOption 是节点过滤器的展示项，来自用量状态接口。 */
+export interface UsageNodeOption {
+	id: string;
+	name: string;
+}
+
+/**
+ * useUsageOverview 拉取指定范围的汇总、会话列表与采集状态。
+ *
+ * 汇总固定按天分组：手机屏幕只展示趋势柱与总量，分组明细留给网页。
+ */
+export function useUsageOverview(settings: Settings | null, preset: UsagePreset, nodeID?: string) {
+	const [summary, setSummary] = useState<UsageSummary | null>(null);
+	const [sessions, setSessions] = useState<UsageSessionRow[]>([]);
+	const [nodes, setNodes] = useState<UsageNodeOption[]>([]);
+	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const client = useMemo(() => (settings ? createClient(settings) : null), [settings]);
+	const range = useMemo(() => usageRange(preset), [preset]);
+	const tz = useMemo(localTimezone, []);
+
+	const refresh = useCallback(() => {
+		if (!client) return;
+		setLoading(true);
+		Promise.all([
+			client.getUsageSummary({ ...range, tz, node: nodeID || undefined, group_by: "day" }),
+			client.listUsageSessions({ ...range, tz, node: nodeID || undefined, limit: 50 }),
+			client.getUsageStatus(),
+		])
+			.then(([summaryBody, sessionList, status]) => {
+				setSummary(summaryBody);
+				setSessions(sessionList.sessions);
+				setNodes(status.nodes.map((node) => ({ id: node.node_id, name: node.name })));
+				setError(null);
+			})
+			.catch((caught: unknown) => {
+				setError(caught instanceof Error ? caught.message : "无法加载用量");
+			})
+			.finally(() => setLoading(false));
+	}, [client, nodeID, range, tz]);
+
+	useEffect(() => {
+		refresh();
+	}, [refresh]);
+
+	return { summary, sessions, nodes, range, loading, error, refresh };
+}

@@ -35,6 +35,11 @@ export default function MenuScreen() {
 						onPress={() => router.push("/schedules")}
 					/>
 					<SettingsMenuRow
+						label="使用量"
+						value="运行时长与成本"
+						onPress={() => router.push("/usage")}
+					/>
+					<SettingsMenuRow
 						label="我的电脑"
 						value="节点与配对"
 						onPress={() => router.push("/nodes")}

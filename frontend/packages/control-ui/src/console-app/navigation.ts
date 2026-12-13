@@ -31,6 +31,7 @@ const viewPaths = {
 	console: consoleRoutes.workspacesConsole,
 	workspaces: consoleRoutes.workspaces,
 	schedules: consoleRoutes.schedules,
+	usage: consoleRoutes.usage,
 	nodes: consoleRoutes.nodes,
 	pending: consoleRoutes.pending,
 	settings: consoleRoutes.settings,

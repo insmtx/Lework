@@ -33,6 +33,7 @@ export { PendingView } from "./console-app/control-plane/pending-view";
 export { ProjectFilesView } from "./console-app/control-plane/project-files-view";
 export { ProjectView } from "./console-app/control-plane/project-view";
 export { SchedulesView } from "./console-app/control-plane/schedules-view";
+export { UsageView } from "./console-app/control-plane/usage-view";
 export { WorkspacesView } from "./console-app/control-plane/workspaces-view";
 export { createConsoleNavigation } from "./console-app/navigation";
 export * from "./console-app/routes";

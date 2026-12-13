@@ -3,6 +3,7 @@ export type AppRoute =
 	| "console"
 	| "workspaces"
 	| "schedules"
+	| "usage"
 	| "nodes"
 	| "pending"
 	| "settings";

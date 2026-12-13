@@ -38,6 +38,14 @@ import type {
 	Session,
 	TaskRouteDecision,
 	UploadedFile,
+	UsageQuery,
+	UsageSessionDetail,
+	UsageSessionList,
+	UsageSessionsQuery,
+	UsageStatus,
+	UsageSummary,
+	UsageTurnsPage,
+	UsageVerifyReport,
 } from "./types";
 
 /**
@@ -194,6 +202,26 @@ export interface ApiClient {
 	updateSchedule(id: string, patch: SchedulePatch): Promise<Schedule>;
 	deleteSchedule(id: string): Promise<unknown>;
 	runSchedule(id: string): Promise<ScheduleRun>;
+	getUsageSummary(query: UsageQuery): Promise<UsageSummary>;
+	listUsageSessions(query: UsageSessionsQuery): Promise<UsageSessionList>;
+	getUsageSession(
+		node: string,
+		session: string,
+		options?: { include_copied?: boolean },
+	): Promise<UsageSessionDetail>;
+	listUsageTurns(
+		node: string,
+		session: string,
+		cursor?: string,
+		limit?: number,
+	): Promise<UsageTurnsPage>;
+	getUsageStatus(): Promise<UsageStatus>;
+	verifyUsage(input: {
+		node_id: string;
+		session_id: string;
+		pages?: number;
+		repair?: boolean;
+	}): Promise<UsageVerifyReport>;
 	getPreferences(): Promise<Record<string, string>>;
 	setPreference(key: string, value: string): Promise<unknown>;
 	listPendingPermissions(node: string, session: string): Promise<PendingPermission[]>;
@@ -209,6 +237,29 @@ function query(values: Record<string, string | number | undefined>): string {
 	}
 	const encoded = params.toString();
 	return encoded ? `?${encoded}` : "";
+}
+
+// usageParams 只编码真正给出的过滤条件；空字符串一律忽略。
+function usageParams(input: Partial<UsageQuery>): string {
+	const bool = (value: boolean | undefined) =>
+		value === undefined ? undefined : value ? "true" : "false";
+	return query({
+		from: input.from,
+		to: input.to,
+		tz: input.tz,
+		group_by: input.group_by,
+		node: input.node,
+		project: input.project,
+		engine: input.engine,
+		model: input.model,
+		include_children: bool(input.include_children),
+		include_copied: bool(input.include_copied),
+	});
+}
+
+// pageParams 是列表端点自己的分页参数；order 与游标都复用同一套编码。
+function pageParams(offset?: number, limit?: number, order?: string): string {
+	return query({ offset, limit, order });
 }
 
 export function createApiClient(ctx: RequestContext = {}): ApiClient {
@@ -579,6 +630,33 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 
 		runSchedule: (id) =>
 			request<ScheduleRun>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
+
+		getUsageSummary: (query) => request<UsageSummary>(`/api/usage/summary${usageParams(query)}`),
+
+		listUsageSessions: (query) =>
+			request<UsageSessionList>(
+				`/api/usage/sessions${usageParams(query)}${pageParams(query.offset, query.limit, query.order)}`,
+			),
+
+		getUsageSession: (node, session, options) =>
+			request<UsageSessionDetail>(
+				`/api/usage/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}` +
+					usageParams({ from: "", to: "", include_copied: options?.include_copied }),
+			),
+
+		listUsageTurns: (node, session, cursor, limit) =>
+			request<UsageTurnsPage>(
+				`/api/usage/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/turns` +
+					query({ limit, cursor }),
+			),
+
+		getUsageStatus: () => request<UsageStatus>("/api/usage/status"),
+
+		verifyUsage: (input) =>
+			request<UsageVerifyReport>("/api/usage/verify", {
+				method: "POST",
+				body: JSON.stringify(input),
+			}),
 
 		getPreferences: async () => {
 			const body = await request<{ values?: Record<string, string> }>("/api/preferences");
