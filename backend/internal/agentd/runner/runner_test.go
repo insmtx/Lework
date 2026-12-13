@@ -92,6 +92,10 @@ func (stubOpenCode) ListProjects(context.Context) ([]opencode.Project, error) {
 	return nil, nil
 }
 
+func (stubOpenCode) ResolveLocation(context.Context, string) (opencode.Location, error) {
+	return opencode.Location{}, errors.New("no location")
+}
+
 func (stubOpenCode) CreateSession(context.Context, string) (opencode.Session, error) {
 	return opencode.Session{}, nil
 }

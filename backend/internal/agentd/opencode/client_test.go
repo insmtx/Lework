@@ -982,6 +982,39 @@ func TestListProjectsRejectsDataEnvelope(t *testing.T) {
 	}
 }
 
+func TestResolveLocationDecodesProject(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/location" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.URL.Query().Get("location[directory]"); got != "/w/worktree" {
+			t.Errorf("location[directory] = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"directory":"/w/worktree","project":{"id":"abc",` +
+			`"directory":"/w/worktree","canonical":"/w/repo"}}`))
+	}))
+	defer srv.Close()
+
+	got, err := New(srv.URL, srv.Client()).ResolveLocation(context.Background(), "/w/worktree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Project.ID != "abc" || got.Project.Canonical != "/w/repo" {
+		t.Fatalf("location = %#v", got)
+	}
+}
+
+func TestResolveLocationRejectsMissingProject(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"directory":"/w/worktree"}`))
+	}))
+	defer srv.Close()
+
+	if _, err := New(srv.URL, srv.Client()).ResolveLocation(context.Background(), "/w/worktree"); err == nil {
+		t.Fatal("expected an error for a response without a project")
+	}
+}
+
 func TestListSessionsFollowsCursorOnce(t *testing.T) {
 	var calls int
 	var cursors []string

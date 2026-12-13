@@ -283,6 +283,11 @@ func (c *countingOpenCode) ListProjects(context.Context) ([]opencode.Project, er
 	return []opencode.Project{}, nil
 }
 
+// ResolveLocation 是空实现：端到端测试不会落到目录边界之外。
+func (c *countingOpenCode) ResolveLocation(context.Context, string) (opencode.Location, error) {
+	return opencode.Location{}, errors.New("no location")
+}
+
 // RenameSession 是空实现：本测试不改会话标题。
 func (c *countingOpenCode) RenameSession(context.Context, string, string) error { return nil }
 

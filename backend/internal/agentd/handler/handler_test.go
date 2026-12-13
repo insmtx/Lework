@@ -45,6 +45,11 @@ type fakeOpenCode struct {
 	projects      []opencode.Project
 	projectsErr   error
 
+	locationCalls     int
+	locationDirectory string
+	location          opencode.Location
+	locationErr       error
+
 	createdDirectory string
 	createCalls      int
 	createSession    opencode.Session
@@ -148,11 +153,13 @@ type fakeOpenCode struct {
 	skillsDirectory string
 	skills          []opencode.Skill
 	skillsErr       error
+	skillBatches    [][]opencode.Skill
 
 	commandsCalls     int
 	commandsDirectory string
 	commands          []opencode.Command
 	commandsErr       error
+	commandBatches    [][]opencode.Command
 
 	commandCalls     int
 	commandSessionID string
@@ -231,6 +238,12 @@ func (f *fakeOpenCode) ListChildSessions(
 func (f *fakeOpenCode) ListProjects(context.Context) ([]opencode.Project, error) {
 	f.projectsCalls++
 	return f.projects, f.projectsErr
+}
+
+func (f *fakeOpenCode) ResolveLocation(_ context.Context, directory string) (opencode.Location, error) {
+	f.locationCalls++
+	f.locationDirectory = directory
+	return f.location, f.locationErr
 }
 
 func (f *fakeOpenCode) CreateSession(_ context.Context, directory string) (opencode.Session, error) {
@@ -340,12 +353,18 @@ func (f *fakeOpenCode) ListPermissions(context.Context) ([]opencode.PermissionRe
 func (f *fakeOpenCode) ListSkills(_ context.Context, directory string) ([]opencode.Skill, error) {
 	f.skillsCalls++
 	f.skillsDirectory = directory
+	if len(f.skillBatches) > 0 {
+		return f.skillBatches[min(f.skillsCalls-1, len(f.skillBatches)-1)], f.skillsErr
+	}
 	return f.skills, f.skillsErr
 }
 
 func (f *fakeOpenCode) ListCommands(_ context.Context, directory string) ([]opencode.Command, error) {
 	f.commandsCalls++
 	f.commandsDirectory = directory
+	if len(f.commandBatches) > 0 {
+		return f.commandBatches[min(f.commandsCalls-1, len(f.commandBatches)-1)], f.commandsErr
+	}
 	return f.commands, f.commandsErr
 }
 
@@ -1032,6 +1051,67 @@ func TestSessionCreateAllowsExistingProjectOutsideWorkspaceRoot(t *testing.T) {
 	}
 	if _, err := h.Handle(context.Background(), "session.create", parent); err == nil {
 		t.Fatal("expected the project parent to stay confined")
+	}
+}
+
+func TestSessionCreateAllowsWorktreeOfKnownProject(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	worktree := t.TempDir()
+	oc := &fakeOpenCode{
+		projects: []opencode.Project{{ID: "abc", Canonical: project}},
+		location: opencode.Location{
+			Directory: worktree,
+			Project:   opencode.LocationProject{ID: "abc", Directory: worktree, Canonical: project},
+		},
+		createSession: opencode.Session{ID: "ses_new"},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	// OpenCode reports a git worktree as the main project, so a session in the
+	// worktree is still inside an authorized project.
+	params, err := json.Marshal(SessionCreateParams{Directory: worktree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Handle(context.Background(), "session.create", params); err != nil {
+		t.Fatalf("Handle() error = %v, want a known project's worktree to pass", err)
+	}
+	if oc.locationDirectory != worktree {
+		t.Fatalf("location directory = %q, want %q", oc.locationDirectory, worktree)
+	}
+	if oc.createdDirectory != worktree {
+		t.Fatalf("directory = %q, want %q", oc.createdDirectory, worktree)
+	}
+
+	// The resolved worktree is cached, so the next call skips the lookup.
+	if _, err := h.Handle(context.Background(), "session.create", params); err != nil {
+		t.Fatalf("second Handle() error = %v", err)
+	}
+	if oc.locationCalls != 1 {
+		t.Fatalf("location calls = %d, want the resolved worktree cached", oc.locationCalls)
+	}
+}
+
+func TestSessionCreateRejectsLocationOutsideAuthorizedProjects(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	outside := t.TempDir()
+	oc := &fakeOpenCode{
+		projects: []opencode.Project{{ID: "abc", Canonical: project}},
+		location: opencode.Location{
+			Directory: outside,
+			Project:   opencode.LocationProject{ID: "other", Directory: outside, Canonical: outside},
+		},
+	}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	params, err := json.Marshal(SessionCreateParams{Directory: outside})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Handle(context.Background(), "session.create", params); err == nil {
+		t.Fatal("expected an unrelated location to stay confined")
 	}
 }
 
@@ -2011,6 +2091,38 @@ func TestCatalogListReturnsSkillsAndCommands(t *testing.T) {
 	}
 	if oc.skillsDirectory != "/work" || oc.commandsDirectory != "/work" {
 		t.Fatalf("directories = %q/%q", oc.skillsDirectory, oc.commandsDirectory)
+	}
+}
+
+func TestCatalogListWaitsForLocationToSettle(t *testing.T) {
+	// OpenCode registers a fresh location asynchronously: the first reads return
+	// a partial catalog that grows until it stabilizes.
+	oc := &fakeOpenCode{
+		skillBatches: [][]opencode.Skill{
+			{},
+			{{ID: "opencode", Name: "OpenCode"}},
+			{{ID: "opencode", Name: "OpenCode"}, {ID: "review", Name: "Review"}},
+			{{ID: "opencode", Name: "OpenCode"}, {ID: "review", Name: "Review"}},
+		},
+		commandBatches: [][]opencode.Command{
+			{},
+			{},
+			{{Name: "review"}},
+			{{Name: "review"}},
+		},
+	}
+	h := New(oc, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "catalog.list", json.RawMessage(`{"directory":"/work"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := result.(Catalog)
+	if len(catalog.Skills) != 2 || len(catalog.Commands) != 1 {
+		t.Fatalf("catalog = %+v, want the settled lists", catalog)
+	}
+	if oc.skillsCalls != 4 {
+		t.Fatalf("skills reads = %d, want polling until two reads agree", oc.skillsCalls)
 	}
 }
 

@@ -95,6 +95,21 @@ type Project struct {
 	Time      ProjectTime `json:"time,omitempty"`
 }
 
+// Location is OpenCode's resolved view of a directory: the project it belongs
+// to. A git worktree resolves to its main repository's canonical path, which is
+// how the agent can authorize sessions created in a worktree.
+type Location struct {
+	Directory string          `json:"directory"`
+	Project   LocationProject `json:"project"`
+}
+
+// LocationProject is the project an OpenCode location belongs to.
+type LocationProject struct {
+	ID        string `json:"id"`
+	Directory string `json:"directory"`
+	Canonical string `json:"canonical"`
+}
+
 // ProjectTime holds the millisecond timestamps OpenCode records per project.
 type ProjectTime struct {
 	Created int64 `json:"created,omitempty"`

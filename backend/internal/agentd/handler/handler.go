@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,7 @@ type OpenCodeAPI interface {
 	ListSessions(ctx context.Context, directory string) ([]opencode.Session, error)
 	ListChildSessions(ctx context.Context, parentID, directory string) ([]opencode.Session, error)
 	ListProjects(ctx context.Context) ([]opencode.Project, error)
+	ResolveLocation(ctx context.Context, directory string) (opencode.Location, error)
 	CreateSession(ctx context.Context, directory string) (opencode.Session, error)
 	RenameSession(ctx context.Context, sessionID, title string) error
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -708,20 +710,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if err := h.confineDirectory(ctx, p.Directory); err != nil {
 			return nil, err
 		}
-		// 两个目录接口互不依赖：旧服务缺其中一个时仍让另一组可用。
-		skills, skillErr := h.opencode.ListSkills(ctx, p.Directory)
-		commands, commandErr := h.opencode.ListCommands(ctx, p.Directory)
-		if skillErr != nil && commandErr != nil {
-			return nil, fmt.Errorf("catalog.list: %w", commandErr)
-		}
-		// 显式给空切片：nil 会被编码成 JSON null，而浏览器与移动端按数组处理。
-		if skills == nil {
-			skills = []opencode.Skill{}
-		}
-		if commands == nil {
-			commands = []opencode.Command{}
-		}
-		return Catalog{Skills: skills, Commands: commands}, nil
+		return h.listCatalog(ctx, p.Directory)
 
 	case "model.list":
 		var p ModelListParams
@@ -1424,6 +1413,16 @@ func (h *Handler) resolveWorkspaceDirectory(ctx context.Context, directory strin
 			return abs, nil
 		}
 	}
+
+	// 既不在 roots 也不是已知项目时，让 OpenCode 解析目录属于哪个项目：
+	// git worktree 会解析回主仓库，因此同项目的 worktree 也放行。
+	if location, locErr := h.opencode.ResolveLocation(ctx, abs); locErr == nil {
+		canonical := location.Project.Canonical
+		if h.insideWorkspaceRoot(canonical) || h.insideKnownProject(canonical) {
+			h.rememberProjectDir(abs)
+			return abs, nil
+		}
+	}
 	return "", errors.New("directory is outside workspace_roots")
 }
 
@@ -1452,6 +1451,14 @@ func (h *Handler) rememberProjects(projects []opencode.Project) {
 	}
 	h.projectMu.Lock()
 	h.projectDirs = dirs
+	h.projectMu.Unlock()
+}
+
+// rememberProjectDir caches a directory OpenCode resolved to an authorized
+// project (a worktree, for example) so later file and PTY calls skip the lookup.
+func (h *Handler) rememberProjectDir(directory string) {
+	h.projectMu.Lock()
+	h.projectDirs[resolvePath(directory)] = struct{}{}
 	h.projectMu.Unlock()
 }
 
@@ -1530,6 +1537,52 @@ func pathWithin(root, target string) bool {
 // platforms where the two paths cannot be expressed relatively.
 func escapesRoot(rel string) bool {
 	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel)
+}
+
+// catalogSettleInterval/Attempts bound the wait for OpenCode's asynchronous
+// location registration: a directory opened for the first time (a new worktree,
+// a project subdirectory, a fresh clone) reports only part of its catalog on the
+// first read and fills in shortly after. Two identical reads mean it settled.
+const (
+	catalogSettleInterval = 150 * time.Millisecond
+	catalogSettleAttempts = 4
+)
+
+// listCatalog reads skills and commands until two consecutive reads agree.
+func (h *Handler) listCatalog(ctx context.Context, directory string) (Catalog, error) {
+	var previous, current Catalog
+	for attempt := 0; attempt < catalogSettleAttempts; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(catalogSettleInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return current, nil
+			case <-timer.C:
+			}
+		}
+		// 两个目录接口互不依赖：旧服务缺其中一个时仍让另一组可用。
+		skills, skillErr := h.opencode.ListSkills(ctx, directory)
+		commands, commandErr := h.opencode.ListCommands(ctx, directory)
+		if skillErr != nil && commandErr != nil {
+			return Catalog{}, fmt.Errorf("catalog.list: %w", commandErr)
+		}
+		// 显式给空切片：nil 会被编码成 JSON null，而浏览器与移动端按数组处理。
+		if skills == nil {
+			skills = []opencode.Skill{}
+		}
+		if commands == nil {
+			commands = []opencode.Command{}
+		}
+		current = Catalog{Skills: skills, Commands: commands}
+		if attempt > 0 &&
+			slices.Equal(previous.Skills, current.Skills) &&
+			slices.Equal(previous.Commands, current.Commands) {
+			return current, nil
+		}
+		previous = current
+	}
+	return current, nil
 }
 
 // nodeInfo reports the static node identity used during registration.

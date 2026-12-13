@@ -232,6 +232,22 @@ func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
 	return projects, nil
 }
 
+// ResolveLocation resolves directory to the project it belongs to. OpenCode
+// reports a git worktree with its main repository's canonical path, so the
+// agent can admit a session that runs in a worktree of an authorized project.
+func (c *Client) ResolveLocation(ctx context.Context, directory string) (Location, error) {
+	query := url.Values{}
+	query.Set("location[directory]", directory)
+	var location Location
+	if err := c.doJSON(ctx, http.MethodGet, "/api/location?"+query.Encode(), nil, &location); err != nil {
+		return Location{}, err
+	}
+	if location.Project.Canonical == "" {
+		return Location{}, fmt.Errorf("opencode GET /api/location: response missing project")
+	}
+	return location, nil
+}
+
 // RenameSession changes only the session title; other session fields keep
 // their current values. OpenCode answers 204, so there is no body to decode.
 func (c *Client) RenameSession(ctx context.Context, sessionID, title string) error {
