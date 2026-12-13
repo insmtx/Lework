@@ -1,0 +1,640 @@
+// Package usage 采集已结束的执行轮次，形成控制面唯一的只读用量事实。
+//
+// 采集器不复制 OpenCode 的会话状态：每次同步只读 agent 的 session.list /
+// session.children / session.messages，按 (node_id, session_id, turn_id) 幂等
+// 写入轮次。轮次与聚合都由这里派生，OpenCode 仍是运行的唯一事实来源。
+package usage
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/ygpkg/yg-go/logs"
+
+	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
+)
+
+const (
+	// defaultSyncPages 是首次同步单个会话的翻页上限，防止异常节点拖死采集器。
+	defaultSyncPages = 200
+	// messagePageLimit 是单次 session.messages 请求的页大小。
+	messagePageLimit = 50
+	// dailyRecheck 让没有新消息的会话每天轻量复查一次标题、删除与漂移。
+	dailyRecheck = 24 * time.Hour
+	// leaseName 是全局采集租约的固定行名。
+	leaseName = "collector"
+)
+
+// RequestRouter 向节点发起方法调用，由 controlplane/node.Router 满足。
+type RequestRouter interface {
+	Request(ctx context.Context, nodeID, method string, params json.RawMessage) (json.RawMessage, error)
+}
+
+// Config 是采集器的可调参数；零值由 NewCollector 回落到默认值。
+type Config struct {
+	HeartbeatTimeout time.Duration
+	SyncInterval     time.Duration
+	SyncPages        int
+	RequestTimeout   time.Duration
+	Owner            string
+	Now              func() time.Time
+}
+
+// Collector 周期性地把在线节点的会话同步进控制面存储。
+type Collector struct {
+	st     *store.Store
+	router RequestRouter
+	cfg    Config
+}
+
+// NewCollector 构造采集器并补全零值配置。
+func NewCollector(st *store.Store, router RequestRouter, cfg Config) *Collector {
+	if cfg.HeartbeatTimeout <= 0 {
+		cfg.HeartbeatTimeout = 35 * time.Second
+	}
+	if cfg.SyncInterval < 0 {
+		cfg.SyncInterval = 0
+	}
+	if cfg.SyncPages <= 0 {
+		cfg.SyncPages = defaultSyncPages
+	}
+	if cfg.RequestTimeout <= 0 {
+		cfg.RequestTimeout = 30 * time.Second
+	}
+	if cfg.Owner == "" {
+		cfg.Owner = randomOwner()
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Collector{st: st, router: router, cfg: cfg}
+}
+
+// randomOwner 生成租约归属标识。它只用于「同一实例」比较，不承担安全性。
+func randomOwner() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("owner-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// Run 启动即同步一轮，之后按周期同步，直到 ctx 取消。周期为 0 表示只跑
+// 启动这一轮（事件加速属于后续切片，关闭周期后不会再有新的触发）。
+//
+// 租约每个周期续一次；TTL 取 2×周期 + 单个请求超时，因此周期内的空闲不会
+// 掉租约，只有进程真的退出才会在 TTL 后由别的实例接手。
+func (c *Collector) Run(ctx context.Context) {
+	c.runCycle(ctx)
+	if c.cfg.SyncInterval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(c.cfg.SyncInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.runCycle(ctx)
+		}
+	}
+}
+
+// runCycle 在持有租约时跑一轮全量扫描；非 leader 实例直接跳过。
+func (c *Collector) runCycle(ctx context.Context) {
+	if c.st == nil || c.router == nil {
+		return
+	}
+	now := c.cfg.Now()
+	until := now.Add(2*c.cfg.SyncInterval + c.cfg.RequestTimeout)
+
+	held, err := c.st.RenewUsageLease(ctx, leaseName, c.cfg.Owner, until)
+	if err == nil && !held {
+		held, err = c.st.AcquireUsageLease(ctx, leaseName, c.cfg.Owner, until)
+	}
+	if err != nil {
+		logs.Warnf("usage: acquire lease: %v", err)
+		return
+	}
+	if !held {
+		return
+	}
+
+	started := c.cfg.Now()
+	nodes, turns, err := c.fullScan(ctx)
+	if err != nil {
+		logs.Warnf("usage: sync round failed: %v", err)
+		return
+	}
+	logs.Infof("usage: synced %d nodes, %d turns in %s", nodes, turns, c.cfg.Now().Sub(started).Round(time.Millisecond))
+}
+
+// fullScan 遍历在线节点，返回成功扫描的节点数与写入的轮次数。
+func (c *Collector) fullScan(ctx context.Context) (int, int, error) {
+	nodes, err := c.st.ListNodes(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("list nodes: %w", err)
+	}
+	now := c.cfg.Now()
+	scanned, turns := 0, 0
+	for _, n := range nodes {
+		if n.LastSeen.IsZero() || now.Sub(n.LastSeen) > c.cfg.HeartbeatTimeout {
+			continue
+		}
+		count, err := c.scanNode(ctx, n.ID, now)
+		if err != nil {
+			logs.Warnf("usage: node %s: %v", n.ID, err)
+		}
+		scanned++
+		turns += count
+	}
+	return scanned, turns, nil
+}
+
+// scanNode 同步一个节点上的顶层会话与它们的子会话，并记录同步状态。
+func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) (int, error) {
+	state := store.UsageSyncState{NodeID: nodeID, LastStartedAt: now}
+	finish := func() {
+		finished := c.cfg.Now()
+		state.LastFinishedAt = &finished
+		if err := c.st.SaveUsageSyncState(ctx, state); err != nil {
+			logs.Warnf("usage: save sync state for %s: %v", nodeID, err)
+		}
+	}
+	defer finish()
+
+	raw, err := c.request(ctx, nodeID, "session.list", sessionListParams{All: true})
+	if err != nil {
+		state.LastError = err.Error()
+		return 0, fmt.Errorf("list sessions: %w", err)
+	}
+	sessions, truncated, err := decodeSessionList(raw)
+	if err != nil {
+		state.LastError = err.Error()
+		return 0, err
+	}
+	state.ListTruncated = truncated
+
+	index, err := c.st.ListProjectIndexByNode(ctx, nodeID)
+	if err != nil {
+		// 索引读不到只影响项目归属，不该丢掉整轮用量。
+		state.LastError = err.Error()
+		index = nil
+	}
+	projects := newProjectResolver(index)
+
+	turns := 0
+	for _, parent := range sessions {
+		state.SessionsSeen++
+		entries := []opencode.Session{parent}
+		children, childErr := c.children(ctx, nodeID, parent)
+		if childErr != nil {
+			state.LastError = childErr.Error()
+		}
+		for _, child := range children {
+			entries = append(entries, inheritSession(parent, child))
+		}
+		parentKey := projects.key(parent.ProjectID, parent.Directory)
+		for _, s := range entries {
+			if !c.shouldSync(ctx, nodeID, s, now) {
+				continue
+			}
+			key := projects.key(s.ProjectID, s.Directory)
+			if key == "" {
+				key = parentKey
+			}
+			count, syncErr := c.syncSession(ctx, nodeID, s, key, now)
+			if syncErr != nil {
+				state.SessionsFailed++
+				state.LastError = syncErr.Error()
+				logs.Warnf("usage: sync session %s/%s: %v", nodeID, s.ID, syncErr)
+				continue
+			}
+			turns += count
+		}
+	}
+	return turns, nil
+}
+
+// shouldSync 只跳过「没有任何变化」的会话：有 watermark 之后，未变化的会话
+// 每天仍复查一次，用于发现被删除、改名或历史漂移。
+func (c *Collector) shouldSync(ctx context.Context, nodeID string, s opencode.Session, now time.Time) bool {
+	stored, ok, err := c.st.GetUsageSession(ctx, nodeID, s.ID)
+	if err != nil || !ok {
+		return true
+	}
+	if s.UpdatedAt.IsZero() || s.UpdatedAt.After(stored.LastSeenAt) {
+		return true
+	}
+	return now.Sub(stored.SyncedAt) >= dailyRecheck
+}
+
+// children 读取子代理会话；失败不影响父会话同步。
+func (c *Collector) children(ctx context.Context, nodeID string, parent opencode.Session) ([]opencode.Session, error) {
+	raw, err := c.request(ctx, nodeID, "session.children", childrenParams{
+		SessionID: parent.ID,
+		Directory: parent.Directory,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list children of %s: %w", parent.ID, err)
+	}
+	var children []opencode.Session
+	if err := json.Unmarshal(raw, &children); err != nil {
+		return nil, fmt.Errorf("decode children of %s: %w", parent.ID, err)
+	}
+	return children, nil
+}
+
+// inheritSession 用父会话补齐子会话缺失的身份字段，避免子会话的维度落空。
+func inheritSession(parent, child opencode.Session) opencode.Session {
+	if child.ParentID == "" {
+		child.ParentID = parent.ID
+	}
+	if child.Engine == "" {
+		child.Engine = parent.Engine
+	}
+	if child.Directory == "" {
+		child.Directory = parent.Directory
+	}
+	if child.ProjectID == "" {
+		child.ProjectID = parent.ProjectID
+	}
+	return child
+}
+
+// syncSession 增量同步一个会话：只读不写 OpenCode，写入全部幂等。
+func (c *Collector) syncSession(ctx context.Context, nodeID string, s opencode.Session, projectKey string, now time.Time) (int, error) {
+	stored, ok, err := c.st.GetUsageSession(ctx, nodeID, s.ID)
+	if err != nil {
+		return 0, err
+	}
+	messages, err := c.collectMessages(ctx, nodeID, s.ID, stored)
+	if err != nil {
+		return 0, err
+	}
+	turns, promptID, promptAt, lastMessageAt := buildTurns(nodeID, s, projectKey, stored, messages)
+	if err := c.st.UpsertUsageTurns(ctx, turns); err != nil {
+		return 0, err
+	}
+	row := buildSessionRow(stored, ok, nodeID, s, projectKey, turns, promptID, promptAt, lastMessageAt, now)
+	if err := c.st.UpsertUsageSession(ctx, row); err != nil {
+		return 0, err
+	}
+	return len(turns), nil
+}
+
+// collectMessages 从最新页向更旧翻页。有 watermark 时一旦覆盖到它、或页内
+// 出现 user 消息就停；首次同步没有 watermark，一直翻到最早或页数上限。
+func (c *Collector) collectMessages(
+	ctx context.Context,
+	nodeID, sessionID string,
+	stored store.UsageSession,
+) ([]opencode.Message, error) {
+	var all []opencode.Message
+	cursor := ""
+	for page := 0; page < c.cfg.SyncPages; page++ {
+		raw, err := c.request(ctx, nodeID, "session.messages", messagesParams{
+			SessionID: sessionID,
+			Limit:     messagePageLimit,
+			Cursor:    cursor,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read messages of %s: %w", sessionID, err)
+		}
+		var pageData opencode.MessagePage
+		if err := json.Unmarshal(raw, &pageData); err != nil {
+			return nil, fmt.Errorf("decode messages of %s: %w", sessionID, err)
+		}
+		// 每页是从旧到新的顺序，往前拼即可保持整体时间顺序。
+		all = append(pageData.Messages, all...)
+		if stored.LastMessageAt != nil {
+			if reachesWatermark(pageData.Messages, *stored.LastMessageAt) || hasUserMessage(pageData.Messages) {
+				break
+			}
+		}
+		if pageData.Next == "" || pageData.Next == cursor {
+			break
+		}
+		cursor = pageData.Next
+	}
+	return all, nil
+}
+
+// reachesWatermark 报告这一页是否已经覆盖到 watermark 之前。
+func reachesWatermark(page []opencode.Message, watermark time.Time) bool {
+	for _, msg := range page {
+		if msg.Time == nil || msg.Time.Created <= 0 {
+			continue
+		}
+		if !time.UnixMilli(msg.Time.Created).After(watermark) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUserMessage(page []opencode.Message) bool {
+	for _, msg := range page {
+		if msg.Role == "user" {
+			return true
+		}
+	}
+	return false
+}
+
+// buildTurns 顺序扫描消息并派生轮次，同时给出最新的 prompt 与 watermark。
+//
+// prompt 只能按时间顺序配对：消息模型没有 parent 字段，页首 assistant 先
+// 用库里保存的 last_prompt_* 兜底，找不到就让它为空，不猜对话耗时。
+func buildTurns(
+	nodeID string,
+	s opencode.Session,
+	projectKey string,
+	stored store.UsageSession,
+	messages []opencode.Message,
+) ([]store.UsageTurn, *string, *time.Time, *time.Time) {
+	promptID := stored.LastPromptMessageID
+	promptAt := stored.LastPromptAt
+	lastMessageAt := stored.LastMessageAt
+	boundary := -1
+	if s.Fork != nil && s.Fork.Boundary.MessageID != "" {
+		for i, msg := range messages {
+			if msg.ID == s.Fork.Boundary.MessageID {
+				boundary = i
+				break
+			}
+		}
+	}
+	copied := func(i int) bool {
+		if s.Fork == nil || boundary < 0 {
+			return false
+		}
+		if s.Fork.Boundary.Type == "through" {
+			return i <= boundary
+		}
+		return i < boundary
+	}
+
+	turns := make([]store.UsageTurn, 0)
+	for i, msg := range messages {
+		if msg.Time != nil && msg.Time.Created > 0 {
+			created := time.UnixMilli(msg.Time.Created)
+			if lastMessageAt == nil || created.After(*lastMessageAt) {
+				lastMessageAt = &created
+			}
+		}
+		if msg.Role == "user" && msg.ID != "" {
+			id := msg.ID
+			promptID = &id
+			promptAt = nil
+			if msg.Time != nil && msg.Time.Created > 0 {
+				at := time.UnixMilli(msg.Time.Created)
+				promptAt = &at
+			}
+		}
+		if msg.Role != "assistant" || msg.Time == nil {
+			continue
+		}
+		// 没有完成时间或开始时间不可用的轮次不入账；宁缺不猜。
+		if msg.Time.Completed <= 0 || msg.Time.Created <= 0 {
+			continue
+		}
+		started := time.UnixMilli(msg.Time.Created)
+		completed := time.UnixMilli(msg.Time.Completed)
+		if completed.Before(started) {
+			continue
+		}
+		turnID := msg.TurnID
+		if turnID == "" {
+			turnID = msg.ID
+		}
+		if turnID == "" {
+			continue
+		}
+		model := msg.Model
+		if model == nil {
+			model = s.Model
+		}
+		turn := store.UsageTurn{
+			NodeID:          nodeID,
+			SessionID:       s.ID,
+			TurnID:          turnID,
+			MessageID:       msg.ID,
+			ParentID:        s.ParentID,
+			ProjectKey:      projectKey,
+			PromptMessageID: promptID,
+			PromptAt:        promptAt,
+			StartedAt:       started,
+			CompletedAt:     completed,
+			DurationMS:      completed.Sub(started).Milliseconds(),
+			Copied:          copied(i),
+			Engine:          s.Engine,
+			Finish:          msg.Finish,
+			Outcome:         msg.Outcome,
+		}
+		if model != nil {
+			turn.ModelProvider = model.ProviderID
+			turn.ModelID = model.ID
+		}
+		turn.InputTokens, turn.OutputTokens, turn.ReasoningTokens,
+			turn.CacheReadTokens, turn.CacheWriteTokens = tokenPtrs(msg.Tokens)
+		turn.CostMicros, turn.CostCurrency = moneyPtr(msg.Cost)
+		turns = append(turns, turn)
+	}
+	return turns, promptID, promptAt, lastMessageAt
+}
+
+// buildSessionRow 用已存行做读-改-写，保留本轮没有覆盖的维度与对账字段。
+func buildSessionRow(
+	stored store.UsageSession,
+	found bool,
+	nodeID string,
+	s opencode.Session,
+	projectKey string,
+	turns []store.UsageTurn,
+	promptID *string,
+	promptAt *time.Time,
+	lastMessageAt *time.Time,
+	now time.Time,
+) store.UsageSession {
+	row := stored
+	if !found {
+		row = store.UsageSession{NodeID: nodeID, SessionID: s.ID}
+	}
+	row.NodeID = nodeID
+	row.SessionID = s.ID
+	if s.ParentID != "" {
+		row.ParentID = s.ParentID
+	}
+	if s.ProjectID != "" {
+		row.ProjectID = s.ProjectID
+	}
+	if projectKey != "" {
+		row.ProjectKey = projectKey
+	}
+	if s.Directory != "" {
+		row.Directory = s.Directory
+	}
+	if s.Title != "" {
+		row.Title = s.Title
+	}
+	if s.Engine != "" {
+		row.Engine = s.Engine
+	}
+	if s.Model != nil {
+		row.ModelProvider = s.Model.ProviderID
+		row.ModelID = s.Model.ID
+	}
+	if !s.CreatedAt.IsZero() {
+		row.SourceCreatedAt = s.CreatedAt
+	}
+	if !s.UpdatedAt.IsZero() {
+		row.SourceUpdatedAt = s.UpdatedAt
+	}
+	for _, turn := range turns {
+		if row.FirstTurnAt == nil || turn.StartedAt.Before(*row.FirstTurnAt) {
+			first := turn.StartedAt
+			row.FirstTurnAt = &first
+		}
+		if row.LastTurnAt == nil || turn.CompletedAt.After(*row.LastTurnAt) {
+			last := turn.CompletedAt
+			row.LastTurnAt = &last
+		}
+	}
+	row.LastMessageAt = lastMessageAt
+	row.LastPromptMessageID = promptID
+	row.LastPromptAt = promptAt
+	if s.Fork != nil {
+		row.ForkedFrom = s.Fork.SessionID
+		row.ForkBoundaryType = s.Fork.Boundary.Type
+		row.ForkBoundaryMessageID = s.Fork.Boundary.MessageID
+	}
+	row.LastSeenAt = now
+	row.SyncedAt = now
+	if s.Cost != nil {
+		row.ReportedCostMicros, row.ReportedCostCurrency = moneyPtr(s.Cost)
+	}
+	if s.Tokens != nil {
+		row.ReportedInputTokens, row.ReportedOutputTokens, row.ReportedReasoningTokens,
+			row.ReportedCacheReadTokens, row.ReportedCacheWriteTokens = tokenPtrs(s.Tokens)
+	}
+	return row
+}
+
+// tokenPtrs 把可选 token 汇总转成可空列：nil 表示引擎没上报，绝不能当成 0。
+func tokenPtrs(tokens *opencode.TokenUsage) (*int64, *int64, *int64, *int64, *int64) {
+	if tokens == nil {
+		return nil, nil, nil, nil, nil
+	}
+	input, output := tokens.Input, tokens.Output
+	reasoning, cacheRead, cacheWrite := tokens.Reasoning, tokens.CacheRead, tokens.CacheWrite
+	return &input, &output, &reasoning, &cacheRead, &cacheWrite
+}
+
+// moneyPtr 把 {amount,currency} 换成微单位整数，保留币种而不换汇。
+func moneyPtr(money *opencode.Money) (*int64, string) {
+	if money == nil {
+		return nil, ""
+	}
+	micros := int64(math.Round(money.Amount * 1e6))
+	return &micros, money.Currency
+}
+
+// request 统一把参数编码成 JSON，并按单次请求超时调用节点。
+func (c *Collector) request(ctx context.Context, nodeID, method string, params any) (json.RawMessage, error) {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s params: %w", method, err)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.RequestTimeout)
+	defer cancel()
+	return c.router.Request(reqCtx, nodeID, method, raw)
+}
+
+type sessionListParams struct {
+	All bool `json:"all"`
+}
+
+type childrenParams struct {
+	SessionID string `json:"session_id"`
+	Directory string `json:"directory,omitempty"`
+}
+
+type messagesParams struct {
+	SessionID string `json:"session_id"`
+	Limit     int    `json:"limit"`
+	Cursor    string `json:"cursor,omitempty"`
+}
+
+// sessionListResult 是 all=true 时的 agent 应答；旧 agent 仍返回裸数组。
+type sessionListResult struct {
+	Sessions  []opencode.Session `json:"sessions"`
+	Truncated bool               `json:"truncated"`
+}
+
+// decodeSessionList 同时接受新对象与旧数组两种应答，升级期间不挑 agent 版本。
+func decodeSessionList(raw []byte) ([]opencode.Session, bool, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var sessions []opencode.Session
+		if err := json.Unmarshal(trimmed, &sessions); err != nil {
+			return nil, false, fmt.Errorf("decode session list: %w", err)
+		}
+		return sessions, false, nil
+	}
+	var result sessionListResult
+	if err := json.Unmarshal(trimmed, &result); err != nil {
+		return nil, false, fmt.Errorf("decode session list: %w", err)
+	}
+	return result.Sessions, result.Truncated, nil
+}
+
+// projectResolver 把会话的 project id / 目录映射到控制面聚合键。
+//
+// 同一 canonical 的别名行都带 CardKey，优先用它才能与项目卡一致；索引缺失
+// 时退回 OpenCode 原始 project id，查询侧再按目录兜底。
+type projectResolver struct {
+	byID  map[string]string
+	byDir map[string]string
+}
+
+func newProjectResolver(rows []store.ProjectIndex) projectResolver {
+	resolver := projectResolver{
+		byID:  make(map[string]string, len(rows)),
+		byDir: make(map[string]string, len(rows)),
+	}
+	for _, row := range rows {
+		key := row.CardKey
+		if key == "" {
+			key = row.ProjectKey
+		}
+		if key == "" {
+			continue
+		}
+		if row.ProjectID != "" {
+			resolver.byID[row.ProjectID] = key
+		}
+		if row.Canonical != "" {
+			resolver.byDir[row.Canonical] = key
+		}
+	}
+	return resolver
+}
+
+func (r projectResolver) key(projectID, directory string) string {
+	if key, ok := r.byID[projectID]; ok && projectID != "" {
+		return key
+	}
+	if key, ok := r.byDir[directory]; ok && directory != "" {
+		return key
+	}
+	return projectID
+}

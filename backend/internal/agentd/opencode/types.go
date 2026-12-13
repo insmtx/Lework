@@ -297,7 +297,9 @@ type sessionWire struct {
 	Subpath   string `json:"subpath"`
 	Title     string `json:"title"`
 	Outcome   string `json:"outcome"`
-	Location  struct {
+	// Engine 由 agent 上层填充；写进 wire 投影是为了往返编解码不丢字段。
+	Engine   string `json:"engine"`
+	Location struct {
 		Directory string `json:"directory"`
 	} `json:"location"`
 	Time struct {
@@ -326,6 +328,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Title = wire.Title
 	s.Model = wire.Model
 	s.Outcome = wire.Outcome
+	s.Engine = wire.Engine
 	s.Fork = wire.Fork
 	s.Cost = wire.Cost
 	s.Tokens = wire.Tokens

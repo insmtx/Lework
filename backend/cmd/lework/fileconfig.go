@@ -51,10 +51,12 @@ func resolveConfigPath() string {
 //
 // 字段用指针区分“没写”与“写了零值”：只有文件里出现过的键才会覆盖默认值。
 type controlPlaneFile struct {
-	Listen           *string        `yaml:"listen"`
-	TokenFile        *string        `yaml:"token_file"`
-	RequestTimeout   *time.Duration `yaml:"request_timeout"`
-	HeartbeatTimeout *time.Duration `yaml:"heartbeat_timeout"`
+	Listen            *string        `yaml:"listen"`
+	TokenFile         *string        `yaml:"token_file"`
+	RequestTimeout    *time.Duration `yaml:"request_timeout"`
+	HeartbeatTimeout  *time.Duration `yaml:"heartbeat_timeout"`
+	UsageSyncInterval *time.Duration `yaml:"usage_sync_interval"`
+	UsageSyncPages    *int           `yaml:"usage_sync_pages"`
 }
 
 // unifiedConfig 是 --config 文件的解析结果。
@@ -125,6 +127,12 @@ func (c *unifiedConfig) applyControlPlane(
 	}
 	if cp.HeartbeatTimeout != nil && !changed("heartbeat-timeout") {
 		cfg.HeartbeatTimeout = *cp.HeartbeatTimeout
+	}
+	if cp.UsageSyncInterval != nil && !changed("usage-sync-interval") {
+		cfg.UsageSyncInterval = *cp.UsageSyncInterval
+	}
+	if cp.UsageSyncPages != nil && !changed("usage-sync-pages") {
+		cfg.UsageSyncPages = *cp.UsageSyncPages
 	}
 	// 文件里的 NATS / Database 段总是先应用；显式 flag 只覆盖 URL，
 	// 因此 database.debug 等非 URL 字段不会因为传了 --database-url 而丢失。

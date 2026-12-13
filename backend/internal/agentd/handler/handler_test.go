@@ -35,6 +35,10 @@ type fakeOpenCode struct {
 	sessions      []opencode.Session
 	listErr       error
 
+	allListCalls     int
+	allListTruncated bool
+	allListErr       error
+
 	childrenCalls     int
 	childrenParentID  string
 	childrenDirectory string
@@ -223,6 +227,12 @@ func (f *fakeOpenCode) ListSessions(_ context.Context, directory string) ([]open
 	f.listCalls++
 	f.listDirectory = directory
 	return f.sessions, f.listErr
+}
+
+func (f *fakeOpenCode) ListAllSessions(_ context.Context, directory string) ([]opencode.Session, bool, error) {
+	f.allListCalls++
+	f.listDirectory = directory
+	return f.sessions, f.allListTruncated, f.allListErr
 }
 
 func (f *fakeOpenCode) ListChildSessions(
@@ -820,6 +830,29 @@ func TestSessionListPassesThrough(t *testing.T) {
 	}
 	if len(sessions) != 1 || sessions[0].ID != "ses_1" {
 		t.Fatalf("sessions = %#v, want one ses_1", sessions)
+	}
+}
+
+func TestSessionListAllReturnsTruncationFlag(t *testing.T) {
+	oc := &fakeOpenCode{
+		sessions:         []opencode.Session{{ID: "ses_1"}},
+		allListTruncated: true,
+	}
+	h := New(oc, fakeSupervisor{})
+
+	result, err := h.Handle(context.Background(), "session.list", json.RawMessage(`{"all":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, ok := result.(SessionListResult)
+	if !ok {
+		t.Fatalf("result type = %T, want SessionListResult", result)
+	}
+	if oc.allListCalls != 1 || oc.listCalls != 0 {
+		t.Fatalf("all calls = %d, plain calls = %d; want 1/0", oc.allListCalls, oc.listCalls)
+	}
+	if !list.Truncated || len(list.Sessions) != 1 {
+		t.Fatalf("result = %#v, want one session and truncated", list)
 	}
 }
 

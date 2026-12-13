@@ -29,6 +29,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/push"
 	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
+	"github.com/insmtx/lework/backend/internal/controlplane/usage"
 	"github.com/insmtx/lework/backend/internal/controlplane/webui"
 	"github.com/insmtx/lework/backend/internal/infra/mq"
 	"github.com/insmtx/lework/backend/pkg/messaging"
@@ -112,6 +113,7 @@ type Server struct {
 	index     *overview.Index
 	notifier  *push.Notifier
 	scheduler *schedule.Executor
+	usage     *usage.Collector
 	publisher *event.Publisher
 	bridge    *event.Bridge
 	live      *event.LiveSubscriber
@@ -191,6 +193,12 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		RequestTimeout:   cfg.RequestTimeout,
 		Failures:         notifier,
 	})
+	usageCollector := usage.NewCollector(st, router, usage.Config{
+		HeartbeatTimeout: cfg.HeartbeatTimeout,
+		SyncInterval:     cfg.UsageSyncInterval,
+		SyncPages:        cfg.UsageSyncPages,
+		RequestTimeout:   cfg.RequestTimeout,
+	})
 	browserAPI := api.New(
 		st,
 		registry,
@@ -226,6 +234,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		index:     index,
 		notifier:  notifier,
 		scheduler: exec,
+		usage:     usageCollector,
 		publisher: publisher,
 		bridge:    bridge,
 		live:      live,
@@ -282,6 +291,8 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.publishSnapshots(runCtx)
 	// 到点的项目计划由调度器选出节点并下发 prompt，随 runCtx 一起停止。
 	go s.scheduler.Run(runCtx)
+	// 用量采集按周期读在线会话的消息元数据；节点无数据时是空转。
+	go s.usage.Run(runCtx)
 	// 移除节点可能发生在另一个实例：本实例只负责关掉自己持有的连接。
 	go s.startNodeCloseSubscriber(runCtx)
 

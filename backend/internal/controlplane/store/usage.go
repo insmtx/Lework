@@ -170,8 +170,21 @@ func (s *Store) GetUsageSession(ctx context.Context, nodeID, sessionID string) (
 	return rows[0], true, nil
 }
 
-// UpsertUsageTurns 批量幂等写入轮次；空切片是合法的无操作。
+// ListUsageTurns 返回一个会话的全部轮次，按开始时间升序。
 //
+// 只用于核对与测试；聚合查询按维度现场 GROUP BY，不依赖这个读法。
+func (s *Store) ListUsageTurns(ctx context.Context, nodeID, sessionID string) ([]UsageTurn, error) {
+	rows := make([]UsageTurn, 0)
+	if err := s.db.WithContext(ctx).
+		Where("node_id = ? AND session_id = ?", nodeID, sessionID).
+		Order("started_at ASC, turn_id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list usage turns %s/%s: %w", nodeID, sessionID, err)
+	}
+	return rows, nil
+}
+
+// UpsertUsageTurns 批量幂等写入轮次；空切片是合法的无操作。
 // 同一批次内重复的主键会在 PostgreSQL 上触发「cannot affect row a second
 // time」，因此先按主键去重（后者覆盖前者）；非法的时长会整批拒绝，避免把
 // 负时长或倒序时间写进库。

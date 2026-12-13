@@ -28,6 +28,12 @@ const (
 	// DefaultHeartbeatTimeout 是判定节点离线的默认超时，略大于心跳周期。
 	DefaultHeartbeatTimeout = 35 * time.Second
 
+	// DefaultUsageSyncInterval 是使用量全量扫描的默认周期；0 关闭周期扫描。
+	DefaultUsageSyncInterval = 5 * time.Minute
+
+	// DefaultUsageSyncPages 是首次同步单个会话的默认翻页上限。
+	DefaultUsageSyncPages = 200
+
 	// DefaultSessionTTL 是浏览器会话的默认有效期；个人长期使用下 30 天可避免频繁登录。
 	DefaultSessionTTL = 30 * 24 * time.Hour
 
@@ -63,6 +69,10 @@ type Config struct {
 	RequestTimeout time.Duration
 	// HeartbeatTimeout 是节点心跳失效的判定超时。
 	HeartbeatTimeout time.Duration
+	// UsageSyncInterval 是使用量全量扫描周期；0 表示只在启动时扫一轮。
+	UsageSyncInterval time.Duration
+	// UsageSyncPages 是单会话单次同步的最大翻页数。
+	UsageSyncPages int
 	// RegistrationMode 决定谁可以创建账号：open（默认）/ closed。
 	RegistrationMode string
 	// SessionTTL 是浏览器会话的有效期。
@@ -84,16 +94,18 @@ type Config struct {
 // Default 返回内置默认配置。EnrollmentToken 没有默认值，必须由使用者显式提供。
 func Default() Config {
 	return Config{
-		ListenAddr:       DefaultListenAddr,
-		DBPath:           DefaultDBPath(),
-		RequestTimeout:   DefaultRequestTimeout,
-		HeartbeatTimeout: DefaultHeartbeatTimeout,
-		RegistrationMode: DefaultRegistrationMode,
-		SessionTTL:       DefaultSessionTTL,
-		ClaimTTL:         DefaultClaimTTL,
-		ClaimCodeLength:  DefaultClaimCodeLength,
-		LocalAdmin:       true,
-		ServerVersion:    "dev",
+		ListenAddr:        DefaultListenAddr,
+		DBPath:            DefaultDBPath(),
+		RequestTimeout:    DefaultRequestTimeout,
+		HeartbeatTimeout:  DefaultHeartbeatTimeout,
+		UsageSyncInterval: DefaultUsageSyncInterval,
+		UsageSyncPages:    DefaultUsageSyncPages,
+		RegistrationMode:  DefaultRegistrationMode,
+		SessionTTL:        DefaultSessionTTL,
+		ClaimTTL:          DefaultClaimTTL,
+		ClaimCodeLength:   DefaultClaimCodeLength,
+		LocalAdmin:        true,
+		ServerVersion:     "dev",
 	}
 }
 
@@ -134,6 +146,12 @@ func (c Config) Validate() error {
 	}
 	if c.HeartbeatTimeout <= 0 {
 		return fmt.Errorf("heartbeat_timeout must be positive, got %s", c.HeartbeatTimeout)
+	}
+	if c.UsageSyncInterval < 0 {
+		return fmt.Errorf("usage_sync_interval must not be negative, got %s", c.UsageSyncInterval)
+	}
+	if c.UsageSyncPages < 0 {
+		return fmt.Errorf("usage_sync_pages must not be negative, got %d", c.UsageSyncPages)
 	}
 
 	switch c.RegistrationMode {

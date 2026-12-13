@@ -196,7 +196,7 @@ type TokenUsage struct {
 - Codex `toMessages` **保持现有消息结构不变**（UI 仍按 item 渲染），只给每个 `Turn` 的**最后一条 `agentMessage`** 填 `TurnID` 和 `Time.Created/Completed`（`Turn.StartedAt/CompletedAt` 秒转毫秒），其余 item 的 `Time` 留空。采集器只对 `Time.Completed > 0` 的 assistant 消息生成轮次，于是一个 Turn 恰好一行，不会因多条 `commandExecution` 把时长放大。token/cost 留空。
 - DSH 能确认时间字段时填充，否则留空；一轮 = 一条 assistant 消息。
 - `Session` 增加 `Cost *Money`、`Tokens *TokenUsage`（OpenCode 有；其他引擎留空），用于会话级对账；`Fork` 与 `Model` 已存在，直接复用。
-- `SessionListParams` 增加 `All bool`：采集器传 `all=true`。handler 只在 `All` 为真且后端实现可选接口 `AllSessionLister{ ListAllSessions(ctx, directory) }` 时走全量列举（OpenCode 实现：把 `maxSessionPages` 提到 100，即最多 5000 个会话，结果带 `truncated bool`）；Codex/DSH 本来就没有上限，忽略该字段。**不改现有 `ListSessions` 接口签名**，旧 agent 收到 `all` 也照旧返回最近 100 个。控制面把截断写进 `usage_sync_states.list_truncated`，状态页提示「历史仅最近 100 个会话」。
+- `SessionListParams` 增加 `All bool`：采集器传 `all=true`。handler 只在 `All` 为真且后端实现可选接口 `AllSessionLister{ ListAllSessions(ctx, directory) }` 时走全量列举（OpenCode 实现：把 `maxSessionPages` 提到 100，即最多 5000 个会话，结果带 `truncated bool`）；Codex/DSH 本来就没有上限，忽略该字段。**不改现有 `ListSessions` 接口签名**，旧 agent 收到 `all` 也照旧返回最近 100 个（裸数组）。`all=true` 的应答是 `{"sessions": [...], "truncated": bool}`；采集器同时接受这种对象与旧 agent 的裸数组。控制面把截断写进 `usage_sync_states.list_truncated`，状态页提示「历史仅最近 100 个会话」。
 - 注意：`session.messages` 控制面是 `writeRawJSON` 透传，新增字段会自动到达浏览器；控制面的 `sessionView` 白名单需要同步补 `cost/tokens`（如果要在会话列表显示）。
 
 ### 5.2 同步算法
@@ -227,7 +227,7 @@ for node in nodes:
             syncSession(node, s)
     // 已存在的会话即使 updatedAt 没变，也每天做一次轻量复查（标题/删除/漂移）
     record usage_sync_states(node, 成功/失败, 会话数, 最近错误)
-release lease
+// 租约持有到 TTL 结束，不主动 release：下一轮继续续租，进程退出后由别的实例接手
 ```
 
 `syncSession`：
@@ -565,7 +565,7 @@ worker 在空闲期也按 `TTL/3` 续租（keepalive），所以正常运行时 
 - `--usage-nudge-debounce`（B 的合并窗口，默认 `2s`，0 表示关闭事件加速）；
 - `--usage-sync-pages`（单会话单轮最大翻页数，默认 200）；
 - `--usage-verify-pages`（`/verify` 单次翻页上限，默认 20，避免超过节点 30s 超时）；
-- 采集器启动即跑一轮 fullScan，之后按周期 + 事件触发；空闲时按 `TTL/3` 续租；
+- 采集器启动即跑一轮 fullScan，之后按周期 + 事件触发；周期 tick 同时续租（TTL 大于周期，空闲也不掉租约）；
 - `agent` 侧 `session.list` 新增 `all` 参数（默认 false 保持兼容）：true 时把 `maxSessionPages` 提到 100，并在返回里带 `truncated`，采集器据此写 `usage_sync_states.list_truncated`；
 - DB 增长：每轮次一行，个人规模可长期保留；提供可选的 `--usage-retention`（默认不清理），后续需要再加；
 - 日志：每轮记录节点数、会话数、新增轮次、耗时；错误按节点聚合，不打消息正文；
@@ -584,7 +584,7 @@ worker 在空闲期也按 `TTL/3` 续租（keepalive），所以正常运行时 
   - Codex 一个 Turn 只产生一行，多 item 不重复计时；
   - fork 边界前轮次标 `copied` 且默认排除；
   - watermark 与翻页上限；
-  - 租约：抢占、持有者续租、过期被接手；空闲 keepalive 不掉租约。
+  - 租约：抢占、持有者续租、过期被接手；周期 tick 不掉租约。
 - 聚合测试：按项目/节点/天/tz 分桶，`NULL` token 不计 0。
 - API 测试：鉴权只返回可见节点；非法时间范围 400；`verify` 的 missing/extra/mismatch/repair/truncated，以及子会话核对不走 `session.list`。
 - 集成测试（可选）：真实 OpenCode 跑一轮 prompt，采集后断言 `SUM(turn.cost) == session.cost`（若字段存在）。

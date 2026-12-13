@@ -99,6 +99,10 @@ Use "lework [command] --help" for more information about a command.`,
 		"timeout for a single node request")
 	flags.DurationVar(&opts.serve.HeartbeatTimeout, "heartbeat-timeout", controlplaneconfig.DefaultHeartbeatTimeout,
 		"idle time after which a node is considered offline")
+	flags.DurationVar(&opts.serve.UsageSyncInterval, "usage-sync-interval", controlplaneconfig.DefaultUsageSyncInterval,
+		"usage scan interval (0 runs one startup scan and stops)")
+	flags.IntVar(&opts.serve.UsageSyncPages, "usage-sync-pages", controlplaneconfig.DefaultUsageSyncPages,
+		"max message pages read per session during a usage sync")
 	flags.StringVar(&natsURL, "nats-url", "",
 		"NATS URL for cluster event fan-out (defaults to nats.url in the config file)")
 	flags.StringVar(&databaseURL, "database-url", "",
