@@ -57,6 +57,7 @@ describe("WorkspacesView", () => {
 				canonical: "/work/demo",
 				nodes: [{ node_id: "node-1", online: true, last_seen: "2026-11-24T00:00:00Z" }],
 				last_seen: "2026-11-24T00:00:00Z",
+				activity: { session_count: 3, recent_title: "修复登录" },
 			},
 		]);
 		mockClient.listNodes.mockResolvedValue([{ id: "node-1", name: "本机", connected: true }]);
@@ -65,6 +66,7 @@ describe("WorkspacesView", () => {
 		render(<WorkspacesView onOpenWorkspace={onOpenWorkspace} onOpenNodes={vi.fn()} />);
 
 		await screen.findByText("demo");
+		expect(screen.getByText("3 个会话")).toBeTruthy();
 		fireEvent.click(screen.getByText("打开"));
 
 		expect(onOpenWorkspace).toHaveBeenCalledWith("proj-1");

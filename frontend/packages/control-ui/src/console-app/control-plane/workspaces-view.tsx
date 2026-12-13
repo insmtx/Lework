@@ -138,9 +138,9 @@ export function WorkspacesView({
 								)
 								.join("、");
 							const activity = project.activity;
+							const sessionCount = activity?.session_count ?? 0;
 							const activitySummary = [
 								activity?.recent_title?.trim(),
-								activity ? `${activity.session_count} 个会话` : "",
 								formatRelativeTime(activity?.recent_at),
 							]
 								.filter(Boolean)
@@ -158,6 +158,9 @@ export function WorkspacesView({
 													{project.vcs}
 												</Badge>
 											) : null}
+											<Badge variant="outline" className="shrink-0 tabular-nums">
+												{sessionCount} 个会话
+											</Badge>
 										</div>
 										<code
 											title={project.canonical}

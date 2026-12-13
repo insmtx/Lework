@@ -140,6 +140,58 @@ describe("ProjectView", () => {
 		await waitFor(() => expect(mockClient.setProjectPrimaryNode).toHaveBeenCalledWith("p1", "n2"));
 	});
 
+	it("按节点筛选会话，不影响发送目标", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{
+				...project,
+				nodes: [
+					{ node_id: "n1", online: true, last_seen: "", canonical: "/box/demo" },
+					{ node_id: "n2", online: true, last_seen: "", canonical: "/box/demo" },
+				],
+			},
+		]);
+		mockClient.listNodes.mockResolvedValue([
+			{ id: "n1", name: "本机", connected: true, capabilities: [], workspace_roots: ["/box"] },
+			{ id: "n2", name: "远端", connected: true, capabilities: [], workspace_roots: ["/box"] },
+		]);
+		mockClient.listSessions.mockImplementation((nodeID: string) =>
+			Promise.resolve(
+				nodeID === "n2"
+					? [
+							{
+								id: "s2",
+								title: "远端会话",
+								projectID: "p1",
+								directory: "/box/demo",
+								updatedAt: "2026-11-30T11:00:00Z",
+							},
+						]
+					: [
+							{
+								id: "s1",
+								title: "本机会话",
+								projectID: "p1",
+								directory: "/box/demo",
+								updatedAt: "2026-11-30T10:00:00Z",
+							},
+						],
+			),
+		);
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByText("本机会话");
+		expect(await screen.findByText("远端会话")).toBeTruthy();
+		fireEvent.change(screen.getByLabelText("按节点筛选会话"), { target: { value: "n2" } });
+		expect(screen.queryByText("本机会话")).toBeNull();
+		expect(screen.getByText("远端会话")).toBeTruthy();
+	});
+
 	it("重命名会话转发节点参数", async () => {
 		render(
 			<ProjectView

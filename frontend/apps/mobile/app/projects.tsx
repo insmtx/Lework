@@ -1,13 +1,6 @@
 import type { ProjectSummary } from "@lework/api";
 import { router } from "expo-router";
-import {
-	FlatList,
-	Pressable,
-	RefreshControl,
-	StyleSheet,
-	Text,
-	View,
-} from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { projectRoute } from "../src/config";
 import { projectDisplayName } from "../src/projects/model";
@@ -27,11 +20,8 @@ function ProjectCard({
 	const styles = useThemedStyles(createStyles);
 	const online = project.nodes.some((node) => node.online);
 	const activity = project.activity;
-	const activitySummary = [
-		activity?.recent_title?.trim(),
-		activity ? `${activity.session_count} 个会话` : "",
-		formatRelativeTime(activity?.recent_at),
-	]
+	const sessionCount = activity?.session_count ?? 0;
+	const activitySummary = [activity?.recent_title?.trim(), formatRelativeTime(activity?.recent_at)]
 		.filter(Boolean)
 		.join(" · ");
 
@@ -40,9 +30,12 @@ function ProjectCard({
 			style={[styles.card, !online && styles.cardOffline]}
 			onPress={() => router.push(projectRoute(project.key))}
 		>
-			<Text style={styles.name} numberOfLines={1}>
-				{projectDisplayName(project)}
-			</Text>
+			<View style={styles.nameRow}>
+				<Text style={styles.name} numberOfLines={1}>
+					{projectDisplayName(project)}
+				</Text>
+				<Text style={styles.count}>{sessionCount} 个会话</Text>
+			</View>
 			<Text style={styles.meta} numberOfLines={1}>
 				{project.canonical}
 			</Text>
@@ -66,9 +59,7 @@ export default function ProjectsScreen() {
 	const { projects: allProjects, inbox, loading, error, refresh } = projects;
 
 	if (settingsLoading) {
-		return (
-			<LoadingScreen text="正在加载项目…" />
-		);
+		return <LoadingScreen text="正在加载项目…" />;
 	}
 
 	if (!settings) {
@@ -132,7 +123,9 @@ function createStyles(theme: Theme) {
 			gap: 4,
 		},
 		cardOffline: { opacity: 0.6 },
-		name: { fontSize: 16, fontWeight: "600", color: colors.text },
+		nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+		name: { flex: 1, fontSize: 16, fontWeight: "600", color: colors.text },
+		count: { fontSize: 12, color: colors.textSecondary },
 		meta: { fontSize: 12, color: colors.textSecondary },
 		recent: { fontSize: 13, color: colors.text },
 		status: { fontSize: 12, color: colors.success },

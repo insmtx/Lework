@@ -84,6 +84,7 @@ export function ProjectView({
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [allProjects, setAllProjects] = useState<ProjectSummary[]>([]);
 	const [overview, setOverview] = useState<OverviewNode[]>([]);
+	const [sessionNodeID, setSessionNodeID] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [projectsError, setProjectsError] = useState<string | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -133,6 +134,11 @@ export function ProjectView({
 		void load();
 	}, [load]);
 
+	// 切换项目后旧的节点筛选不再适用，回到「全部节点」。
+	useEffect(() => {
+		setSessionNodeID(null);
+	}, [projectKey]);
+
 	const resolved = project ? resolveProjectNode(project) : null;
 	const targetNode = resolved
 		? (nodes.find((node) => node.id === resolved.node.node_id) ?? null)
@@ -174,6 +180,10 @@ export function ProjectView({
 				(ref) => isArchived(ref.nodeID, ref.session.id),
 			)
 		: [];
+	// 节点筛选只影响列表展示；发送目标仍由「主节点」决定。
+	const visibleSessions = sessionNodeID
+		? projectSessions.filter((ref) => ref.nodeID === sessionNodeID)
+		: projectSessions;
 
 	const states: Record<string, Record<string, SessionState>> = {};
 	const pending: Record<string, Record<string, number>> = {};
@@ -393,7 +403,30 @@ export function ProjectView({
 				/>
 
 				<section className="space-y-3">
-					<h2 className="lework-section-title">会话</h2>
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<h2 className="lework-section-title">会话</h2>
+						{project.nodes.length > 1 ? (
+							<label className="flex items-center gap-2 lework-text-caption">
+								<span>节点</span>
+								<span className="lework-select-wrap">
+									<select
+										aria-label="按节点筛选会话"
+										className="lework-select max-w-40"
+										value={sessionNodeID ?? ""}
+										onChange={(event) => setSessionNodeID(event.target.value || null)}
+									>
+										<option value="">全部节点</option>
+										{project.nodes.map((node) => (
+											<option key={node.node_id} value={node.node_id}>
+												{nodes.find((item) => item.id === node.node_id)?.name ?? node.node_id}
+											</option>
+										))}
+									</select>
+									<ChevronDown aria-hidden />
+								</span>
+							</label>
+						) : null}
+					</div>
 					{sessionsLoading ? (
 						<p className="text-xs text-[var(--lework-text-subtle)]">正在加载会话…</p>
 					) : sessionsError ? (
@@ -403,11 +436,13 @@ export function ProjectView({
 						>
 							{sessionsError}
 						</p>
-					) : projectSessions.length === 0 ? (
-						<p className="text-xs text-[var(--lework-text-subtle)]">还没有会话</p>
+					) : visibleSessions.length === 0 ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">
+							{sessionNodeID ? "该节点还没有会话" : "还没有会话"}
+						</p>
 					) : (
 						<div className="lework-card overflow-hidden">
-							{projectSessions.map((ref) => {
+							{visibleSessions.map((ref) => {
 								const rowNode = nodes.find((node) => node.id === ref.nodeID);
 								const dot = nodeColorStyle(rowNode?.color)?.dot;
 								const pendingCount = pendingOf(ref.nodeID, ref.session.id);

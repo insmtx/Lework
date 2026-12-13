@@ -95,11 +95,11 @@ export default function ProjectScreen() {
 	const sessions = useMemo(
 		() =>
 			project
-				? selectProjectSessionRefs(recentSessions, project, (ref) =>
+				? selectProjectSessionRefs(recentSessions, project, projects, (ref) =>
 						isArchived(ref.nodeID, ref.session.id),
 					)
 				: [],
-		[project, recentSessions, isArchived],
+		[project, projects, recentSessions, isArchived],
 	);
 	const schedules = useProjectSchedules(settings, project?.key ?? undefined);
 	const openScheduleSession = useCallback((scheduleNodeID: string, sessionID: string) => {
@@ -118,6 +118,8 @@ export default function ProjectScreen() {
 	const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
 	const [sending, setSending] = useState(false);
 	const [pickerOpen, setPickerOpen] = useState(false);
+	const [sessionNodeID, setSessionNodeID] = useState<string | null>(null);
+	const [nodeSheetOpen, setNodeSheetOpen] = useState(false);
 	const [engine, setEngine] = useState<Engine>("opencode");
 	const [engineSheetOpen, setEngineSheetOpen] = useState(false);
 	const [model, setModel] = useState<ModelRef | null>(null);
@@ -125,6 +127,16 @@ export default function ProjectScreen() {
 	const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
 	const [modelLoading, setModelLoading] = useState(false);
 	const [modelError, setModelError] = useState<string | null>(null);
+
+	// 节点筛选只影响列表展示；发送目标仍由「主节点」决定。项目换掉后旧节点
+	// 可能已不属于它，按「全部节点」处理。
+	const activeSessionNodeID =
+		project && sessionNodeID && project.nodes.some((node) => node.node_id === sessionNodeID)
+			? sessionNodeID
+			: null;
+	const visibleSessions = activeSessionNodeID
+		? sessions.filter((row) => row.nodeID === activeSessionNodeID)
+		: sessions;
 
 	const targetNode = useMemo(
 		() => nodes.find((node) => node.id === nodeID) ?? null,
@@ -345,7 +357,7 @@ export default function ProjectScreen() {
 			<FlatList
 				style={styles.list}
 				contentContainerStyle={styles.listContent}
-				data={sessions}
+				data={visibleSessions}
 				keyExtractor={(row) => `${row.nodeID}:${row.session.id}`}
 				refreshControl={
 					<RefreshControl
@@ -367,9 +379,22 @@ export default function ProjectScreen() {
 						>
 							<Text style={styles.filesText}>浏览文件 ›</Text>
 						</Pressable>
-						<Pressable style={styles.primary} onPress={() => setPickerOpen(true)}>
-							<Text style={styles.primaryText}>主节点：{primaryLabel} ▾</Text>
-						</Pressable>
+						<View style={styles.filterRow}>
+							<Pressable style={styles.primary} onPress={() => setPickerOpen(true)}>
+								<Text style={styles.primaryText}>主节点：{primaryLabel} ▾</Text>
+							</Pressable>
+							{project.nodes.length > 1 ? (
+								<Pressable style={styles.nodeFilter} onPress={() => setNodeSheetOpen(true)}>
+									<Text style={styles.nodeFilterText}>
+										节点：
+										{activeSessionNodeID
+											? (nodeNameByID[activeSessionNodeID] ?? activeSessionNodeID)
+											: "全部节点"}{" "}
+										▾
+									</Text>
+								</Pressable>
+							) : null}
+						</View>
 						<SchedulePanel
 							projectKey={project.key}
 							schedules={schedules}
@@ -403,7 +428,9 @@ export default function ProjectScreen() {
 								? "正在加载会话…"
 								: onlineProjectNodes.length === 0
 									? "节点离线，暂时读不到会话。"
-									: "还没有会话，在下方输入即可开始。"}
+									: activeSessionNodeID
+										? "该节点还没有会话。"
+										: "还没有会话，在下方输入即可开始。"}
 						</Text>
 					</View>
 				}
@@ -464,6 +491,25 @@ export default function ProjectScreen() {
 				onClose={() => setModelSheetOpen(false)}
 			/>
 
+			<OptionSheet
+				visible={nodeSheetOpen}
+				title="按节点筛选会话"
+				items={[
+					{ key: "", label: "全部节点", selected: activeSessionNodeID === null },
+					...project.nodes.map((node) => ({
+						key: node.node_id,
+						label: nodeNameByID[node.node_id] ?? node.node_id,
+						status: node.online ? "在线" : "离线",
+						selected: activeSessionNodeID === node.node_id,
+					})),
+				]}
+				onSelect={(key) => {
+					setNodeSheetOpen(false);
+					setSessionNodeID(key || null);
+				}}
+				onClose={() => setNodeSheetOpen(false)}
+			/>
+
 			<Modal
 				transparent
 				visible={pickerOpen}
@@ -510,6 +556,9 @@ function createStyles(theme: Theme) {
 		error: { fontSize: 12, color: colors.danger },
 		primary: { alignSelf: "flex-start", paddingVertical: 2 },
 		primaryText: { fontSize: 13, color: colors.textStrong },
+		filterRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
+		nodeFilter: { paddingVertical: 2 },
+		nodeFilterText: { fontSize: 13, color: colors.textSecondary },
 		button: {
 			marginTop: 8,
 			backgroundColor: colors.action,
