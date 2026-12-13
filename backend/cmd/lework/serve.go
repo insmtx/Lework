@@ -108,6 +108,8 @@ Examples:
 		"usage scan interval (0 runs one startup scan and stops)")
 	flags.IntVar(&cfg.UsageSyncPages, "usage-sync-pages", controlplaneconfig.DefaultUsageSyncPages,
 		"max message pages read per session during a usage sync")
+	flags.DurationVar(&cfg.UsageNudgeDebounce, "usage-nudge-debounce", controlplaneconfig.DefaultUsageNudgeDebounce,
+		"merge window for usage sync events (0 disables event acceleration)")
 	flags.StringVar(&natsURL, "nats-url", "",
 		"NATS URL for cluster event fan-out (defaults to nats.url in the config file)")
 	flags.StringVar(&databaseURL, "database-url", "",

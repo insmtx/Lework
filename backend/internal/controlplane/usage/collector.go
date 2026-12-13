@@ -17,6 +17,7 @@ import (
 
 	"github.com/ygpkg/yg-go/logs"
 
+	"github.com/insmtx/lework/backend/internal/controlplane/event"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectindex"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
@@ -30,7 +31,26 @@ const (
 	dailyRecheck = 24 * time.Hour
 	// leaseName 是全局采集租约的固定行名。
 	leaseName = "collector"
+	// nudgeQueueSize 是事件加速队列上限；满了丢最旧，漏掉的由周期扫描补。
+	nudgeQueueSize = 1024
+	// nudgeEventBuffer 是 Hub 订阅缓冲；Hub 淘汰慢订阅者后由本端重订阅。
+	nudgeEventBuffer = 64
 )
+
+// nudgeRetryDelay 是终止事件早于消息落盘时的单次重试间隔；测试可缩短。
+var nudgeRetryDelay = 5 * time.Second
+
+// EventSource 是事件中心的订阅面，由 controlplane 的 Hub 适配器满足。
+type EventSource interface {
+	Subscribe(buffer int) (<-chan event.Event, func())
+}
+
+// nudgeEventTypes 是触发单会话同步的终止事件；不订阅 started，避免多读。
+var nudgeEventTypes = map[string]struct{}{
+	"session.execution.succeeded":   {},
+	"session.execution.failed":      {},
+	"session.execution.interrupted": {},
+}
 
 // RequestRouter 向节点发起方法调用，由 controlplane/node.Router 满足。
 type RequestRouter interface {
@@ -38,13 +58,24 @@ type RequestRouter interface {
 }
 
 // Config 是采集器的可调参数；零值由 NewCollector 回落到默认值。
+//
+// Events 与 NudgeDebounce 同时非零才启用事件加速：Hub 的终止事件会把
+// 对应会话提前同步一次，数字仍全部来自周期扫描同一条 syncSession。
 type Config struct {
 	HeartbeatTimeout time.Duration
 	SyncInterval     time.Duration
 	SyncPages        int
 	RequestTimeout   time.Duration
+	Events           EventSource
+	NudgeDebounce    time.Duration
 	Owner            string
 	Now              func() time.Time
+}
+
+// nudge 是一次「该同步这个会话了」的事件；sessionID 为空表示退化到节点扫描。
+type nudge struct {
+	nodeID    string
+	sessionID string
 }
 
 // Collector 周期性地把在线节点的会话同步进控制面存储。
@@ -52,6 +83,7 @@ type Collector struct {
 	st     *store.Store
 	router RequestRouter
 	cfg    Config
+	nudges chan nudge
 }
 
 // NewCollector 构造采集器并补全零值配置。
@@ -74,7 +106,12 @@ func NewCollector(st *store.Store, router RequestRouter, cfg Config) *Collector 
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Collector{st: st, router: router, cfg: cfg}
+	return &Collector{st: st, router: router, cfg: cfg, nudges: make(chan nudge, nudgeQueueSize)}
+}
+
+// eventsEnabled 报告是否启用事件加速；0 去抖表示关闭，只靠周期扫描。
+func (c *Collector) eventsEnabled() bool {
+	return c.cfg.Events != nil && c.cfg.NudgeDebounce > 0
 }
 
 // randomOwner 生成租约归属标识。它只用于「同一实例」比较，不承担安全性。
@@ -86,26 +123,183 @@ func randomOwner() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Run 启动即同步一轮，之后按周期同步，直到 ctx 取消。周期为 0 表示只跑
-// 启动这一轮（事件加速属于后续切片，关闭周期后不会再有新的触发）。
+// Run 启动即同步一轮，之后按周期同步并消费事件加速，直到 ctx 取消。
+// 周期为 0 且未启用事件加速时只跑启动这一轮。
 //
-// 租约每个周期续一次；TTL 取 2×周期 + 单个请求超时，因此周期内的空闲不会
-// 掉租约，只有进程真的退出才会在 TTL 后由别的实例接手。
+// 租约每个周期或每批 nudge 续一次；TTL 取 2×周期 + 单个请求超时，因此
+// 空闲不会掉租约，只有进程真的退出才会在 TTL 后由别的实例接手。
 func (c *Collector) Run(ctx context.Context) {
+	if c.eventsEnabled() {
+		go c.drain(ctx)
+	}
 	c.runCycle(ctx)
-	if c.cfg.SyncInterval <= 0 {
+	if c.cfg.SyncInterval <= 0 && !c.eventsEnabled() {
 		return
 	}
-	ticker := time.NewTicker(c.cfg.SyncInterval)
-	defer ticker.Stop()
+	var ticks <-chan time.Time
+	if c.cfg.SyncInterval > 0 {
+		ticker := time.NewTicker(c.cfg.SyncInterval)
+		defer ticker.Stop()
+		ticks = ticker.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-ticks:
 			c.runCycle(ctx)
+		case first := <-c.nudges:
+			c.runNudges(ctx, c.gatherNudges(ctx, first))
 		}
 	}
+}
+
+// drain 订阅终止事件并转成 nudge。Hub 淘汰慢订阅者会关闭通道，因此必须
+// 重订阅，否则一次跟不上就再也收不到事件。
+func (c *Collector) drain(ctx context.Context) {
+	for ctx.Err() == nil {
+		events, cancel := c.cfg.Events.Subscribe(nudgeEventBuffer)
+		c.consumeEvents(ctx, events)
+		cancel()
+	}
+}
+
+func (c *Collector) consumeEvents(ctx context.Context, events <-chan event.Event) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			if _, wanted := nudgeEventTypes[ev.Type]; !wanted || ev.NodeID == "" {
+				continue
+			}
+			c.pushNudge(nudge{nodeID: ev.NodeID, sessionID: ev.SessionID})
+		}
+	}
+}
+
+// pushNudge 非阻塞入队；队列满时丢最旧，保证事件流不会卡住 Hub。
+func (c *Collector) pushNudge(n nudge) {
+	select {
+	case c.nudges <- n:
+		return
+	default:
+	}
+	select {
+	case <-c.nudges:
+	default:
+	}
+	select {
+	case c.nudges <- n:
+	default:
+	}
+}
+
+// gatherNudges 在去抖窗口内合并同一 (node, session) 的重复 nudge。
+// 重复键不会延长窗口，避免持续事件把同步无限推后。
+func (c *Collector) gatherNudges(ctx context.Context, first nudge) []nudge {
+	batch := []nudge{first}
+	if c.cfg.NudgeDebounce <= 0 {
+		return batch
+	}
+	seen := map[nudge]struct{}{first: {}}
+	timer := time.NewTimer(c.cfg.NudgeDebounce)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return batch
+		case <-timer.C:
+			return batch
+		case n := <-c.nudges:
+			if _, ok := seen[n]; ok {
+				continue
+			}
+			seen[n] = struct{}{}
+			batch = append(batch, n)
+		}
+	}
+}
+
+// runNudges 在持有租约时同步一批事件指向的会话；元数据缺失时退化为节点扫描。
+func (c *Collector) runNudges(ctx context.Context, batch []nudge) {
+	if len(batch) == 0 || c.st == nil || c.router == nil {
+		return
+	}
+	if !c.holdLease(ctx) {
+		return
+	}
+	now := c.cfg.Now()
+	fallback := make(map[string]struct{})
+	for _, n := range batch {
+		if n.sessionID == "" {
+			fallback[n.nodeID] = struct{}{}
+			continue
+		}
+		stored, ok, err := c.st.GetUsageSession(ctx, n.nodeID, n.sessionID)
+		if err != nil || !ok {
+			fallback[n.nodeID] = struct{}{}
+			continue
+		}
+		_, pending, err := c.syncSession(ctx, n.nodeID, sessionFromStored(stored), stored.ProjectKey, now)
+		if err != nil {
+			logs.Warnf("usage: nudge session %s/%s: %v", n.nodeID, n.sessionID, err)
+			continue
+		}
+		if pending {
+			c.retryPending(ctx, n, stored.ProjectKey)
+		}
+	}
+	for nodeID := range fallback {
+		if _, err := c.scanNode(ctx, nodeID, now); err != nil {
+			logs.Warnf("usage: nudge node %s: %v", nodeID, err)
+		}
+	}
+}
+
+// retryPending 等一笔落盘后重试一次；仍不完整就交给周期扫描，绝不拿事件时间推算。
+func (c *Collector) retryPending(ctx context.Context, n nudge, projectKey string) {
+	timer := time.NewTimer(nudgeRetryDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	stored, ok, err := c.st.GetUsageSession(ctx, n.nodeID, n.sessionID)
+	if err != nil || !ok {
+		return
+	}
+	if _, _, err := c.syncSession(ctx, n.nodeID, sessionFromStored(stored), projectKey, c.cfg.Now()); err != nil {
+		logs.Warnf("usage: nudge retry %s/%s: %v", n.nodeID, n.sessionID, err)
+	}
+}
+
+// sessionFromStored 把已存维度还原成同步输入，事件路径不必再列一次会话。
+func sessionFromStored(row store.UsageSession) sessionInfo {
+	info := sessionInfo{
+		ID:        row.SessionID,
+		Directory: row.Directory,
+		ProjectID: row.ProjectID,
+		ParentID:  row.ParentID,
+		Title:     row.Title,
+		Engine:    row.Engine,
+		CreatedAt: row.SourceCreatedAt,
+		UpdatedAt: row.SourceUpdatedAt,
+	}
+	if row.ModelProvider != "" || row.ModelID != "" {
+		info.Model = &modelRef{ProviderID: row.ModelProvider, ID: row.ModelID}
+	}
+	if row.ForkedFrom != "" {
+		info.Fork = &forkInfo{
+			SessionID: row.ForkedFrom,
+			Boundary:  forkBoundary{Type: row.ForkBoundaryType, MessageID: row.ForkBoundaryMessageID},
+		}
+	}
+	return info
 }
 
 // runCycle 在持有租约时跑一轮全量扫描；非 leader 实例直接跳过。
@@ -113,18 +307,7 @@ func (c *Collector) runCycle(ctx context.Context) {
 	if c.st == nil || c.router == nil {
 		return
 	}
-	now := c.cfg.Now()
-	until := now.Add(2*c.cfg.SyncInterval + c.cfg.RequestTimeout)
-
-	held, err := c.st.RenewUsageLease(ctx, leaseName, c.cfg.Owner, until)
-	if err == nil && !held {
-		held, err = c.st.AcquireUsageLease(ctx, leaseName, c.cfg.Owner, until)
-	}
-	if err != nil {
-		logs.Warnf("usage: acquire lease: %v", err)
-		return
-	}
-	if !held {
+	if !c.holdLease(ctx) {
 		return
 	}
 
@@ -135,6 +318,24 @@ func (c *Collector) runCycle(ctx context.Context) {
 		return
 	}
 	logs.Infof("usage: synced %d nodes, %d turns in %s", nodes, turns, c.cfg.Now().Sub(started).Round(time.Millisecond))
+}
+
+// holdLease 续租或抢占全局采集租约；只有 leader 才会读写节点。
+func (c *Collector) holdLease(ctx context.Context) bool {
+	window := c.cfg.SyncInterval
+	if window <= 0 {
+		window = time.Minute
+	}
+	until := c.cfg.Now().Add(2*window + c.cfg.RequestTimeout)
+	held, err := c.st.RenewUsageLease(ctx, leaseName, c.cfg.Owner, until)
+	if err == nil && !held {
+		held, err = c.st.AcquireUsageLease(ctx, leaseName, c.cfg.Owner, until)
+	}
+	if err != nil {
+		logs.Warnf("usage: acquire lease: %v", err)
+		return false
+	}
+	return held
 }
 
 // fullScan 遍历在线节点，返回扫描的节点数与写入的轮次数。
@@ -212,7 +413,7 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 			if key == "" {
 				key = parentKey
 			}
-			count, syncErr := c.syncSession(ctx, nodeID, s, key, now)
+			count, _, syncErr := c.syncSession(ctx, nodeID, s, key, now)
 			if syncErr != nil {
 				state.SessionsFailed++
 				state.LastError = syncErr.Error()
@@ -284,24 +485,40 @@ func inheritSession(parent, child sessionInfo) sessionInfo {
 }
 
 // syncSession 增量同步一个会话：只读不写 OpenCode，写入全部幂等。
-func (c *Collector) syncSession(ctx context.Context, nodeID string, s sessionInfo, projectKey string, now time.Time) (int, error) {
+// pending 表示最新一条 assistant 消息还没有 completed，事件路径据此重试一次。
+func (c *Collector) syncSession(ctx context.Context, nodeID string, s sessionInfo, projectKey string, now time.Time) (int, bool, error) {
 	stored, ok, err := c.st.GetUsageSession(ctx, nodeID, s.ID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	messages, err := c.collectMessages(ctx, nodeID, s.ID, stored)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	turns, promptID, promptAt, lastMessageAt := buildTurns(nodeID, s, projectKey, stored, messages)
 	if err := c.st.UpsertUsageTurns(ctx, turns); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	row := buildSessionRow(stored, ok, nodeID, s, projectKey, turns, promptID, promptAt, lastMessageAt, now)
 	if err := c.st.UpsertUsageSession(ctx, row); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return len(turns), nil
+	return len(turns), latestAssistantPending(messages), nil
+}
+
+// latestAssistantPending 报告最新一条带时间的 assistant 消息是否仍未完成。
+func latestAssistantPending(messages []messageInfo) bool {
+	var newest *messageInfo
+	for i := range messages {
+		msg := &messages[i]
+		if msg.Role != "assistant" || msg.Time == nil {
+			continue
+		}
+		if newest == nil || msg.Time.Created >= newest.Time.Created {
+			newest = msg
+		}
+	}
+	return newest != nil && newest.Time.Completed <= 0
 }
 
 // collectMessages 从最新页向更旧翻页，直到覆盖 watermark、没有更旧的页或

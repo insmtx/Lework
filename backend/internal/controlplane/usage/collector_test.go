@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/insmtx/lework/backend/internal/controlplane/event"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -215,7 +216,7 @@ func TestCollectorCapturesTurnThatCompletesLater(t *testing.T) {
 	session := sessionInfo{ID: "s1", Directory: "/w", ProjectID: "p1", Engine: "opencode"}
 	now := time.Now()
 
-	if _, err := collector.syncSession(ctx, node.ID, session, "p1", now); err != nil {
+	if _, _, err := collector.syncSession(ctx, node.ID, session, "p1", now); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
 	if turns, _ := st.ListUsageTurns(ctx, node.ID, "s1"); len(turns) != 0 {
@@ -226,7 +227,7 @@ func TestCollectorCapturesTurnThatCompletesLater(t *testing.T) {
 	router.messageFn = func(string, string) ([]byte, error) {
 		return page(userMessageJSON, strings.Replace(incomplete, `"created":2000`, `"created":2000,"completed":6500`, 1)), nil
 	}
-	if _, err := collector.syncSession(ctx, node.ID, session, "p1", now.Add(time.Minute)); err != nil {
+	if _, _, err := collector.syncSession(ctx, node.ID, session, "p1", now.Add(time.Minute)); err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
 	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
@@ -254,7 +255,7 @@ func TestCollectorPairsLeadingAssistantWithStoredPrompt(t *testing.T) {
 	}
 	collector := testCollector(st, router)
 	session := sessionInfo{ID: "s1", Engine: "opencode"}
-	if _, err := collector.syncSession(ctx, node.ID, session, "p1", time.Now()); err != nil {
+	if _, _, err := collector.syncSession(ctx, node.ID, session, "p1", time.Now()); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
@@ -294,7 +295,7 @@ func TestCollectorKeepsPromptWhenStoredOneIsNewer(t *testing.T) {
 		return page(assistantJSON), nil
 	}
 	collector := testCollector(st, router)
-	if _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
+	if _, _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
@@ -331,7 +332,7 @@ func TestCollectorReadsPastAUserMessageUntilWatermark(t *testing.T) {
 		), nil
 	}
 	collector := testCollector(st, router)
-	if _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
+	if _, _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	if got := router.count("session.messages"); got != 2 {
@@ -484,5 +485,117 @@ func TestCollectorStopsAtPageLimit(t *testing.T) {
 	collector.runCycle(ctx)
 	if got := router.count("session.messages"); got != 2 {
 		t.Fatalf("message calls = %d, want the configured page bound 2", got)
+	}
+}
+
+func TestCollectorConsumesOnlyTerminationEvents(t *testing.T) {
+	collector := testCollector(openUsageStore(t), newFakeRouter())
+	events := make(chan event.Event, 4)
+	events <- event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.started"}
+	events <- event.Event{NodeID: "n1", SessionID: "s1", Type: "session.execution.succeeded"}
+	events <- event.Event{NodeID: "n1", SessionID: "s2", Type: "form.created"}
+	close(events)
+
+	collector.consumeEvents(context.Background(), events)
+
+	if got := len(collector.nudges); got != 1 {
+		t.Fatalf("queued nudges = %d, want only the termination event", got)
+	}
+	got := <-collector.nudges
+	if got.nodeID != "n1" || got.sessionID != "s1" {
+		t.Fatalf("nudge = %+v, want n1/s1", got)
+	}
+}
+
+func TestCollectorGatherNudgesMergesDuplicates(t *testing.T) {
+	collector := testCollector(openUsageStore(t), newFakeRouter())
+	collector.cfg.NudgeDebounce = 10 * time.Millisecond
+	collector.nudges <- nudge{nodeID: "n1", sessionID: "s1"}
+	collector.nudges <- nudge{nodeID: "n1", sessionID: "s2"}
+
+	batch := collector.gatherNudges(context.Background(), nudge{nodeID: "n1", sessionID: "s1"})
+	if len(batch) != 2 {
+		t.Fatalf("batch = %+v, want the duplicate merged into 2 keys", batch)
+	}
+}
+
+func TestCollectorNudgeSyncsKnownSessionWithoutFullScan(t *testing.T) {
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+	router := newFakeRouter()
+	router.listRaw = sessionListJSON(time.UnixMilli(2000))
+	router.messageFn = func(string, string) ([]byte, error) {
+		return page(`{"id":"a1","role":"assistant","time":{"created":2000,"completed":3000}}`), nil
+	}
+	collector := testCollector(st, router)
+	collector.runCycle(ctx)
+	if got := router.count("session.list"); got != 1 {
+		t.Fatalf("session.list calls = %d, want the initial scan", got)
+	}
+
+	router.messageFn = func(string, string) ([]byte, error) {
+		return page(
+			`{"id":"a1","role":"assistant","time":{"created":2000,"completed":3000}}`,
+			`{"id":"a2","role":"assistant","time":{"created":4000,"completed":5000}}`,
+		), nil
+	}
+	collector.runNudges(ctx, []nudge{{nodeID: node.ID, sessionID: "s1"}})
+
+	if got := router.count("session.list"); got != 1 {
+		t.Fatalf("session.list calls = %d, want no full scan for a known session", got)
+	}
+	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
+	if len(turns) != 2 {
+		t.Fatalf("turns = %+v, want the nudged session resynced", turns)
+	}
+}
+
+func TestCollectorNudgeUnknownSessionFallsBackToNodeScan(t *testing.T) {
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+	router := newFakeRouter()
+	router.listRaw = sessionListJSON(time.UnixMilli(2000))
+	collector := testCollector(st, router)
+
+	collector.runNudges(ctx, []nudge{{nodeID: node.ID, sessionID: "missing"}})
+
+	if got := router.count("session.list"); got != 1 {
+		t.Fatalf("session.list calls = %d, want one full scan fallback", got)
+	}
+	if _, ok, _ := st.GetUsageSession(ctx, node.ID, "s1"); !ok {
+		t.Fatal("fallback scan did not sync the node's sessions")
+	}
+}
+
+func TestCollectorNudgeRetriesWhileTurnIsIncomplete(t *testing.T) {
+	oldDelay := nudgeRetryDelay
+	nudgeRetryDelay = time.Millisecond
+	t.Cleanup(func() { nudgeRetryDelay = oldDelay })
+
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+	if err := st.UpsertUsageSession(ctx, store.UsageSession{
+		NodeID: node.ID, SessionID: "s1", LastSeenAt: time.Now(), SyncedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	router := newFakeRouter()
+	completed := false
+	router.messageFn = func(string, string) ([]byte, error) {
+		if !completed {
+			completed = true
+			return page(`{"id":"a1","role":"assistant","time":{"created":2000}}`), nil
+		}
+		return page(`{"id":"a1","role":"assistant","time":{"created":2000,"completed":3500}}`), nil
+	}
+	collector := testCollector(st, router)
+	collector.runNudges(ctx, []nudge{{nodeID: node.ID, sessionID: "s1"}})
+
+	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
+	if len(turns) != 1 || turns[0].DurationMS != 1500 {
+		t.Fatalf("turns = %+v, want the retried completed turn", turns)
 	}
 }

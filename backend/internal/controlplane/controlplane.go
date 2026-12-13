@@ -198,6 +198,8 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		SyncInterval:     cfg.UsageSyncInterval,
 		SyncPages:        cfg.UsageSyncPages,
 		RequestTimeout:   cfg.RequestTimeout,
+		Events:           hubSubscriber{hub: hub},
+		NudgeDebounce:    cfg.UsageNudgeDebounce,
 	})
 	browserAPI := api.New(
 		st,
