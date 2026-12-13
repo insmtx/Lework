@@ -44,6 +44,35 @@ describe("buildSidebarGroups", () => {
 		expect(result.groups[0]!.recent[0]!.session.id).toBe("s1");
 	});
 
+	it("运行中的会话全部露出，不被固定 3 条截断", () => {
+		const rows = [
+			ref("node-1", "r1", "2026-11-30T01:00:00Z"),
+			ref("node-1", "r2", "2026-11-30T02:00:00Z"),
+			ref("node-1", "r3", "2026-11-30T03:00:00Z"),
+			ref("node-1", "r4", "2026-11-30T04:00:00Z"),
+			ref("node-1", "idle", "2026-11-30T05:00:00Z"),
+		];
+		const result = buildSidebarGroups([project("proj-a", "/work/a")], rows, ["node-1"], (_n, id) =>
+			id.startsWith("r") ? "running" : "idle",
+		);
+		expect(result.groups[0]!.recent.map((row) => row.session.id)).toEqual(["r4", "r3", "r2", "r1"]);
+		expect(result.groups[0]!.total).toBe(5);
+	});
+
+	it("少于 3 条运行中时仍露出 3 条，并让运行中可见", () => {
+		const rows = [
+			ref("node-1", "run", "2026-11-30T01:00:00Z"),
+			ref("node-1", "i1", "2026-11-30T02:00:00Z"),
+			ref("node-1", "i2", "2026-11-30T03:00:00Z"),
+			ref("node-1", "i3", "2026-11-30T04:00:00Z"),
+			ref("node-1", "i4", "2026-11-30T05:00:00Z"),
+		];
+		const result = buildSidebarGroups([project("proj-a", "/work/a")], rows, ["node-1"], (_n, id) =>
+			id === "run" ? "running" : "idle",
+		);
+		expect(result.groups[0]!.recent.map((row) => row.session.id)).toEqual(["run", "i4", "i3"]);
+	});
+
 	it("归档会话先让位给未归档，即使它更新", () => {
 		const rows = [
 			ref("node-1", "done", "2026-11-30T04:00:00Z"),
