@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -101,17 +100,32 @@ func testCollector(st *store.Store, router RequestRouter) *Collector {
 }
 
 func page(messages ...string) []byte {
-	return []byte(`{"messages":[` + strings.Join(messages, ",") + `],"next":""}`)
+	return pageNext("", messages...)
 }
 
+func pageNext(next string, messages ...string) []byte {
+	return []byte(`{"messages":[` + strings.Join(messages, ",") + `],"next":"` + next + `"}`)
+}
+
+// 以下 JSON 是 agent 重编码后的真实形状：扁平 camelCase、time 为 RFC3339、
+// tokens 的缓存字段是 cacheRead/cacheWrite。不要改回 OpenCode 的嵌套 wire 形状。
 const (
-	userMessageJSON = `{"id":"u1","type":"user","text":"go","time":{"created":1000}}`
-	assistantJSON   = `{"id":"a1","type":"assistant","content":[{"type":"text","text":"ok"}],` +
+	userMessageJSON = `{"id":"u1","role":"user","text":"go","time":{"created":1000}}`
+	assistantJSON   = `{"id":"a1","role":"assistant","text":"ok",` +
 		`"finish":"stop","time":{"created":2000,"completed":5000},` +
 		`"cost":{"amount":0.5,"currency":"USD"},` +
-		`"tokens":{"input":10,"output":20,"reasoning":3,"cache":{"read":4,"write":5}},` +
+		`"tokens":{"input":10,"output":20,"reasoning":3,"cacheRead":4,"cacheWrite":5},` +
 		`"model":{"providerID":"p","id":"m"}}`
 )
+
+func sessionListJSON(updated time.Time) []byte {
+	return []byte(fmt.Sprintf(`{"sessions":[{"id":"s1","directory":"/w/p",`+
+		`"projectID":"p1","title":"work","engine":"opencode",`+
+		`"createdAt":"1970-01-01T00:00:01Z","updatedAt":"%s",`+
+		`"model":{"providerID":"p","id":"m"},"cost":{"amount":0.25,"currency":"USD"},`+
+		`"tokens":{"input":10,"output":20,"reasoning":3,"cacheRead":4,"cacheWrite":5}}`+
+		`],"truncated":false}`, updated.UTC().Format(time.RFC3339Nano)))
+}
 
 func TestCollectorSyncsSessionIdempotently(t *testing.T) {
 	st := openUsageStore(t)
@@ -125,10 +139,7 @@ func TestCollectorSyncsSessionIdempotently(t *testing.T) {
 	}
 
 	router := newFakeRouter()
-	router.listRaw = []byte(`{"sessions":[{"id":"s1","location":{"directory":"/w/p"},` +
-		`"projectID":"p1","title":"work","engine":"opencode","time":{"created":1000,"updated":2000},` +
-		`"model":{"providerID":"p","id":"m"},"cost":{"amount":0.25,"currency":"USD"},` +
-		`"tokens":{"input":10,"output":20,"reasoning":3,"cache":{"read":4,"write":5}}}],"truncated":false}`)
+	router.listRaw = sessionListJSON(time.UnixMilli(2000))
 	router.messageFn = func(string, string) ([]byte, error) {
 		return page(userMessageJSON, assistantJSON), nil
 	}
@@ -164,6 +175,10 @@ func TestCollectorSyncsSessionIdempotently(t *testing.T) {
 	if session.Title != "work" || session.LastMessageAt == nil || session.LastPromptMessageID == nil {
 		t.Fatalf("session = %+v", session)
 	}
+	// 扁平 wire 形状漏解会让目录、更新时间恒为零，这里守住。
+	if session.Directory != "/w/p" || session.SourceUpdatedAt.IsZero() || session.SourceCreatedAt.IsZero() {
+		t.Fatalf("session source fields = %+v", session)
+	}
 	if session.ReportedCostMicros == nil || *session.ReportedCostMicros != 250000 {
 		t.Fatalf("reported cost = %+v", session.ReportedCostMicros)
 	}
@@ -176,9 +191,7 @@ func TestCollectorSyncsSessionIdempotently(t *testing.T) {
 	if got := router.count("session.messages"); got != 1 {
 		t.Fatalf("message calls = %d, want 1 (unchanged session must be skipped)", got)
 	}
-	router.listRaw = []byte(fmt.Sprintf(`{"sessions":[{"id":"s1","location":{"directory":"/w/p"},`+
-		`"projectID":"p1","title":"work","engine":"opencode","time":{"created":1000,"updated":%d}}],"truncated":false}`,
-		time.Now().Add(time.Hour).UnixMilli()))
+	router.listRaw = sessionListJSON(time.Now().Add(time.Hour))
 	collector.runCycle(ctx)
 	if got := router.count("session.messages"); got != 2 {
 		t.Fatalf("message calls = %d, want 2 after the session reports a newer update", got)
@@ -194,12 +207,12 @@ func TestCollectorCapturesTurnThatCompletesLater(t *testing.T) {
 	ctx := context.Background()
 	node := onlineNode(t, st, "box")
 	router := newFakeRouter()
-	incomplete := `{"id":"a1","type":"assistant","time":{"created":2000}}`
+	incomplete := `{"id":"a1","role":"assistant","time":{"created":2000}}`
 	router.messageFn = func(string, string) ([]byte, error) {
 		return page(userMessageJSON, incomplete), nil
 	}
 	collector := testCollector(st, router)
-	session := opencode.Session{ID: "s1", Directory: "/w", ProjectID: "p1", Engine: "opencode"}
+	session := sessionInfo{ID: "s1", Directory: "/w", ProjectID: "p1", Engine: "opencode"}
 	now := time.Now()
 
 	if _, err := collector.syncSession(ctx, node.ID, session, "p1", now); err != nil {
@@ -240,7 +253,7 @@ func TestCollectorPairsLeadingAssistantWithStoredPrompt(t *testing.T) {
 		return page(assistantJSON), nil
 	}
 	collector := testCollector(st, router)
-	session := opencode.Session{ID: "s1", Engine: "opencode"}
+	session := sessionInfo{ID: "s1", Engine: "opencode"}
 	if _, err := collector.syncSession(ctx, node.ID, session, "p1", time.Now()); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -250,21 +263,101 @@ func TestCollectorPairsLeadingAssistantWithStoredPrompt(t *testing.T) {
 	}
 }
 
+func TestCollectorKeepsPromptWhenStoredOneIsNewer(t *testing.T) {
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+
+	// 上一轮已把 a1 正确配到 u_old；存库的 last_prompt 却是更晚的 u_new。
+	oldPrompt := "u_old"
+	oldAt := time.UnixMilli(500)
+	if err := st.UpsertUsageTurns(ctx, []store.UsageTurn{{
+		NodeID: node.ID, SessionID: "s1", TurnID: "a1",
+		PromptMessageID: &oldPrompt, PromptAt: &oldAt,
+		StartedAt: time.UnixMilli(1000), CompletedAt: time.UnixMilli(1500),
+		DurationMS: 500,
+	}}); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	newPrompt := "u_new"
+	newAt := time.UnixMilli(9000)
+	if err := st.UpsertUsageSession(ctx, store.UsageSession{
+		NodeID: node.ID, SessionID: "s1",
+		LastPromptMessageID: &newPrompt, LastPromptAt: &newAt,
+		LastSeenAt: time.Now(), SyncedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+
+	router := newFakeRouter()
+	router.messageFn = func(string, string) ([]byte, error) {
+		return page(assistantJSON), nil
+	}
+	collector := testCollector(st, router)
+	if _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
+	if len(turns) != 1 || turns[0].PromptMessageID == nil || *turns[0].PromptMessageID != "u_old" {
+		t.Fatalf("turns = %+v, want the older prompt u_old preserved", turns)
+	}
+}
+
+func TestCollectorReadsPastAUserMessageUntilWatermark(t *testing.T) {
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+	watermark := time.UnixMilli(3000)
+	if err := st.UpsertUsageSession(ctx, store.UsageSession{
+		NodeID: node.ID, SessionID: "s1", LastMessageAt: &watermark,
+		LastSeenAt: time.Now(), SyncedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+
+	// 最新页已出现 user 消息，但尚未覆盖 watermark；必须继续翻到第二页，
+	// 否则中间那一轮会永久丢失。
+	router := newFakeRouter()
+	router.messageFn = func(_ string, cursor string) ([]byte, error) {
+		if cursor == "" {
+			return pageNext("older",
+				`{"id":"u2","role":"user","time":{"created":6000}}`,
+				`{"id":"a2","role":"assistant","time":{"created":7000,"completed":8000}}`,
+			), nil
+		}
+		return page(
+			`{"id":"u1","role":"user","time":{"created":1000}}`,
+			`{"id":"a1","role":"assistant","time":{"created":2000,"completed":2500}}`,
+		), nil
+	}
+	collector := testCollector(st, router)
+	if _, err := collector.syncSession(ctx, node.ID, sessionInfo{ID: "s1"}, "p1", time.Now()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got := router.count("session.messages"); got != 2 {
+		t.Fatalf("message calls = %d, want 2 (page 1 does not reach the watermark)", got)
+	}
+	turns, _ := st.ListUsageTurns(ctx, node.ID, "s1")
+	if len(turns) != 2 || turns[0].TurnID != "a1" || turns[1].TurnID != "a2" {
+		t.Fatalf("turns = %+v, want a1 and a2", turns)
+	}
+}
+
 func TestBuildTurnsMarksCopiedUpToForkBoundary(t *testing.T) {
 	base := time.UnixMilli(1000)
-	messages := []opencode.Message{
-		{ID: "u0", Role: "user", Time: &opencode.MessageTime{Created: base.UnixMilli()}},
-		{ID: "m1", Role: "assistant", Time: &opencode.MessageTime{Created: 2000, Completed: 3000}},
-		{ID: "u1", Role: "user", Time: &opencode.MessageTime{Created: 3500}},
-		{ID: "m2", Role: "assistant", Time: &opencode.MessageTime{Created: 4000, Completed: 5000}},
-		{ID: "u2", Role: "user", Time: &opencode.MessageTime{Created: 5500}},
-		{ID: "m3", Role: "assistant", Time: &opencode.MessageTime{Created: 6000, Completed: 7000}},
+	messages := []messageInfo{
+		{ID: "u0", Role: "user", Time: &messageTime{Created: base.UnixMilli()}},
+		{ID: "m1", Role: "assistant", Time: &messageTime{Created: 2000, Completed: 3000}},
+		{ID: "u1", Role: "user", Time: &messageTime{Created: 3500}},
+		{ID: "m2", Role: "assistant", Time: &messageTime{Created: 4000, Completed: 5000}},
+		{ID: "u2", Role: "user", Time: &messageTime{Created: 5500}},
+		{ID: "m3", Role: "assistant", Time: &messageTime{Created: 6000, Completed: 7000}},
 	}
-	session := opencode.Session{
+	session := sessionInfo{
 		ID: "s1", Engine: "opencode",
-		Fork: &opencode.SessionFork{
+		Fork: &forkInfo{
 			SessionID: "source",
-			Boundary:  opencode.SessionForkBoundary{Type: "through", MessageID: "m2"},
+			Boundary:  forkBoundary{Type: "through", MessageID: "m2"},
 		},
 	}
 	turns, _, _, _ := buildTurns("n1", session, "p1", store.UsageSession{}, messages)
@@ -277,12 +370,12 @@ func TestBuildTurnsMarksCopiedUpToForkBoundary(t *testing.T) {
 }
 
 func TestBuildTurnsKeepsOneRowPerCodexTurn(t *testing.T) {
-	messages := []opencode.Message{
+	messages := []messageInfo{
 		{ID: "it_1", Role: "user", TurnID: "tu_1"},
 		{ID: "it_2", Role: "assistant", TurnID: "tu_1"},
-		{ID: "it_3", Role: "assistant", TurnID: "tu_1", Time: &opencode.MessageTime{Created: 100000, Completed: 160000}},
+		{ID: "it_3", Role: "assistant", TurnID: "tu_1", Time: &messageTime{Created: 100000, Completed: 160000}},
 	}
-	turns, _, _, _ := buildTurns("n1", opencode.Session{ID: "s1", Engine: "codex"}, "", store.UsageSession{}, messages)
+	turns, _, _, _ := buildTurns("n1", sessionInfo{ID: "s1", Engine: "codex"}, "", store.UsageSession{}, messages)
 	if len(turns) != 1 || turns[0].TurnID != "tu_1" || turns[0].DurationMS != 60000 {
 		t.Fatalf("turns = %+v, want one tu_1 row", turns)
 	}
@@ -291,11 +384,11 @@ func TestBuildTurnsKeepsOneRowPerCodexTurn(t *testing.T) {
 func TestBuildTurnsLeavesPromptAndTimesUnknown(t *testing.T) {
 	// 没有 user 消息、也没有已存 prompt：轮次仍然入账，但对话耗时为 NULL。
 	// 没有 completed 的轮次不入账，绝不按事件时间推算。
-	messages := []opencode.Message{
-		{ID: "a1", Role: "assistant", Time: &opencode.MessageTime{Created: 1000, Completed: 2000}},
-		{ID: "a2", Role: "assistant", Time: &opencode.MessageTime{Created: 3000}},
+	messages := []messageInfo{
+		{ID: "a1", Role: "assistant", Time: &messageTime{Created: 1000, Completed: 2000}},
+		{ID: "a2", Role: "assistant", Time: &messageTime{Created: 3000}},
 	}
-	turns, promptID, promptAt, _ := buildTurns("n1", opencode.Session{ID: "s1"}, "", store.UsageSession{}, messages)
+	turns, promptID, promptAt, _ := buildTurns("n1", sessionInfo{ID: "s1"}, "", store.UsageSession{}, messages)
 	if len(turns) != 1 || turns[0].TurnID != "a1" {
 		t.Fatalf("turns = %+v, want only the completed turn", turns)
 	}
@@ -305,11 +398,12 @@ func TestBuildTurnsLeavesPromptAndTimesUnknown(t *testing.T) {
 }
 
 func TestDecodeSessionListAcceptsLegacyArray(t *testing.T) {
+	// 旧 agent 只返回最近 100 个会话的裸数组，必须当作可能截断。
 	sessions, truncated, err := decodeSessionList([]byte(`[{"id":"s1"}]`))
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(sessions) != 1 || sessions[0].ID != "s1" || truncated {
+	if len(sessions) != 1 || sessions[0].ID != "s1" || !truncated {
 		t.Fatalf("sessions = %+v, truncated = %v", sessions, truncated)
 	}
 }
@@ -351,12 +445,12 @@ func TestCollectorSyncsChildren(t *testing.T) {
 	ctx := context.Background()
 	node := onlineNode(t, st, "box")
 	router := newFakeRouter()
-	router.listRaw = []byte(`{"sessions":[{"id":"s1","location":{"directory":"/w"},` +
-		`"projectID":"p1","engine":"opencode","time":{"created":1000,"updated":2000}}]}`)
-	router.childRaw = []byte(`[{"id":"s2","parentID":"s1","location":{"directory":"/w"},` +
-		`"projectID":"p1","engine":"opencode","time":{"created":1500,"updated":2000}}]`)
+	router.listRaw = []byte(`{"sessions":[{"id":"s1","directory":"/w",` +
+		`"projectID":"p1","engine":"opencode","updatedAt":"2030-01-01T00:00:00Z"}]}`)
+	router.childRaw = []byte(`[{"id":"s2","parentID":"s1","directory":"/w",` +
+		`"projectID":"p1","engine":"opencode","updatedAt":"2030-01-01T00:00:00Z"}]`)
 	router.messageFn = func(sessionID, _ string) ([]byte, error) {
-		return page(`{"id":"a_` + sessionID + `","type":"assistant","time":{"created":2000,"completed":3000}}`), nil
+		return page(`{"id":"a_` + sessionID + `","role":"assistant","time":{"created":2000,"completed":3000}}`), nil
 	}
 	testCollector(st, router).runCycle(ctx)
 
@@ -380,10 +474,10 @@ func TestCollectorStopsAtPageLimit(t *testing.T) {
 	ctx := context.Background()
 	onlineNode(t, st, "box")
 	router := newFakeRouter()
-	router.listRaw = []byte(`{"sessions":[{"id":"s1","location":{"directory":"/w"},` +
-		`"engine":"opencode","time":{"created":1000,"updated":2000}}]}`)
+	router.listRaw = []byte(`{"sessions":[{"id":"s1","directory":"/w",` +
+		`"engine":"opencode","updatedAt":"2030-01-01T00:00:00Z"}]}`)
 	router.messageFn = func(_, _ string) ([]byte, error) {
-		return []byte(`{"messages":[{"id":"a1","type":"assistant","time":{"created":2000,"completed":3000}}],"next":"more"}`), nil
+		return []byte(`{"messages":[{"id":"a1","role":"assistant","time":{"created":2000,"completed":3000}}],"next":"more"}`), nil
 	}
 	collector := testCollector(st, router)
 	collector.cfg.SyncPages = 2

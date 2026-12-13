@@ -251,8 +251,9 @@ pages = 从最新页开始向更旧翻，直到满足其一：
 
 要点：
 
-- **prompt 只能顺序配对**：OpenCode 消息没有 parent 字段。`prompt_message_id/prompt_at` 允许为空；页首是 assistant 时先用库里的 `last_prompt_*` 兜底，仍没有就多翻一页找 user。找不到时该轮只按「模型轮次」统计，界面不显示对话耗时。
+- **prompt 只能顺序配对**：OpenCode 消息没有 parent 字段。`prompt_message_id/prompt_at` 允许为空；页首是 assistant 时先用库里的 `last_prompt_*` 兜底，但仅当该 prompt 早于本轮开始时间，否则视为后一轮对话、留空（upsert 对 prompt 列用 `COALESCE`，不会把已配对的旧值写回 NULL）。找不到时该轮只按「模型轮次」统计，界面不显示对话耗时。
 - **always 重读最新一页**，不只看 watermark。这样「上次同步时 assistant 消息还没 completed」的情况下一轮能补上；重复处理靠 `(node_id, session_id, turn_id)` 主键幂等。
+- 翻页停止条件只有三个：页面覆盖到 watermark、`next` 为空、到达页数上限。**不能因为「本页出现过 user」就停**，否则两次扫描间隔超过一页消息时，watermark 还在更旧的页里，中间整段轮次会永久丢失。
 - 首次同步没有 watermark，沿 `next` 游标一直翻到最早，设置页数上限（默认 200 页）防止异常节点拖死采集器。
 - 只对 `assistant` 且 `completed > 0` 的消息生成轮次；失败/中断导致没有 `completed` 的轮次不入账，界面显示「时长未知」，不猜。
 - **轮次粒度按引擎统一**：OpenCode 一条 assistant 消息一轮（`turn_id = message.id`）；Codex 一个 `Turn` 一轮（`turn_id = Turn.ID`，只认填了 `Time` 的最后一条 `agentMessage`），Turn 里的 `commandExecution` 不再各自算一轮；DSH 一条 assistant 消息一轮。

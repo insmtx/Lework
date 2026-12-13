@@ -150,8 +150,8 @@ func (c Config) Validate() error {
 	if c.UsageSyncInterval < 0 {
 		return fmt.Errorf("usage_sync_interval must not be negative, got %s", c.UsageSyncInterval)
 	}
-	if c.UsageSyncPages < 0 {
-		return fmt.Errorf("usage_sync_pages must not be negative, got %d", c.UsageSyncPages)
+	if c.UsageSyncPages <= 0 {
+		return fmt.Errorf("usage_sync_pages must be positive, got %d", c.UsageSyncPages)
 	}
 
 	switch c.RegistrationMode {

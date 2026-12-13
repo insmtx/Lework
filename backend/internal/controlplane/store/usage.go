@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -214,11 +215,23 @@ func (s *Store) UpsertUsageTurns(ctx context.Context, rows []UsageTurn) error {
 		deduped[i].CompletedAt = deduped[i].CompletedAt.UTC()
 		deduped[i].PromptAt = utcPtr(deduped[i].PromptAt)
 	}
+	// prompt 只能保留不能清空：增量窗口以 assistant 开头时本轮解析不到 prompt，
+	// 直接覆盖会把上次已配对的对话写回 NULL，造成对话耗时反复漂移。
+	assignments := clause.Set{
+		{Column: clause.Column{Name: "prompt_message_id"}, Value: gorm.Expr("COALESCE(excluded.prompt_message_id, prompt_message_id)")},
+		{Column: clause.Column{Name: "prompt_at"}, Value: gorm.Expr("COALESCE(excluded.prompt_at, prompt_at)")},
+	}
+	for _, assignment := range clause.AssignmentColumns(usageTurnUpdateColumns) {
+		if assignment.Column.Name == "prompt_message_id" || assignment.Column.Name == "prompt_at" {
+			continue
+		}
+		assignments = append(assignments, assignment)
+	}
 	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "node_id"}, {Name: "session_id"}, {Name: "turn_id"},
 		},
-		DoUpdates: clause.AssignmentColumns(usageTurnUpdateColumns),
+		DoUpdates: assignments,
 	}).Create(&deduped).Error; err != nil {
 		return fmt.Errorf("upsert usage turns: %w", err)
 	}

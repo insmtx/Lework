@@ -17,7 +17,7 @@ import (
 
 	"github.com/ygpkg/yg-go/logs"
 
-	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectindex"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -137,7 +137,7 @@ func (c *Collector) runCycle(ctx context.Context) {
 	logs.Infof("usage: synced %d nodes, %d turns in %s", nodes, turns, c.cfg.Now().Sub(started).Round(time.Millisecond))
 }
 
-// fullScan 遍历在线节点，返回成功扫描的节点数与写入的轮次数。
+// fullScan 遍历在线节点，返回扫描的节点数与写入的轮次数。
 func (c *Collector) fullScan(ctx context.Context) (int, int, error) {
 	nodes, err := c.st.ListNodes(ctx)
 	if err != nil {
@@ -152,6 +152,7 @@ func (c *Collector) fullScan(ctx context.Context) (int, int, error) {
 		count, err := c.scanNode(ctx, n.ID, now)
 		if err != nil {
 			logs.Warnf("usage: node %s: %v", n.ID, err)
+			continue
 		}
 		scanned++
 		turns += count
@@ -189,12 +190,11 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 		state.LastError = err.Error()
 		index = nil
 	}
-	projects := newProjectResolver(index)
+	projects := projectindex.New(projectindex.Seed{}, index)
 
 	turns := 0
 	for _, parent := range sessions {
-		state.SessionsSeen++
-		entries := []opencode.Session{parent}
+		entries := []sessionInfo{parent}
 		children, childErr := c.children(ctx, nodeID, parent)
 		if childErr != nil {
 			state.LastError = childErr.Error()
@@ -202,12 +202,13 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 		for _, child := range children {
 			entries = append(entries, inheritSession(parent, child))
 		}
-		parentKey := projects.key(parent.ProjectID, parent.Directory)
+		state.SessionsSeen += len(entries)
+		parentKey := resolveProjectKey(projects, parent.ProjectID, parent.Directory)
 		for _, s := range entries {
 			if !c.shouldSync(ctx, nodeID, s, now) {
 				continue
 			}
-			key := projects.key(s.ProjectID, s.Directory)
+			key := resolveProjectKey(projects, s.ProjectID, s.Directory)
 			if key == "" {
 				key = parentKey
 			}
@@ -224,9 +225,21 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 	return turns, nil
 }
 
+// resolveProjectKey 优先用共享解析表；解析不到时保留非 global 的原始 project
+// id，查询侧再按目录兜底。global 不能当项目键，否则会并掉无提交仓库。
+func resolveProjectKey(projects *projectindex.Resolver, projectID, directory string) string {
+	if key, ok := projects.Key(projectID, directory); ok {
+		return key
+	}
+	if projectID != "" && projectID != "global" {
+		return projectID
+	}
+	return ""
+}
+
 // shouldSync 只跳过「没有任何变化」的会话：有 watermark 之后，未变化的会话
 // 每天仍复查一次，用于发现被删除、改名或历史漂移。
-func (c *Collector) shouldSync(ctx context.Context, nodeID string, s opencode.Session, now time.Time) bool {
+func (c *Collector) shouldSync(ctx context.Context, nodeID string, s sessionInfo, now time.Time) bool {
 	stored, ok, err := c.st.GetUsageSession(ctx, nodeID, s.ID)
 	if err != nil || !ok {
 		return true
@@ -238,7 +251,7 @@ func (c *Collector) shouldSync(ctx context.Context, nodeID string, s opencode.Se
 }
 
 // children 读取子代理会话；失败不影响父会话同步。
-func (c *Collector) children(ctx context.Context, nodeID string, parent opencode.Session) ([]opencode.Session, error) {
+func (c *Collector) children(ctx context.Context, nodeID string, parent sessionInfo) ([]sessionInfo, error) {
 	raw, err := c.request(ctx, nodeID, "session.children", childrenParams{
 		SessionID: parent.ID,
 		Directory: parent.Directory,
@@ -246,7 +259,7 @@ func (c *Collector) children(ctx context.Context, nodeID string, parent opencode
 	if err != nil {
 		return nil, fmt.Errorf("list children of %s: %w", parent.ID, err)
 	}
-	var children []opencode.Session
+	var children []sessionInfo
 	if err := json.Unmarshal(raw, &children); err != nil {
 		return nil, fmt.Errorf("decode children of %s: %w", parent.ID, err)
 	}
@@ -254,7 +267,7 @@ func (c *Collector) children(ctx context.Context, nodeID string, parent opencode
 }
 
 // inheritSession 用父会话补齐子会话缺失的身份字段，避免子会话的维度落空。
-func inheritSession(parent, child opencode.Session) opencode.Session {
+func inheritSession(parent, child sessionInfo) sessionInfo {
 	if child.ParentID == "" {
 		child.ParentID = parent.ID
 	}
@@ -271,7 +284,7 @@ func inheritSession(parent, child opencode.Session) opencode.Session {
 }
 
 // syncSession 增量同步一个会话：只读不写 OpenCode，写入全部幂等。
-func (c *Collector) syncSession(ctx context.Context, nodeID string, s opencode.Session, projectKey string, now time.Time) (int, error) {
+func (c *Collector) syncSession(ctx context.Context, nodeID string, s sessionInfo, projectKey string, now time.Time) (int, error) {
 	stored, ok, err := c.st.GetUsageSession(ctx, nodeID, s.ID)
 	if err != nil {
 		return 0, err
@@ -291,15 +304,19 @@ func (c *Collector) syncSession(ctx context.Context, nodeID string, s opencode.S
 	return len(turns), nil
 }
 
-// collectMessages 从最新页向更旧翻页。有 watermark 时一旦覆盖到它、或页内
-// 出现 user 消息就停；首次同步没有 watermark，一直翻到最早或页数上限。
+// collectMessages 从最新页向更旧翻页，直到覆盖 watermark、没有更旧的页或
+// 到达页数上限。首次同步没有 watermark，会一直翻到最早或上限。
+//
+// 不能因为「本页出现过 user 消息」就停：一次扫描间隔内超过一页消息时，
+// watermark 还在更旧的页里，提前停会把中间整段轮次永久漏掉。
 func (c *Collector) collectMessages(
 	ctx context.Context,
 	nodeID, sessionID string,
 	stored store.UsageSession,
-) ([]opencode.Message, error) {
-	var all []opencode.Message
+) ([]messageInfo, error) {
+	var all []messageInfo
 	cursor := ""
+	capped := true
 	for page := 0; page < c.cfg.SyncPages; page++ {
 		raw, err := c.request(ctx, nodeID, "session.messages", messagesParams{
 			SessionID: sessionID,
@@ -309,27 +326,31 @@ func (c *Collector) collectMessages(
 		if err != nil {
 			return nil, fmt.Errorf("read messages of %s: %w", sessionID, err)
 		}
-		var pageData opencode.MessagePage
+		var pageData messagePage
 		if err := json.Unmarshal(raw, &pageData); err != nil {
 			return nil, fmt.Errorf("decode messages of %s: %w", sessionID, err)
 		}
 		// 每页是从旧到新的顺序，往前拼即可保持整体时间顺序。
 		all = append(pageData.Messages, all...)
-		if stored.LastMessageAt != nil {
-			if reachesWatermark(pageData.Messages, *stored.LastMessageAt) || hasUserMessage(pageData.Messages) {
-				break
-			}
+		if stored.LastMessageAt != nil && reachesWatermark(pageData.Messages, *stored.LastMessageAt) {
+			capped = false
+			break
 		}
 		if pageData.Next == "" || pageData.Next == cursor {
+			capped = false
 			break
 		}
 		cursor = pageData.Next
+	}
+	if capped {
+		// 页数上限被撞到时历史会留洞且不会自愈；至少留痕，方便核对时解释缺失。
+		logs.Warnf("usage: session %s hit the %d-page sync cap; older turns are missing", sessionID, c.cfg.SyncPages)
 	}
 	return all, nil
 }
 
 // reachesWatermark 报告这一页是否已经覆盖到 watermark 之前。
-func reachesWatermark(page []opencode.Message, watermark time.Time) bool {
+func reachesWatermark(page []messageInfo, watermark time.Time) bool {
 	for _, msg := range page {
 		if msg.Time == nil || msg.Time.Created <= 0 {
 			continue
@@ -341,25 +362,19 @@ func reachesWatermark(page []opencode.Message, watermark time.Time) bool {
 	return false
 }
 
-func hasUserMessage(page []opencode.Message) bool {
-	for _, msg := range page {
-		if msg.Role == "user" {
-			return true
-		}
-	}
-	return false
-}
-
 // buildTurns 顺序扫描消息并派生轮次，同时给出最新的 prompt 与 watermark。
 //
 // prompt 只能按时间顺序配对：消息模型没有 parent 字段，页首 assistant 先
-// 用库里保存的 last_prompt_* 兜底，找不到就让它为空，不猜对话耗时。
+// 用库里保存的 last_prompt_* 兜底；该 prompt 晚于本轮开始时说明它属于后
+// 一轮对话，不能拿来配对，此时留空交给 upsert 保留旧值。
+// shortcut: watermark 只认消息时间。从不报时间的引擎（如 DSH）在会话更新时
+// 每次都要翻到页数上限；DSH 正式启用时改成按消息数/ID 记 watermark。
 func buildTurns(
 	nodeID string,
-	s opencode.Session,
+	s sessionInfo,
 	projectKey string,
 	stored store.UsageSession,
-	messages []opencode.Message,
+	messages []messageInfo,
 ) ([]store.UsageTurn, *string, *time.Time, *time.Time) {
 	promptID := stored.LastPromptMessageID
 	promptAt := stored.LastPromptAt
@@ -423,6 +438,10 @@ func buildTurns(
 		if model == nil {
 			model = s.Model
 		}
+		turnPromptID, turnPromptAt := promptID, promptAt
+		if turnPromptAt != nil && turnPromptAt.After(started) {
+			turnPromptID, turnPromptAt = nil, nil
+		}
 		turn := store.UsageTurn{
 			NodeID:          nodeID,
 			SessionID:       s.ID,
@@ -430,8 +449,8 @@ func buildTurns(
 			MessageID:       msg.ID,
 			ParentID:        s.ParentID,
 			ProjectKey:      projectKey,
-			PromptMessageID: promptID,
-			PromptAt:        promptAt,
+			PromptMessageID: turnPromptID,
+			PromptAt:        turnPromptAt,
 			StartedAt:       started,
 			CompletedAt:     completed,
 			DurationMS:      completed.Sub(started).Milliseconds(),
@@ -457,7 +476,7 @@ func buildSessionRow(
 	stored store.UsageSession,
 	found bool,
 	nodeID string,
-	s opencode.Session,
+	s sessionInfo,
 	projectKey string,
 	turns []store.UsageTurn,
 	promptID *string,
@@ -530,7 +549,7 @@ func buildSessionRow(
 }
 
 // tokenPtrs 把可选 token 汇总转成可空列：nil 表示引擎没上报，绝不能当成 0。
-func tokenPtrs(tokens *opencode.TokenUsage) (*int64, *int64, *int64, *int64, *int64) {
+func tokenPtrs(tokens *tokenUsage) (*int64, *int64, *int64, *int64, *int64) {
 	if tokens == nil {
 		return nil, nil, nil, nil, nil
 	}
@@ -540,12 +559,12 @@ func tokenPtrs(tokens *opencode.TokenUsage) (*int64, *int64, *int64, *int64, *in
 }
 
 // moneyPtr 把 {amount,currency} 换成微单位整数，保留币种而不换汇。
-func moneyPtr(money *opencode.Money) (*int64, string) {
-	if money == nil {
+func moneyPtr(m *money) (*int64, string) {
+	if m == nil {
 		return nil, ""
 	}
-	micros := int64(math.Round(money.Amount * 1e6))
-	return &micros, money.Currency
+	micros := int64(math.Round(m.Amount * 1e6))
+	return &micros, m.Currency
 }
 
 // request 统一把参数编码成 JSON，并按单次请求超时调用节点。
@@ -576,19 +595,20 @@ type messagesParams struct {
 
 // sessionListResult 是 all=true 时的 agent 应答；旧 agent 仍返回裸数组。
 type sessionListResult struct {
-	Sessions  []opencode.Session `json:"sessions"`
-	Truncated bool               `json:"truncated"`
+	Sessions  []sessionInfo `json:"sessions"`
+	Truncated bool          `json:"truncated"`
 }
 
 // decodeSessionList 同时接受新对象与旧数组两种应答，升级期间不挑 agent 版本。
-func decodeSessionList(raw []byte) ([]opencode.Session, bool, error) {
+// 旧 agent 的默认窗口只有最近 100 个会话，因此裸数组一律视为可能截断。
+func decodeSessionList(raw []byte) ([]sessionInfo, bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
-		var sessions []opencode.Session
+		var sessions []sessionInfo
 		if err := json.Unmarshal(trimmed, &sessions); err != nil {
 			return nil, false, fmt.Errorf("decode session list: %w", err)
 		}
-		return sessions, false, nil
+		return sessions, true, nil
 	}
 	var result sessionListResult
 	if err := json.Unmarshal(trimmed, &result); err != nil {
@@ -597,44 +617,72 @@ func decodeSessionList(raw []byte) ([]opencode.Session, bool, error) {
 	return result.Sessions, result.Truncated, nil
 }
 
-// projectResolver 把会话的 project id / 目录映射到控制面聚合键。
-//
-// 同一 canonical 的别名行都带 CardKey，优先用它才能与项目卡一致；索引缺失
-// 时退回 OpenCode 原始 project id，查询侧再按目录兜底。
-type projectResolver struct {
-	byID  map[string]string
-	byDir map[string]string
+// The types below mirror what the agent emits after re-encoding its own
+// session/message projections: flat camelCase fields, not OpenCode's nested
+// v2 wire shape. Decoding agent output must use this shape; the nested shape
+// only exists inside the agent before it sends anything.
+type sessionInfo struct {
+	ID        string      `json:"id"`
+	Directory string      `json:"directory"`
+	ProjectID string      `json:"projectID"`
+	ParentID  string      `json:"parentID"`
+	Title     string      `json:"title"`
+	Engine    string      `json:"engine"`
+	CreatedAt time.Time   `json:"createdAt"`
+	UpdatedAt time.Time   `json:"updatedAt"`
+	Model     *modelRef   `json:"model"`
+	Cost      *money      `json:"cost"`
+	Tokens    *tokenUsage `json:"tokens"`
+	Fork      *forkInfo   `json:"fork"`
 }
 
-func newProjectResolver(rows []store.ProjectIndex) projectResolver {
-	resolver := projectResolver{
-		byID:  make(map[string]string, len(rows)),
-		byDir: make(map[string]string, len(rows)),
-	}
-	for _, row := range rows {
-		key := row.CardKey
-		if key == "" {
-			key = row.ProjectKey
-		}
-		if key == "" {
-			continue
-		}
-		if row.ProjectID != "" {
-			resolver.byID[row.ProjectID] = key
-		}
-		if row.Canonical != "" {
-			resolver.byDir[row.Canonical] = key
-		}
-	}
-	return resolver
+type modelRef struct {
+	ProviderID string `json:"providerID"`
+	ID         string `json:"id"`
 }
 
-func (r projectResolver) key(projectID, directory string) string {
-	if key, ok := r.byID[projectID]; ok && projectID != "" {
-		return key
-	}
-	if key, ok := r.byDir[directory]; ok && directory != "" {
-		return key
-	}
-	return projectID
+type money struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+type tokenUsage struct {
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	Reasoning  int64 `json:"reasoning"`
+	CacheRead  int64 `json:"cacheRead"`
+	CacheWrite int64 `json:"cacheWrite"`
+}
+
+type forkInfo struct {
+	SessionID string       `json:"sessionID"`
+	Boundary  forkBoundary `json:"boundary"`
+}
+
+type forkBoundary struct {
+	Type      string `json:"type"`
+	MessageID string `json:"messageID"`
+}
+
+type messageInfo struct {
+	ID      string       `json:"id"`
+	Role    string       `json:"role"`
+	Finish  string       `json:"finish"`
+	Outcome string       `json:"outcome"`
+	Time    *messageTime `json:"time"`
+	Cost    *money       `json:"cost"`
+	Tokens  *tokenUsage  `json:"tokens"`
+	Model   *modelRef    `json:"model"`
+	TurnID  string       `json:"turnID"`
+}
+
+type messageTime struct {
+	Created   int64 `json:"created"`
+	Streamed  int64 `json:"streamed"`
+	Completed int64 `json:"completed"`
+}
+
+type messagePage struct {
+	Messages []messageInfo `json:"messages"`
+	Next     string        `json:"next"`
 }

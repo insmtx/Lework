@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectindex"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
@@ -184,32 +185,12 @@ func (c *sessionCache) put(nodeID string, sessions []sessionRecord, now time.Tim
 	c.entries[nodeID] = sessionEntry{expires: now.Add(c.ttl), sessions: sessions}
 }
 
-// canonicalContains 判断 dir 是否在 root 之内；按 / 分段，避免 /w/repo 匹配
-// 到 /w/repository。
-func canonicalContains(root, dir string) bool {
-	root = strings.TrimRight(root, "/")
-	dir = strings.TrimRight(dir, "/")
-	if root == "" || dir == "" {
-		return false
-	}
-	return dir == root || strings.HasPrefix(dir, root+"/")
-}
-
-// canonicalCard 是一条「目录 → 代表卡 key」的映射，用于 global / 空 projectID
-// 按目录最长前缀落卡。
-type canonicalCard struct {
-	canonical string
-	key       string
-}
-
 // projectAlias 是「会话 → 项目卡 key」的解析表。
 //
-// 来源同时包含 live 项目与项目索引：live 覆盖新会话，索引兜底已从 project.list
-// 消失、但仍有会话引用的项目。projectID 精确命中优先；global 与空 projectID
-// 只能按目录最长前缀匹配。
+// 解析规则与用量采集器共用 projectindex.Resolver：live 项目优先，项目索引
+// 兜底已从 project.list 消失、但仍有会话引用的项目。
 type projectAlias struct {
-	byProjectID    map[string]string
-	canonicalCards []canonicalCard
+	resolver *projectindex.Resolver
 }
 
 // buildProjectAlias 组合 live 项目与索引，得到完整别名表。
@@ -217,126 +198,33 @@ type projectAlias struct {
 // liveReps 是 dedupeNodeProjects 的结果，决定同一 canonical 的代表卡；索引行
 // 只在 live 未覆盖该 canonical 时兜底，避免已删项目被旧索引永久复活。
 func buildProjectAlias(live, liveReps []projectRecord, index []store.ProjectIndex) projectAlias {
-	alias := projectAlias{byProjectID: make(map[string]string)}
-	canonicalKey := make(map[string]string)
-
+	seed := projectindex.Seed{
+		ByProjectID:   make(map[string]string, len(live)),
+		CanonicalKeys: make(map[string]string, len(liveReps)),
+	}
 	for _, rep := range liveReps {
 		if rep.Canonical == "" {
 			continue
 		}
-		canonicalKey[rep.Canonical] = projectKeyOf(rep.ID, rep.Canonical)
+		seed.CanonicalKeys[rep.Canonical] = projectKeyOf(rep.ID, rep.Canonical)
 	}
 	for _, raw := range live {
 		if raw.Canonical == "" {
-			alias.byProjectID[raw.ID] = projectKeyOf(raw.ID, raw.Canonical)
+			seed.ByProjectID[raw.ID] = projectKeyOf(raw.ID, raw.Canonical)
 			continue
 		}
-		key, ok := canonicalKey[raw.Canonical]
+		key, ok := seed.CanonicalKeys[raw.Canonical]
 		if !ok {
 			key = projectKeyOf(raw.ID, raw.Canonical)
 		}
-		alias.byProjectID[raw.ID] = key
+		seed.ByProjectID[raw.ID] = key
 	}
-
-	indexCard := make(map[string]indexCardPick)
-	for _, row := range index {
-		if row.Canonical != "" {
-			pickIndexCard(indexCard, row)
-		}
-	}
-	for canonical, pick := range indexCard {
-		if _, ok := canonicalKey[canonical]; !ok {
-			canonicalKey[canonical] = pick.cardKey
-		}
-	}
-
-	for _, row := range index {
-		if row.ProjectID == "" {
-			continue
-		}
-		if _, exists := alias.byProjectID[row.ProjectID]; exists {
-			continue
-		}
-		if key, ok := canonicalKey[row.Canonical]; ok && row.Canonical != "" {
-			alias.byProjectID[row.ProjectID] = key
-			continue
-		}
-		if row.CardKey != "" {
-			alias.byProjectID[row.ProjectID] = row.CardKey
-		} else {
-			alias.byProjectID[row.ProjectID] = row.ProjectKey
-		}
-	}
-
-	for canonical, key := range canonicalKey {
-		if canonical == "" {
-			continue
-		}
-		alias.canonicalCards = append(alias.canonicalCards, canonicalCard{canonical: canonical, key: key})
-	}
-	sort.Slice(alias.canonicalCards, func(i, j int) bool {
-		return len(alias.canonicalCards[i].canonical) > len(alias.canonicalCards[j].canonical)
-	})
-	return alias
-}
-
-// indexCardPick 是同一 canonical 在索引里的代表卡候选。
-type indexCardPick struct {
-	cardKey  string
-	hasCard  bool
-	lastSeen time.Time
-	project  string
-}
-
-// pickIndexCard 用确定性规则选代表行：显式 card_key 优先，其次 last_seen 最新，
-// 最后 project_key 最小。避免两个接口因 DB 返回顺序不同选出不同代表卡。
-func pickIndexCard(picks map[string]indexCardPick, row store.ProjectIndex) {
-	cardKey := row.CardKey
-	hasCard := cardKey != ""
-	if !hasCard {
-		cardKey = row.ProjectKey
-	}
-	project := row.ProjectKey
-	if project == "" {
-		project = projectKeyOf(row.ProjectID, row.Canonical)
-	}
-	candidate := indexCardPick{cardKey: cardKey, hasCard: hasCard, lastSeen: row.LastSeen, project: project}
-
-	current, ok := picks[row.Canonical]
-	if !ok || betterIndexCard(candidate, current) {
-		picks[row.Canonical] = candidate
-	}
-}
-
-func betterIndexCard(candidate, current indexCardPick) bool {
-	if candidate.hasCard != current.hasCard {
-		return candidate.hasCard
-	}
-	if !candidate.lastSeen.Equal(current.lastSeen) {
-		return candidate.lastSeen.After(current.lastSeen)
-	}
-	return candidate.project < current.project
+	return projectAlias{resolver: projectindex.New(seed, index)}
 }
 
 // keyFor 返回会话所属项目卡的 key；无法解析时返回 false，交给客户端旧逻辑兜底。
 func (a projectAlias) keyFor(session sessionRecord) (string, bool) {
-	if session.ProjectID != "" && session.ProjectID != "global" {
-		if key, ok := a.byProjectID[session.ProjectID]; ok {
-			return key, true
-		}
-		// 其他引擎的 projectID 命名空间与 OpenCode 不同（如 Codex），索引里
-		// 查不到时按目录回落，否则它们的会话永远没有 project_key。
-	}
-	directory := strings.TrimRight(session.Directory, "/")
-	if directory == "" {
-		return "", false
-	}
-	for _, card := range a.canonicalCards {
-		if canonicalContains(card.canonical, directory) {
-			return card.key, true
-		}
-	}
-	return "", false
+	return a.resolver.Key(session.ProjectID, session.Directory)
 }
 
 // cardKeyByRawKey 把每个原始 projectKey 映射到它所属 canonical 的代表卡 key。
@@ -379,7 +267,7 @@ func sessionProjectKey(session sessionRecord, projects []projectRecord) (string,
 
 	best := projectRecord{}
 	for _, project := range projects {
-		if project.Canonical == "" || !canonicalContains(project.Canonical, session.Directory) {
+		if project.Canonical == "" || !projectindex.CanonicalContains(project.Canonical, session.Directory) {
 			continue
 		}
 		if len(project.Canonical) > len(best.Canonical) {
