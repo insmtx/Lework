@@ -44,6 +44,34 @@ func TestSessionUnmarshalUsage(t *testing.T) {
 	}
 }
 
+// OpenCode v2.5.1 的 cost 是裸数字（实测 "cost":0），文档里的 {amount,currency}
+// 并不是它实际返回的形状；两种都要能解，否则整个会话列表都解码失败。
+func TestMoneyUnmarshalAcceptsNumberAndObject(t *testing.T) {
+	var number Session
+	if err := json.Unmarshal([]byte(`{"id":"ses_1","location":{},"time":{},"cost":0.25}`), &number); err != nil {
+		t.Fatalf("number: Unmarshal() error = %v", err)
+	}
+	if number.Cost == nil || number.Cost.Amount != 0.25 {
+		t.Fatalf("number: Cost = %+v", number.Cost)
+	}
+
+	var object Session
+	if err := json.Unmarshal([]byte(`{"id":"ses_2","location":{},"time":{},"cost":{"amount":0.5,"currency":"USD"}}`), &object); err != nil {
+		t.Fatalf("object: Unmarshal() error = %v", err)
+	}
+	if object.Cost == nil || object.Cost.Amount != 0.5 || object.Cost.Currency != "USD" {
+		t.Fatalf("object: Cost = %+v", object.Cost)
+	}
+
+	var message Message
+	if err := json.Unmarshal([]byte(`{"id":"msg_1","type":"assistant","cost":1.5}`), &message); err != nil {
+		t.Fatalf("message: Unmarshal() error = %v", err)
+	}
+	if message.Cost == nil || message.Cost.Amount != 1.5 {
+		t.Fatalf("message: Cost = %+v", message.Cost)
+	}
+}
+
 func TestMessageUnmarshalUsage(t *testing.T) {
 	raw := []byte(`{"id":"msg_1","type":"assistant","content":[{"type":"text","text":"hi"}],
 		"finish":"stop",

@@ -8,6 +8,7 @@
 package opencode
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 )
@@ -157,6 +158,28 @@ type MessageTime struct {
 type Money struct {
 	Amount   float64 `json:"amount"`
 	Currency string  `json:"currency,omitempty"`
+}
+
+// UnmarshalJSON accepts both the documented object and the bare number that
+// opencode v2.5.1 actually returns. A number carries no currency, so Currency
+// stays empty and the usage report treats the amount as the engine's default.
+func (m *Money) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] != '{' {
+		var amount float64
+		if err := json.Unmarshal(trimmed, &amount); err != nil {
+			return err
+		}
+		m.Amount, m.Currency = amount, ""
+		return nil
+	}
+	type plain Money
+	var v plain
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return err
+	}
+	*m = Money(v)
+	return nil
 }
 
 // TokenUsage is the flattened token accounting of a message or session.
