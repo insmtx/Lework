@@ -16,6 +16,7 @@ const { mockClient } = vi.hoisted(() => ({
 		listMessages: vi.fn(),
 		listPermissions: vi.fn(),
 		listPendingForms: vi.fn(),
+		getUsageSession: vi.fn(),
 		getOverview: vi.fn(),
 		getPreferences: vi.fn(),
 		setPreference: vi.fn(),
@@ -98,6 +99,7 @@ beforeEach(() => {
 	mockClient.listMessages.mockResolvedValue({ messages: [], next: null });
 	mockClient.listPermissions.mockResolvedValue([]);
 	mockClient.listPendingForms.mockResolvedValue([]);
+	mockClient.getUsageSession.mockResolvedValue(null);
 	mockClient.getOverview.mockResolvedValue([]);
 	mockClient.getPreferences.mockResolvedValue({});
 	mockClient.setPreference.mockResolvedValue(undefined);

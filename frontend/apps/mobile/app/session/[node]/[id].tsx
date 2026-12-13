@@ -8,6 +8,7 @@ import {
 	parseCommand,
 	parseSkillMentions,
 	type Session,
+	type UsageSessionDetail,
 } from "@lework/api";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
@@ -37,7 +38,7 @@ import {
 	pickAttachments,
 	uploadAttachments,
 } from "../../../src/composer/attachments";
-import { sessionRoute } from "../../../src/config";
+import { sessionRoute, usageSessionRoute } from "../../../src/config";
 import { nodeColorSwatch } from "../../../src/nodes/colors";
 import {
 	findProjectForSession,
@@ -77,6 +78,7 @@ import { BrandSpinner, LoadingScreen } from "../../../src/ui/loading";
 import { OptionSheet, type OptionSheetItem } from "../../../src/ui/option-sheet";
 import { RowSweep } from "../../../src/ui/row-sweep";
 import { ScreenTopBar } from "../../../src/ui/top-bar";
+import { formatCosts, formatDuration, formatTokens } from "../../../src/usage/format";
 
 function param(value: string | string[] | undefined): string {
 	return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -308,6 +310,34 @@ export default function SessionScreen() {
 	const title = current?.title || "会话";
 	useScreenTitle(title);
 	const archived = projects.isMarkedArchived(nodeID, sessionID);
+
+	// 会话用量是派生读数：采集器可能比消息晚几秒落库，idle 后再补拉一次；
+	// 尚未采集（新会话）时隐藏整行，不冒充 0。
+	const [usage, setUsage] = useState<UsageSessionDetail | null>(null);
+	const usageClient = useMemo(() => (settings ? createClient(settings) : null), [settings]);
+	useEffect(() => {
+		if (!usageClient || !nodeID || !sessionID) {
+			setUsage(null);
+			return;
+		}
+		let cancelled = false;
+		const load = () => {
+			usageClient
+				.getUsageSession(nodeID, sessionID)
+				.then((body) => {
+					if (!cancelled) setUsage(body);
+				})
+				.catch(() => {
+					if (!cancelled) setUsage(null);
+				});
+		};
+		load();
+		const timer = localState === "idle" ? setTimeout(load, 4000) : undefined;
+		return () => {
+			cancelled = true;
+			if (timer) clearTimeout(timer);
+		};
+	}, [usageClient, nodeID, sessionID, localState]);
 
 	// 正文里的相对文件链接按会话目录解析；项目刚聚合出来、会话还没带上目录时，
 	// 退回该节点上的检出路径。
@@ -671,6 +701,24 @@ export default function SessionScreen() {
 				}
 			/>
 
+			{usage ? (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="查看会话用量明细"
+					onPress={() => router.push(usageSessionRoute(nodeID, sessionID))}
+					style={styles.usageStrip}
+				>
+					<Text style={styles.usageText} numberOfLines={1}>
+						{usage.totals.turns} 轮 · 累计 {formatDuration(usage.totals.runtime_ms)}
+						{usage.session.tokens_known
+							? ` · ${formatTokens(usage.totals.input_tokens + usage.totals.output_tokens)} tokens`
+							: ""}
+						{usage.session.cost_known ? ` · ${formatCosts(usage.totals.costs)}` : ""}
+					</Text>
+					<Text style={styles.usageChevron}>›</Text>
+				</Pressable>
+			) : null}
+
 			{error ? <Text style={styles.error}>{error}</Text> : null}
 			{actionError ? <Text style={styles.error}>{actionError}</Text> : null}
 
@@ -855,6 +903,18 @@ function createStyles(theme: Theme) {
 		},
 		stopText: { fontSize: 13, color: colors.textSecondary },
 		messagesWrap: { flex: 1 },
+		usageStrip: {
+			flexDirection: "row",
+			alignItems: "center",
+			gap: 6,
+			paddingHorizontal: 16,
+			paddingVertical: 6,
+			borderBottomWidth: 1,
+			borderBottomColor: colors.borderSubtle,
+			backgroundColor: colors.surfaceSubtle,
+		},
+		usageText: { flex: 1, fontSize: 12, color: colors.textSecondary },
+		usageChevron: { fontSize: 14, color: colors.textMuted },
 		messages: { flex: 1 },
 		messagesContent: { flexGrow: 1, justifyContent: "flex-end", padding: 16 },
 		newContentWrap: { position: "absolute", left: 0, right: 0, bottom: 10, alignItems: "center" },

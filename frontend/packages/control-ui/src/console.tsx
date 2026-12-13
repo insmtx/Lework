@@ -1,6 +1,6 @@
 "use client";
 
-import type { PromptSkill } from "@lework/api";
+import type { PromptSkill, UsageSessionDetail } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useEffect, useRef, useState } from "react";
 import { sendWithAttachments } from "./attachments";
@@ -85,6 +85,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	const [forms, setForms] = useState<PendingForm[]>([]);
 	const [formsRefresh, setFormsRefresh] = useState(0);
 	const [interrupting, setInterrupting] = useState(false);
+	const [usage, setUsage] = useState<UsageSessionDetail | null>(null);
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
 	const [mobilePane, setMobilePane] = useState<"list" | "session">("list");
 	const isMobile = useIsMobile();
@@ -180,7 +181,34 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setForms([]);
 		setNextCursor(null);
 		setLoadingOlder(false);
+		setUsage(null);
 	}, [selectedNodeID, selectedSessionID]);
+
+	// 会话级用量是派生读数：采集器可能比消息晚几秒写入，因此消息刷新后
+	// 再补拉一次；没有同步行（新会话/未采集）时静默隐藏，不冒充 0。
+	useEffect(() => {
+		if (!selectedNodeID || !selectedSessionID) {
+			setUsage(null);
+			return;
+		}
+		let cancelled = false;
+		const load = () => {
+			client
+				.getUsageSession(selectedNodeID, selectedSessionID)
+				.then((body) => {
+					if (!cancelled) setUsage(body);
+				})
+				.catch(() => {
+					if (!cancelled) setUsage(null);
+				});
+		};
+		load();
+		const timer = setTimeout(load, 4000);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [client, selectedNodeID, selectedSessionID, messagesRefresh]);
 
 	// The token is an intentional trigger; the effect body reads the latest IDs.
 	useEffect(() => {
@@ -533,6 +561,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 					? () => workspace.toggleArchived(selectedNodeID, selectedSessionID)
 					: undefined
 			}
+			usage={usage}
 			onBack={isMobile ? closeSessionPane : undefined}
 		/>
 	);

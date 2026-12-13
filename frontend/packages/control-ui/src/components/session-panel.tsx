@@ -1,6 +1,6 @@
 "use client";
 
-import type { Catalog, PromptSkill } from "@lework/api";
+import type { Catalog, PromptSkill, UsageSessionDetail } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { Input } from "@lework/ui/components/ui/input";
@@ -19,6 +19,11 @@ import {
 	Workflow,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import {
+	formatCosts,
+	formatDuration,
+	formatTokens,
+} from "../console-app/control-plane/usage-format";
 import { consoleSessionPath } from "../console-app/routes";
 import { useControlApi } from "../context";
 import {
@@ -83,6 +88,8 @@ interface SessionPanelProps {
 	onToggleArchived?: () => void;
 	/** 手机端单栏模式下的返回按钮；桌面端不传。 */
 	onBack?: () => void;
+	/** 派生用量；尚未采集（新会话）时为 null，面板静默隐藏这一行。 */
+	usage?: UsageSessionDetail | null;
 }
 
 const tabs: Array<{ key: Tab; label: string; short: string; icon: typeof MessageSquare }> = [
@@ -118,6 +125,7 @@ export function SessionPanel({
 	archived = false,
 	onToggleArchived,
 	onBack,
+	usage,
 }: SessionPanelProps) {
 	const [tab, setTab] = useState<Tab>("conversation");
 	const [fileRequest, setFileRequest] = useState<{ path: string; key: number } | null>(null);
@@ -333,6 +341,27 @@ export function SessionPanel({
 							<span className="shrink-0">·</span>
 							<code className="hidden shrink-0 font-mono sm:inline">{session.id}</code>
 						</div>
+						{usage ? (
+							<div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+								<span className="tabular-nums">{usage.totals.turns} 轮</span>
+								<span aria-hidden>·</span>
+								<span className="tabular-nums">累计 {formatDuration(usage.totals.runtime_ms)}</span>
+								{usage.session.tokens_known ? (
+									<>
+										<span aria-hidden>·</span>
+										<span className="tabular-nums">
+											{formatTokens(usage.totals.input_tokens + usage.totals.output_tokens)} tokens
+										</span>
+									</>
+								) : null}
+								{usage.session.cost_known ? (
+									<>
+										<span aria-hidden>·</span>
+										<span className="tabular-nums">{formatCosts(usage.totals.costs)}</span>
+									</>
+								) : null}
+							</div>
+						) : null}
 						{!node?.connected ? (
 							<p className="mt-1 text-[11px] font-medium text-destructive">
 								节点离线，发送与审批会在它重新连接前失败。

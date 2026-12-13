@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import type { UsageSessionDetail } from "@lework/api";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../context";
@@ -44,6 +45,7 @@ function renderPanel(
 		archived?: boolean;
 		onToggleArchived?: () => void;
 		onRefresh?: () => void;
+		usage?: UsageSessionDetail | null;
 	} = {},
 ) {
 	render(
@@ -69,6 +71,7 @@ function renderPanel(
 				offline={offline}
 				archived={extra.archived ?? false}
 				onToggleArchived={extra.onToggleArchived}
+				usage={extra.usage}
 			/>
 		</ControlApiProvider>,
 	);
@@ -286,5 +289,65 @@ describe("SessionPanel 重命名", () => {
 
 		expect(renameSession).not.toHaveBeenCalled();
 		expect(screen.getByText("旧标题")).toBeTruthy();
+	});
+});
+
+describe("SessionPanel 用量", () => {
+	const usage: UsageSessionDetail = {
+		session: {
+			node_id: "n1",
+			session_id: "s1",
+			project_key: "demo",
+			title: "旧标题",
+			engine: "opencode",
+			turn_count: 3,
+			runtime_ms: 3_900_000,
+			input_tokens: 12_000,
+			output_tokens: 3_000,
+			reasoning_tokens: 0,
+			cache_read_tokens: 0,
+			cache_write_tokens: 0,
+			costs: [{ currency: "CNY", micros: 120_000 }],
+			tokens_known: true,
+			cost_known: true,
+			last_seen_at: "",
+		},
+		totals: {
+			turns: 3,
+			runtime_ms: 3_900_000,
+			sessions: 1,
+			input_tokens: 12_000,
+			output_tokens: 3_000,
+			reasoning_tokens: 0,
+			cache_read_tokens: 0,
+			cache_write_tokens: 0,
+			costs: [{ currency: "CNY", micros: 120_000 }],
+		},
+		computed: {
+			input_tokens: 12_000,
+			output_tokens: 3_000,
+			reasoning_tokens: 0,
+			cache_read_tokens: 0,
+			cache_write_tokens: 0,
+			cost_micros: 120_000,
+			cost_currency: "CNY",
+		},
+		synced_at: "",
+		last_seen_at: "",
+	};
+
+	it("有派生用量时显示轮次、时长与成本", () => {
+		renderPanel({ id: "s1", title: "旧标题" }, false, { usage });
+
+		expect(screen.getByText(/3 轮/)).toBeTruthy();
+		expect(screen.getByText(/累计 1h5m/)).toBeTruthy();
+		expect(screen.getByText(/15k tokens/)).toBeTruthy();
+		expect(screen.getByText("¥0.12")).toBeTruthy();
+	});
+
+	it("尚未采集时不显示用量行", () => {
+		renderPanel({ id: "s1", title: "旧标题" });
+
+		expect(screen.queryByText(/累计/)).toBeNull();
 	});
 });
