@@ -1,0 +1,215 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/insmtx/lework/backend/internal/controlplane/node"
+	"github.com/insmtx/lework/backend/internal/controlplane/store"
+)
+
+// seedUsageTurn 写入一条可预测的轮次，供汇总/明细断言。
+func seedUsageTurn(t *testing.T, env *testEnv, nodeID, sessionID, turnID string, started time.Time, durationMS int64) {
+	t.Helper()
+	input, output, cost := int64(100), int64(50), int64(250000)
+	if err := env.store.UpsertUsageTurns(context.Background(), []store.UsageTurn{{
+		NodeID: nodeID, SessionID: sessionID, TurnID: turnID, ProjectKey: "p1", Engine: "opencode",
+		StartedAt: started, CompletedAt: started.Add(time.Duration(durationMS) * time.Millisecond),
+		DurationMS: durationMS, InputTokens: &input, OutputTokens: &output,
+		CostMicros: &cost, CostCurrency: "USD",
+	}}); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+}
+
+func seedUsageSession(t *testing.T, env *testEnv, nodeID, sessionID string) {
+	t.Helper()
+	if err := env.store.UpsertUsageSession(context.Background(), store.UsageSession{
+		NodeID: nodeID, SessionID: sessionID, ProjectKey: "p1", Engine: "opencode",
+		LastSeenAt: time.Now(), SyncedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+}
+
+func usageRange() string {
+	from := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	to := from.Add(48 * time.Hour)
+	return "from=" + url.QueryEscape(from.Format(time.RFC3339)) + "&to=" + url.QueryEscape(to.Format(time.RFC3339))
+}
+
+func TestUsageSummaryAggregatesAndBuckets(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC), 1000)
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a2", time.Date(2026, 12, 13, 4, 0, 0, 0, time.UTC), 2000)
+
+	rec := env.do(http.MethodGet, "/api/usage/summary?group_by=day&"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Totals struct {
+			Turns     int64 `json:"turns"`
+			RuntimeMS int64 `json:"runtime_ms"`
+			Sessions  int64 `json:"sessions"`
+		} `json:"totals"`
+		Buckets []struct {
+			Key       string `json:"key"`
+			RuntimeMS int64  `json:"runtime_ms"`
+		} `json:"buckets"`
+		Known struct {
+			Tokens bool `json:"tokens"`
+			Cost   bool `json:"cost"`
+		} `json:"known"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Totals.Turns != 2 || body.Totals.RuntimeMS != 3000 || body.Totals.Sessions != 1 {
+		t.Fatalf("totals = %+v", body.Totals)
+	}
+	if len(body.Buckets) != 2 || body.Buckets[0].Key != "2026-12-12" || body.Buckets[1].Key != "2026-12-13" {
+		t.Fatalf("buckets = %+v", body.Buckets)
+	}
+	if !body.Known.Tokens || !body.Known.Cost {
+		t.Fatalf("known = %+v, want both true", body.Known)
+	}
+}
+
+func TestUsageSummaryRejectsBadInput(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	cases := []string{
+		"/api/usage/summary?from=not-a-time&to=2026-12-13T00:00:00Z",
+		"/api/usage/summary?from=2026-12-13T00:00:00Z&to=2026-12-12T00:00:00Z",
+		"/api/usage/summary?" + usageRange() + "&group_by=week",
+		"/api/usage/summary?" + usageRange() + "&tz=Mars/Olympus",
+		"/api/usage/summary?" + usageRange() + "&node=missing",
+	}
+	for _, target := range cases {
+		rec := env.do(http.MethodGet, target, "")
+		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+			t.Fatalf("%s status = %d: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestUsageSessionsListAndDetail(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageSession(t, env, nodeRec.ID, "s1")
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC), 1000)
+
+	rec := env.do(http.MethodGet, "/api/usage/sessions?"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sessions status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+			TurnCount int64  `json:"turn_count"`
+		} `json:"sessions"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if list.Total != 1 || len(list.Sessions) != 1 || list.Sessions[0].TurnCount != 1 {
+		t.Fatalf("list = %+v", list)
+	}
+
+	detail := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/s1", "")
+	if detail.Code != http.StatusOK {
+		t.Fatalf("detail status = %d: %s", detail.Code, detail.Body.String())
+	}
+	if !strings.Contains(detail.Body.String(), `"session_id":"s1"`) {
+		t.Fatalf("detail = %s", detail.Body.String())
+	}
+
+	turns := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/s1/turns", "")
+	if turns.Code != http.StatusOK || !strings.Contains(turns.Body.String(), `"turn_id":"a1"`) {
+		t.Fatalf("turns status = %d: %s", turns.Code, turns.Body.String())
+	}
+
+	// 不存在的会话必须 404，而不是回一个空明细。
+	if rec := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/nope", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing session status = %d", rec.Code)
+	}
+}
+
+func TestUsageStatusReportsLeaderAndNodes(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	until := time.Now().Add(time.Minute)
+	if err := env.store.SaveUsageSyncState(context.Background(), store.UsageSyncState{
+		NodeID: nodeRec.ID, LastStartedAt: time.Now(), SessionsSeen: 3,
+	}); err != nil {
+		t.Fatalf("seed sync state: %v", err)
+	}
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC), 1000)
+	if _, err := env.store.AcquireUsageLease(context.Background(), "collector", "leader-a", until); err != nil {
+		t.Fatalf("seed lease: %v", err)
+	}
+
+	rec := env.do(http.MethodGet, "/api/usage/status", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"owner":"leader-a"`) || !strings.Contains(body, `"sessions_seen":3`) {
+		t.Fatalf("body = %s", body)
+	}
+	if !strings.Contains(body, `"earliest"`) || !strings.Contains(body, `"latest"`) {
+		t.Fatalf("body = %s, want data range", body)
+	}
+}
+
+func TestUsageVerifyRepairsTurns(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	// 只写节点记录、不注册本地连接：核对请求因此走转发替身。
+	nodeRec := seedOnlyNode(t, env, "dev-box")
+	seedUsageSession(t, env, nodeRec.ID, "s1")
+	env.forward.setHandler(func(string, node.ForwardRequest) (node.ForwardResponse, error) {
+		return node.ForwardResponse{Result: json.RawMessage(`{"messages":[
+			{"id":"u1","role":"user","time":{"created":1000}},
+			{"id":"a1","role":"assistant","time":{"created":1000,"completed":4000},"cost":{"amount":0.5,"currency":"USD"}}
+		]}`)}, nil
+	})
+
+	rec := env.do(http.MethodPost, "/api/usage/verify", `{"node_id":"`+nodeRec.ID+`","session_id":"s1","repair":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"repaired":true`) || !strings.Contains(rec.Body.String(), `"missing":["a1"]`) {
+		t.Fatalf("verify = %s", rec.Body.String())
+	}
+	turns, err := env.store.ListUsageTurns(context.Background(), nodeRec.ID, "s1")
+	if err != nil || len(turns) != 1 || turns[0].DurationMS != 3000 {
+		t.Fatalf("turns = %+v err = %v", turns, err)
+	}
+}
+
+func TestUsageVerifyRejectsInvisibleNode(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec := env.do(http.MethodPost, "/api/usage/verify", `{"node_id":"missing","session_id":"s1"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// seedOnlyNode 写一条节点记录但不注册连接，让节点调用走转发替身。
+func seedOnlyNode(t *testing.T, env *testEnv, name string) store.Node {
+	t.Helper()
+	rec, err := env.store.UpsertLegacyNode(context.Background(), store.Node{
+		Name: name, OS: "linux", Arch: "amd64", AgentVersion: "0.1.0", LastSeen: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+	return rec
+}

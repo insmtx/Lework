@@ -413,7 +413,7 @@ func TestCollectorSkipsWhenLeaseIsHeldByAnotherInstance(t *testing.T) {
 	st := openUsageStore(t)
 	ctx := context.Background()
 	onlineNode(t, st, "box")
-	if ok, err := st.AcquireUsageLease(ctx, leaseName, "other", time.Now().Add(time.Hour)); err != nil || !ok {
+	if ok, err := st.AcquireUsageLease(ctx, LeaseName, "other", time.Now().Add(time.Hour)); err != nil || !ok {
 		t.Fatalf("seed lease = %v, %v", ok, err)
 	}
 	router := newFakeRouter()

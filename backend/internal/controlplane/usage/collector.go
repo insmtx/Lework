@@ -29,13 +29,14 @@ const (
 	messagePageLimit = 50
 	// dailyRecheck 让没有新消息的会话每天轻量复查一次标题、删除与漂移。
 	dailyRecheck = 24 * time.Hour
-	// leaseName 是全局采集租约的固定行名。
-	leaseName = "collector"
 	// nudgeQueueSize 是事件加速队列上限；满了丢最旧，漏掉的由周期扫描补。
 	nudgeQueueSize = 1024
 	// nudgeEventBuffer 是 Hub 订阅缓冲；Hub 淘汰慢订阅者后由本端重订阅。
 	nudgeEventBuffer = 64
 )
+
+// LeaseName 是全局采集租约的固定行名。
+const LeaseName = "collector"
 
 // nudgeRetryDelay 是终止事件早于消息落盘时的单次重试间隔；测试可缩短。
 var nudgeRetryDelay = 5 * time.Second
@@ -327,9 +328,9 @@ func (c *Collector) holdLease(ctx context.Context) bool {
 		window = time.Minute
 	}
 	until := c.cfg.Now().Add(2*window + c.cfg.RequestTimeout)
-	held, err := c.st.RenewUsageLease(ctx, leaseName, c.cfg.Owner, until)
+	held, err := c.st.RenewUsageLease(ctx, LeaseName, c.cfg.Owner, until)
 	if err == nil && !held {
-		held, err = c.st.AcquireUsageLease(ctx, leaseName, c.cfg.Owner, until)
+		held, err = c.st.AcquireUsageLease(ctx, LeaseName, c.cfg.Owner, until)
 	}
 	if err != nil {
 		logs.Warnf("usage: acquire lease: %v", err)
@@ -786,13 +787,24 @@ func moneyPtr(m *money) (*int64, string) {
 
 // request 统一把参数编码成 JSON，并按单次请求超时调用节点。
 func (c *Collector) request(ctx context.Context, nodeID, method string, params any) (json.RawMessage, error) {
+	return callJSON(ctx, c.router, c.cfg.RequestTimeout, nodeID, method, params)
+}
+
+// callJSON 是采集与核对共用的节点调用：编码参数、限定单次超时。
+func callJSON(
+	ctx context.Context,
+	router RequestRouter,
+	timeout time.Duration,
+	nodeID, method string,
+	params any,
+) (json.RawMessage, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("encode %s params: %w", method, err)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.RequestTimeout)
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return c.router.Request(reqCtx, nodeID, method, raw)
+	return router.Request(reqCtx, nodeID, method, raw)
 }
 
 type sessionListParams struct {
