@@ -160,6 +160,11 @@ type Money struct {
 }
 
 // TokenUsage is the flattened token accounting of a message or session.
+//
+// UnmarshalJSON accepts both shapes: OpenCode's nested `cache{read,write}` and
+// the flat `cacheRead/cacheWrite` this package itself marshals. The agent
+// re-encodes messages before the control plane decodes them, so a decoder that
+// only understood the nested shape would silently zero cache tokens.
 type TokenUsage struct {
 	Input      int64 `json:"input,omitempty"`
 	Output     int64 `json:"output,omitempty"`
@@ -168,28 +173,34 @@ type TokenUsage struct {
 	CacheWrite int64 `json:"cacheWrite,omitempty"`
 }
 
-// tokenUsageWire decodes the nested v2 cache shape and flattens it.
-type tokenUsageWire struct {
-	Input     int64 `json:"input"`
-	Output    int64 `json:"output"`
-	Reasoning int64 `json:"reasoning"`
-	Cache     struct {
+// tokenUsageJSON is the union of the nested and flat wire shapes.
+type tokenUsageJSON struct {
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	Reasoning  int64 `json:"reasoning"`
+	CacheRead  int64 `json:"cacheRead"`
+	CacheWrite int64 `json:"cacheWrite"`
+	Cache      *struct {
 		Read  int64 `json:"read"`
 		Write int64 `json:"write"`
 	} `json:"cache"`
 }
 
-func (w *tokenUsageWire) usage() *TokenUsage {
-	if w == nil {
-		return nil
+func (t *TokenUsage) UnmarshalJSON(data []byte) error {
+	var wire tokenUsageJSON
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
 	}
-	return &TokenUsage{
-		Input:      w.Input,
-		Output:     w.Output,
-		Reasoning:  w.Reasoning,
-		CacheRead:  w.Cache.Read,
-		CacheWrite: w.Cache.Write,
+	t.Input = wire.Input
+	t.Output = wire.Output
+	t.Reasoning = wire.Reasoning
+	t.CacheRead = wire.CacheRead
+	t.CacheWrite = wire.CacheWrite
+	if wire.Cache != nil {
+		t.CacheRead = wire.Cache.Read
+		t.CacheWrite = wire.Cache.Write
 	}
+	return nil
 }
 
 // PermissionRequest is a pending approval from OpenCode. It mirrors the
@@ -295,10 +306,10 @@ type sessionWire struct {
 		Busy    float64 `json:"busy"`
 		Idle    float64 `json:"idle"`
 	} `json:"time"`
-	Model  *ModelRef       `json:"model"`
-	Fork   *SessionFork    `json:"fork,omitempty"`
-	Cost   *Money          `json:"cost"`
-	Tokens *tokenUsageWire `json:"tokens"`
+	Model  *ModelRef    `json:"model"`
+	Fork   *SessionFork `json:"fork,omitempty"`
+	Cost   *Money       `json:"cost"`
+	Tokens *TokenUsage  `json:"tokens"`
 }
 
 // UnmarshalJSON accepts the nested v2 shape and flattens it for callers.
@@ -317,7 +328,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Outcome = wire.Outcome
 	s.Fork = wire.Fork
 	s.Cost = wire.Cost
-	s.Tokens = wire.Tokens.usage()
+	s.Tokens = wire.Tokens
 	if wire.Time.Updated > 0 {
 		s.UpdatedAt = time.UnixMilli(int64(wire.Time.Updated)).UTC()
 	}
@@ -333,18 +344,18 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 // messageWire mirrors the union message shape: user turns carry "text",
 // assistant turns carry "content", and idle turns carry "outcome".
 type messageWire struct {
-	ID      string          `json:"id"`
-	Type    string          `json:"type"`
-	Text    string          `json:"text"`
-	Content []ContentPart   `json:"content"`
-	Finish  string          `json:"finish"`
-	Outcome string          `json:"outcome"`
-	Error   *MessageError   `json:"error"`
-	Time    *MessageTime    `json:"time"`
-	Cost    *Money          `json:"cost"`
-	Tokens  *tokenUsageWire `json:"tokens"`
-	Model   *ModelRef       `json:"model"`
-	TurnID  string          `json:"turnID"`
+	ID      string        `json:"id"`
+	Type    string        `json:"type"`
+	Text    string        `json:"text"`
+	Content []ContentPart `json:"content"`
+	Finish  string        `json:"finish"`
+	Outcome string        `json:"outcome"`
+	Error   *MessageError `json:"error"`
+	Time    *MessageTime  `json:"time"`
+	Cost    *Money        `json:"cost"`
+	Tokens  *TokenUsage   `json:"tokens"`
+	Model   *ModelRef     `json:"model"`
+	TurnID  string        `json:"turnID"`
 }
 
 // UnmarshalJSON projects the union into the flat Message shape.
@@ -362,7 +373,7 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	m.Error = wire.Error
 	m.Time = wire.Time
 	m.Cost = wire.Cost
-	m.Tokens = wire.Tokens.usage()
+	m.Tokens = wire.Tokens
 	m.Model = wire.Model
 	m.TurnID = wire.TurnID
 	for i := range wire.Content {

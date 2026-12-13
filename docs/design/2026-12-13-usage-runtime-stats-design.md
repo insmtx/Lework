@@ -377,7 +377,7 @@ type UsageSyncState struct {
 type UsageLease struct {
     Name      string    `gorm:"primaryKey;column:name"` // 固定 "collector"
     Owner     string    `gorm:"column:owner"`
-    LeaseUntil time.Time `gorm:"column:lease_until"`
+    LeaseUntil *time.Time `gorm:"column:lease_until"` // nil 表示无人持有
 }
 ```
 

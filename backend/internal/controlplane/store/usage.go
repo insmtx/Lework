@@ -100,11 +100,11 @@ type UsageSyncState struct {
 	ListTruncated bool `gorm:"column:list_truncated"`
 }
 
-// UsageLease 是采集器的全局单行租约；LeaseUntil 为空值表示无人持有。
+// UsageLease 是采集器的全局单行租约；LeaseUntil 为 nil 表示无人持有。
 type UsageLease struct {
-	Name       string    `gorm:"primaryKey;column:name"`
-	Owner      string    `gorm:"column:owner"`
-	LeaseUntil time.Time `gorm:"column:lease_until"`
+	Name       string     `gorm:"primaryKey;column:name"`
+	Owner      string     `gorm:"column:owner"`
+	LeaseUntil *time.Time `gorm:"column:lease_until"`
 }
 
 // usageSessionUpdateColumns 排除 CreatedAt，重复同步不会重置创建时间。
@@ -171,21 +171,42 @@ func (s *Store) GetUsageSession(ctx context.Context, nodeID, sessionID string) (
 }
 
 // UpsertUsageTurns 批量幂等写入轮次；空切片是合法的无操作。
+//
+// 同一批次内重复的主键会在 PostgreSQL 上触发「cannot affect row a second
+// time」，因此先按主键去重（后者覆盖前者）；非法的时长会整批拒绝，避免把
+// 负时长或倒序时间写进库。
 func (s *Store) UpsertUsageTurns(ctx context.Context, rows []UsageTurn) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	for i := range rows {
-		rows[i].StartedAt = rows[i].StartedAt.UTC()
-		rows[i].CompletedAt = rows[i].CompletedAt.UTC()
-		rows[i].PromptAt = utcPtr(rows[i].PromptAt)
+	deduped := make([]UsageTurn, 0, len(rows))
+	index := make(map[[3]string]int, len(rows))
+	for _, row := range rows {
+		if row.DurationMS < 0 {
+			return fmt.Errorf("upsert usage turn %s/%s: negative duration %d", row.SessionID, row.TurnID, row.DurationMS)
+		}
+		if row.CompletedAt.Before(row.StartedAt) {
+			return fmt.Errorf("upsert usage turn %s/%s: completed before started", row.SessionID, row.TurnID)
+		}
+		key := [3]string{row.NodeID, row.SessionID, row.TurnID}
+		if at, ok := index[key]; ok {
+			deduped[at] = row
+			continue
+		}
+		index[key] = len(deduped)
+		deduped = append(deduped, row)
+	}
+	for i := range deduped {
+		deduped[i].StartedAt = deduped[i].StartedAt.UTC()
+		deduped[i].CompletedAt = deduped[i].CompletedAt.UTC()
+		deduped[i].PromptAt = utcPtr(deduped[i].PromptAt)
 	}
 	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "node_id"}, {Name: "session_id"}, {Name: "turn_id"},
 		},
 		DoUpdates: clause.AssignmentColumns(usageTurnUpdateColumns),
-	}).Create(&rows).Error; err != nil {
+	}).Create(&deduped).Error; err != nil {
 		return fmt.Errorf("upsert usage turns: %w", err)
 	}
 	return nil
@@ -227,9 +248,10 @@ func (s *Store) AcquireUsageLease(ctx context.Context, name, owner string, until
 		Create(&UsageLease{Name: name}).Error; err != nil {
 		return false, fmt.Errorf("ensure usage lease %q: %w", name, err)
 	}
+	until = until.UTC()
 	res := db.Model(&UsageLease{}).
 		Where("name = ? AND (lease_until IS NULL OR lease_until < ?)", name, time.Now().UTC()).
-		Updates(map[string]any{"owner": owner, "lease_until": until.UTC()})
+		Updates(map[string]any{"owner": owner, "lease_until": &until})
 	if res.Error != nil {
 		return false, fmt.Errorf("acquire usage lease %q: %w", name, res.Error)
 	}
@@ -238,9 +260,10 @@ func (s *Store) AcquireUsageLease(ctx context.Context, name, owner string, until
 
 // RenewUsageLease 只允许当前持有者续租；被别人接手后返回 false。
 func (s *Store) RenewUsageLease(ctx context.Context, name, owner string, until time.Time) (bool, error) {
+	until = until.UTC()
 	res := s.db.WithContext(ctx).Model(&UsageLease{}).
 		Where("name = ? AND owner = ?", name, owner).
-		Updates(map[string]any{"lease_until": until.UTC()})
+		Updates(map[string]any{"lease_until": &until})
 	if res.Error != nil {
 		return false, fmt.Errorf("renew usage lease %q: %w", name, res.Error)
 	}
@@ -251,7 +274,7 @@ func (s *Store) RenewUsageLease(ctx context.Context, name, owner string, until t
 func (s *Store) ReleaseUsageLease(ctx context.Context, name, owner string) error {
 	res := s.db.WithContext(ctx).Model(&UsageLease{}).
 		Where("name = ? AND owner = ?", name, owner).
-		Updates(map[string]any{"owner": "", "lease_until": time.Unix(0, 0).UTC()})
+		Updates(map[string]any{"owner": "", "lease_until": nil})
 	if res.Error != nil {
 		return fmt.Errorf("release usage lease %q: %w", name, res.Error)
 	}

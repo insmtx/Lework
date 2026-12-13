@@ -118,6 +118,20 @@ func TestAdapterToMessagesLeavesTimeOffWhenTurnHasNoTimestamps(t *testing.T) {
 	}
 }
 
+func TestAdapterToMessagesTimesTurnWithoutID(t *testing.T) {
+	got := toMessages(Thread{ID: "th_1", Turns: []Turn{{
+		StartedAt:   100,
+		CompletedAt: 160,
+		Items:       []ThreadItem{{ID: "it_1", Type: "agentMessage", Text: "hi"}},
+	}}})
+	if len(got) != 1 || got[0].Time == nil || got[0].Time.Completed != 160000 {
+		t.Fatalf("messages = %+v, want timing even when the turn has no id", got)
+	}
+	if got[0].TurnID != "" {
+		t.Fatalf("TurnID = %q, want empty so the collector falls back to message id", got[0].TurnID)
+	}
+}
+
 func TestAdapterToMessages(t *testing.T) {
 	exitCode := 0
 	durationMs := int64(42)

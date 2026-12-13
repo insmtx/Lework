@@ -132,8 +132,9 @@ func toMessages(thread Thread) []opencode.Message {
 			}
 		}
 		// One Codex turn owns several item messages; only the last agentMessage
-		// carries the turn timing so usage stays one row per turn.
-		if lastAgent >= 0 && turn.ID != "" && turn.StartedAt > 0 && turn.CompletedAt > 0 {
+		// carries the turn timing so usage stays one row per turn. A missing
+		// turn id is fine: the collector falls back to the message id.
+		if lastAgent >= 0 && turn.StartedAt > 0 && turn.CompletedAt > 0 {
 			messages[lastAgent].TurnID = turn.ID
 			messages[lastAgent].Time = &opencode.MessageTime{
 				Created:   turn.StartedAt * 1000,
