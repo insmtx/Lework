@@ -1,4 +1,11 @@
-import type { Schedule, ScheduleCadence, ScheduleInput, ScheduleNotifyMode, ScheduleRun } from "@lework/api";
+import type {
+	Schedule,
+	ScheduleCadence,
+	ScheduleInput,
+	ScheduleNotifyMode,
+	ScheduleRun,
+	ScheduleRunStatus,
+} from "@lework/api";
 
 export type ScheduleDraft = {
 	name: string;
@@ -22,6 +29,40 @@ function pad2(n: number): string {
 
 function sortedDays(days: readonly number[]): number[] {
 	return [...new Set(days)].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+}
+
+/** emptyScheduleDraft 给新建表单一组能直接保存的默认值。 */
+export function emptyScheduleDraft(timezone: string): ScheduleDraft {
+	return {
+		name: "",
+		instruction: "",
+		cadence: "daily",
+		daysOfWeek: [],
+		hour: 9,
+		minute: 0,
+		intervalMinutes: 60,
+		timezone,
+		notifyMode: "always",
+		notifyKeyword: "",
+		enabled: true,
+	};
+}
+
+/** scheduleDraftFrom 把已有计划回填到表单。 */
+export function scheduleDraftFrom(schedule: Schedule): ScheduleDraft {
+	return {
+		name: schedule.name,
+		instruction: schedule.instruction,
+		cadence: schedule.cadence,
+		daysOfWeek: [...schedule.days_of_week],
+		hour: schedule.hour,
+		minute: schedule.minute,
+		intervalMinutes: schedule.interval_minutes || 60,
+		timezone: schedule.timezone,
+		notifyMode: schedule.notify_mode,
+		notifyKeyword: schedule.notify_keyword,
+		enabled: schedule.enabled,
+	};
 }
 
 /** cadenceLabel 把频率与时间拼成一句人话，供列表与详情直接展示。 */
@@ -73,6 +114,52 @@ export function lastRunLabel(run?: ScheduleRun): string {
 		case "pending":
 			return "排队中";
 	}
+}
+
+/** runStatusLabel 是历史列表里的短状态，不带错误细节。 */
+export function runStatusLabel(status: ScheduleRunStatus): string {
+	switch (status) {
+		case "sent":
+			return "已触发";
+		case "failed":
+			return "失败";
+		case "skipped":
+			return "已跳过";
+		case "pending":
+			return "排队中";
+	}
+}
+
+/** triggerLabel 区分定时与手动触发；未知值不显示，避免编造来源。 */
+export function triggerLabel(trigger?: string): string {
+	switch (trigger) {
+		case "scheduled":
+			return "定时";
+		case "manual":
+			return "手动";
+		default:
+			return "";
+	}
+}
+
+/** runOutcome 把立即运行的结果翻译成「打开会话」或一句提示。 */
+export function runOutcome(run: ScheduleRun): {
+	open?: { nodeID: string; sessionID: string };
+	message?: string;
+} {
+	if (run.status === "sent") {
+		if (run.node_id && run.session_id) {
+			return { open: { nodeID: run.node_id, sessionID: run.session_id } };
+		}
+		return { message: "已触发，但没有返回会话" };
+	}
+	if (run.status === "pending") {
+		return { message: "已排队" };
+	}
+	if (run.status === "skipped") {
+		return { message: run.error ? `已跳过：${runErrorLabel(run.error)}` : "已跳过" };
+	}
+	return { message: run.error || "执行失败" };
 }
 
 /** validateScheduleDraft 与后端校验保持一致，返回第一处错误的中文提示。 */

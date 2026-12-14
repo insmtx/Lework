@@ -29,7 +29,7 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.workspaces + "/:key/files"} element={<ProjectFilesRoute />} />
 			<Route path={consoleRoutes.workspaces + "/:key"} element={<ProjectViewRoute />} />
 			<Route path={consoleRoutes.workspacesConsole} element={<ConsoleRoute />} />
-			<Route path={consoleRoutes.schedules} element={<SchedulesView />} />
+			<Route path={consoleRoutes.schedules} element={<SchedulesRoute />} />
 			<Route path={consoleRoutes.usage} element={<UsageView />} />
 			<Route path={consoleRoutes.nodes} element={<NodesRoute />} />
 			<Route path={consoleRoutes.nodeModels} element={<NodeModelsRoute />} />
@@ -54,6 +54,16 @@ function WorkspacesRoute() {
 			onOpenWorkspace={(key) => navigate(workspacePath(key))}
 			onOpenNodes={() => navigate(consoleRoutes.nodes)}
 			onBrowseWorkspace={(key) => navigate(workspaceFilesPath(key))}
+		/>
+	);
+}
+
+function SchedulesRoute() {
+	const navigate = useNavigate();
+
+	return (
+		<SchedulesView
+			onOpenSession={(nodeID, sessionID) => navigate(consoleSessionPath(nodeID, sessionID))}
 		/>
 	);
 }

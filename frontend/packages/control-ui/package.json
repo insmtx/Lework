@@ -13,6 +13,7 @@
 	"dependencies": {
 		"@lework/api": "workspace:*",
 		"@lework/app-ui": "workspace:*",
+		"@lework/schedule-model": "workspace:*",
 		"@lework/store": "workspace:*",
 		"@lework/tool-view": "workspace:*",
 		"@lework/ui": "workspace:*",

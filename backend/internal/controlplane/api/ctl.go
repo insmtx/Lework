@@ -627,14 +627,10 @@ func (a *API) handleCtlScheduleRuns(w http.ResponseWriter, r *http.Request, p au
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
 		return
 	}
-	limit := ctlRunsDefaultLimit
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > ctlRunsMaxLimit {
-			writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "limit must be 1..100")
-			return
-		}
-		limit = parsed
+	limit, err := scheduleRunsLimit(r, ctlRunsDefaultLimit, ctlRunsMaxLimit)
+	if err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, err.Error())
+		return
 	}
 	rows, err := a.store.ListScheduleRunsFor(r.Context(), sch.ID, limit)
 	if err != nil {

@@ -14,6 +14,7 @@
 	"dependencies": {
 		"@lework/api": "workspace:*",
 		"@lework/design-tokens": "workspace:*",
+		"@lework/schedule-model": "workspace:*",
 		"@lework/tool-view": "workspace:*",
 		"expo": "~58.0.24",
 		"expo-application": "~58.1.2",

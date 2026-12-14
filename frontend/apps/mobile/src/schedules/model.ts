@@ -1,14 +1,8 @@
-import type {
-	Schedule,
-	ScheduleCadence,
-	ScheduleInput,
-	ScheduleNotifyMode,
-	ScheduleRun,
-} from "@lework/api";
+import type { Schedule, ScheduleCadence, ScheduleInput, ScheduleNotifyMode } from "@lework/api";
+import { type ScheduleDraft, toSchedulePatch, validateScheduleDraft } from "@lework/schedule-model";
 
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-
-export type ScheduleDraft = {
+/** ScheduleForm 是移动端表单状态：时分与间隔保留原始字符串，空串不会被当成 0。 */
+export type ScheduleForm = {
 	name: string;
 	instruction: string;
 	cadence: ScheduleCadence;
@@ -31,8 +25,8 @@ export function deviceTimeZone(): string {
 	}
 }
 
-/** emptyScheduleDraft 给新建表单一组能直接保存的默认值。 */
-export function emptyScheduleDraft(timezone = deviceTimeZone()): ScheduleDraft {
+/** emptyScheduleForm 给新建表单一组能直接保存的默认值。 */
+export function emptyScheduleForm(timezone = deviceTimeZone()): ScheduleForm {
 	return {
 		name: "",
 		instruction: "",
@@ -48,8 +42,8 @@ export function emptyScheduleDraft(timezone = deviceTimeZone()): ScheduleDraft {
 	};
 }
 
-/** scheduleDraftFrom 把已有计划回填到移动端表单（时分是字符串）。 */
-export function scheduleDraftFrom(schedule: Schedule): ScheduleDraft {
+/** scheduleFormFrom 把已有计划回填到移动端表单（时分是字符串）。 */
+export function scheduleFormFrom(schedule: Schedule): ScheduleForm {
 	return {
 		name: schedule.name,
 		instruction: schedule.instruction,
@@ -69,153 +63,45 @@ function pad2(value: number): string {
 	return String(value).padStart(2, "0");
 }
 
-/** projectSchedules 只保留当前项目的计划；接口返回的是用户全部计划。 */
-export function projectSchedules(all: readonly Schedule[], projectKey: string): Schedule[] {
-	return all.filter((item) => item.project_key === projectKey);
-}
-
-/** scheduleCadenceLabel 与网页版一致：每周几 + 时分是计划自身时区，不换算。 */
-export function scheduleCadenceLabel(schedule: Schedule): string {
-	if (schedule.cadence === "interval") {
-		const minutes = schedule.interval_minutes;
-		return minutes % 60 === 0 ? `每 ${minutes / 60} 小时` : `每 ${minutes} 分钟`;
-	}
-	const time = `${pad2(schedule.hour)}:${pad2(schedule.minute)}`;
-	if (schedule.cadence === "daily") {
-		return `每天 ${time}`;
-	}
-	const days = [...new Set(schedule.days_of_week)]
-		.filter((day) => day >= 0 && day <= 6)
-		.sort((a, b) => a - b);
-	const names = days.map((day) => WEEKDAYS[day]).join("、");
-	return `每周${names || "（未选择）"} ${time}`;
-}
-
-/** scheduleRunErrorLabel 把后端「错误码: 文案」压成给人看的一句。 */
-export function scheduleRunErrorLabel(error: string): string {
-	const trimmed = error.trim();
-	if (!trimmed) {
-		return "";
-	}
-	const colon = trimmed.indexOf(":");
-	const code = colon >= 0 ? trimmed.slice(0, colon).trim() : trimmed;
-	switch (code) {
-		case "no_target":
-			return "无在线节点";
-		case "overdue":
-			return "已过期";
-		default:
-			return trimmed;
-	}
-}
-
-/** scheduleRunLabel 只描述最近一次执行结果，时间由界面另行展示。 */
-export function scheduleRunLabel(run?: ScheduleRun): string {
-	if (!run) {
-		return "尚未运行";
-	}
-	switch (run.status) {
-		case "sent":
-			return "已触发";
-		case "failed":
-			return run.error ? `失败：${run.error}` : "失败";
-		case "skipped":
-			return run.error ? `已跳过：${scheduleRunErrorLabel(run.error)}` : "已跳过";
-		case "pending":
-			return "排队中";
-	}
-}
-
-/** scheduleRunOutcome 把立即运行的结果翻译成「打开会话」或一句提示。 */
-export function scheduleRunOutcome(run: ScheduleRun): {
-	open?: { nodeID: string; sessionID: string };
-	message?: string;
-} {
-	if (run.status === "sent") {
-		if (run.node_id && run.session_id) {
-			return { open: { nodeID: run.node_id, sessionID: run.session_id } };
-		}
-		return { message: "已触发，但没有返回会话" };
-	}
-	if (run.status === "pending") {
-		return { message: "已排队" };
-	}
-	if (run.status === "skipped") {
-		return { message: run.error ? `已跳过：${scheduleRunErrorLabel(run.error)}` : "已跳过" };
-	}
-	return { message: run.error || "执行失败" };
-}
-
-function sortedDays(days: readonly number[]): number[] {
-	return [...new Set(days)].filter((day) => day >= 0 && day <= 6).sort((a, b) => a - b);
-}
-
-/** parsePart 把两位以内的数字输入收敛成 0..max 的整数，非法输入返回 null。 */
-function parsePart(raw: string, max: number): number | null {
+/** parsePart 只接受纯数字；空串、字母与负数都转成 NaN，交给共享校验报错。 */
+function parsePart(raw: string): number {
 	const trimmed = raw.trim();
-	if (!/^\d+$/.test(trimmed)) {
-		return null;
-	}
-	const value = Number(trimmed);
-	return value >= 0 && value <= max ? value : null;
+	return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
-/** validateScheduleDraft 与控制面校验保持一致，返回第一处错误的中文提示。 */
-export function validateScheduleDraft(draft: ScheduleDraft): string | null {
-	const name = draft.name.trim();
-	if (!name) {
-		return "请填写计划名称";
-	}
-	if ([...name].length > 100) {
-		return "计划名称不能超过 100 个字符";
-	}
-	if (!draft.instruction.trim()) {
-		return "请填写执行指令";
-	}
-	if (draft.cadence === "weekly" && sortedDays(draft.daysOfWeek).length === 0) {
-		return "请至少选择一个星期";
-	}
-	if (draft.cadence === "interval") {
-		const minutes = parsePart(draft.intervalMinutes, 10080);
-		if (minutes === null || minutes < 5) {
-			return "间隔必须在 5-10080 分钟之间";
-		}
-	}
-	if (parsePart(draft.hour, 23) === null) {
-		return "小时必须在 0-23 之间";
-	}
-	if (parsePart(draft.minute, 59) === null) {
-		return "分钟必须在 0-59 之间";
-	}
-	if (draft.notifyMode === "keyword" && !draft.notifyKeyword.trim()) {
-		return "关键词模式必须填写关键词";
-	}
-	return null;
+/** toScheduleDraft 把字符串表单转成共享草稿，非法输入保持 NaN。 */
+export function toScheduleDraft(form: ScheduleForm): ScheduleDraft {
+	return {
+		name: form.name,
+		instruction: form.instruction,
+		cadence: form.cadence,
+		daysOfWeek: form.daysOfWeek,
+		hour: parsePart(form.hour),
+		minute: parsePart(form.minute),
+		intervalMinutes: parsePart(form.intervalMinutes),
+		timezone: form.timezone,
+		notifyMode: form.notifyMode,
+		notifyKeyword: form.notifyKeyword,
+		enabled: form.enabled,
+	};
 }
 
-/** toScheduleInput 产出可直接提交给控制面的负载，不改动表单原对象。 */
-export function toScheduleInput(draft: ScheduleDraft, projectKey: string): ScheduleInput {
-	return { project_key: projectKey, ...payloadFromDraft(draft) };
+/** validateScheduleForm 复用共享规则，移动端不再维护第二份校验。 */
+export function validateScheduleForm(form: ScheduleForm): string | null {
+	return validateScheduleDraft(toScheduleDraft(form));
+}
+
+/** toScheduleInput 产出可直接提交给控制面的负载。 */
+export function toScheduleInput(form: ScheduleForm, projectKey: string): ScheduleInput {
+	return { project_key: projectKey, ...toScheduleUpdate(form) };
 }
 
 /** toScheduleUpdate 与新建共用字段，但 PATCH 不需要重复项目键。 */
-export function toScheduleUpdate(draft: ScheduleDraft): Omit<ScheduleInput, "project_key"> {
-	return payloadFromDraft(draft);
+export function toScheduleUpdate(form: ScheduleForm): Omit<ScheduleInput, "project_key"> {
+	return toSchedulePatch(toScheduleDraft(form));
 }
 
-function payloadFromDraft(draft: ScheduleDraft): Omit<ScheduleInput, "project_key"> {
-	const interval = draft.cadence === "interval";
-	return {
-		name: draft.name.trim(),
-		instruction: draft.instruction.trim(),
-		timezone: draft.timezone.trim(),
-		cadence: draft.cadence,
-		days_of_week: draft.cadence === "weekly" ? sortedDays(draft.daysOfWeek) : [],
-		hour: interval ? 0 : (parsePart(draft.hour, 23) ?? 0),
-		minute: interval ? 0 : (parsePart(draft.minute, 59) ?? 0),
-		interval_minutes: interval ? (parsePart(draft.intervalMinutes, 10080) ?? 0) : 0,
-		enabled: draft.enabled,
-		notify_mode: draft.notifyMode,
-		notify_keyword: draft.notifyMode === "keyword" ? draft.notifyKeyword.trim() : "",
-	};
+/** projectSchedules 只保留当前项目的计划；接口返回的是用户全部计划。 */
+export function projectSchedules(all: readonly Schedule[], projectKey: string): Schedule[] {
+	return all.filter((item) => item.project_key === projectKey);
 }

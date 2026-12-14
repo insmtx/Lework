@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -322,5 +323,52 @@ func TestPatchScheduleRecomputesNextRunAt(t *testing.T) {
 	}
 	if view.NextRunAt.Equal(stale) {
 		t.Fatalf("next_run_at = %v, want recomputed after hour change", view.NextRunAt)
+	}
+}
+
+// TestScheduleRunsHistory 固化浏览器历史接口：归属、顺序与字段都要与列表一致。
+func TestScheduleRunsHistory(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	ctx := context.Background()
+	if _, err := env.store.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", UserID: "u1", Name: "x", Instruction: "x", Cadence: store.ScheduleCadenceDaily,
+		Timezone: "Asia/Shanghai", Hour: 9, Enabled: true,
+	}); err != nil {
+		t.Fatalf("seed schedule: %v", err)
+	}
+	base := time.Now().UTC().Add(-time.Hour)
+	for i, trigger := range []string{"scheduled", "manual"} {
+		if _, err := env.store.UpsertScheduleRun(ctx, store.ScheduleRun{
+			ScheduleID:    "sch_1",
+			OccurrenceKey: fmt.Sprintf("run-%d", i),
+			Trigger:       trigger,
+			UserID:        "u1",
+			Status:        store.ScheduleRunSent,
+			ScheduledAt:   base.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatalf("seed run %d: %v", i, err)
+		}
+	}
+
+	resp := env.doAs(authz.Principal{Kind: authz.KindUser, UserID: "u1"}, "GET", "/api/schedules/sch_1/runs", "")
+	requireStatus(t, resp, http.StatusOK)
+	runs := decodeBody[[]scheduleRunView](t, resp)
+	if len(runs) != 2 {
+		t.Fatalf("runs = %d, want 2", len(runs))
+	}
+	if runs[0].ID == 0 || runs[0].Trigger != "manual" || runs[1].Trigger != "scheduled" {
+		t.Fatalf("runs not newest-first or missing fields: %+v", runs)
+	}
+
+	foreign := env.doAs(authz.Principal{Kind: authz.KindUser, UserID: "u2"}, "GET", "/api/schedules/sch_1/runs", "")
+	if foreign.Code != http.StatusNotFound {
+		t.Fatalf("foreign runs status = %d, want 404", foreign.Code)
+	}
+
+	for _, limit := range []string{"0", "101", "abc"} {
+		bad := env.doAs(authz.Principal{Kind: authz.KindUser, UserID: "u1"}, "GET", "/api/schedules/sch_1/runs?limit="+limit, "")
+		if bad.Code != http.StatusBadRequest {
+			t.Fatalf("limit=%s status = %d, want 400", limit, bad.Code)
+		}
 	}
 }

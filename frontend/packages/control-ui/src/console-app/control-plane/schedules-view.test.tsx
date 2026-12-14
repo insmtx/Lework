@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { ApiClient, Schedule } from "@lework/api";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../../context";
 import { SchedulesView } from "./schedules-view";
@@ -28,10 +28,15 @@ function fakeClient(overrides: Partial<ApiClient> = {}) {
 	return {
 		listSchedules: vi.fn().mockResolvedValue([schedule]),
 		listProjects: vi.fn().mockResolvedValue([
-			{ key: "p1", id: "p1", canonical: "/work/demo", alias: "项目甲", nodes: [], last_seen: "" },
+			{
+				key: "p1",
+				id: "p1",
+				canonical: "/work/demo",
+				alias: "项目甲",
+				nodes: [{ node_id: "n1", online: true, last_seen: "" }],
+				last_seen: "",
+			},
 		]),
-		listNodes: vi.fn().mockResolvedValue([{ id: "n1", name: "本机", connected: true }]),
-		updateSchedule: vi.fn().mockResolvedValue({ ...schedule, enabled: false }),
 		...overrides,
 	} as unknown as ApiClient;
 }
@@ -39,7 +44,7 @@ function fakeClient(overrides: Partial<ApiClient> = {}) {
 function renderView(client: ApiClient) {
 	return render(
 		<ControlApiProvider client={client}>
-			<SchedulesView />
+			<SchedulesView onOpenSession={vi.fn()} />
 		</ControlApiProvider>,
 	);
 }
@@ -47,36 +52,17 @@ function renderView(client: ApiClient) {
 afterEach(cleanup);
 
 describe("SchedulesView", () => {
-	it("lists schedules with project, cadence and next run", async () => {
+	it("汇总页直接提供新建与计划列表", async () => {
 		renderView(fakeClient());
 
 		expect(await screen.findByText("每日巡检")).toBeInTheDocument();
 		expect(screen.getByText("项目甲")).toBeInTheDocument();
-		expect(screen.getByText("每天 21:00")).toBeInTheDocument();
-		expect(screen.getByText(/下次/)).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "新建" })).toBeInTheDocument();
 	});
 
-	it("toggles a schedule on the shared list", async () => {
-		const client = fakeClient();
-		renderView(client);
+	it("项目加载失败时展示错误", async () => {
+		renderView(fakeClient({ listProjects: vi.fn().mockRejectedValue(new Error("项目不可用")) }));
 
-		const toggle = await screen.findByLabelText("启用 每日巡检");
-		fireEvent.click(toggle);
-
-		await waitFor(() => expect(client.updateSchedule).toHaveBeenCalledWith("sch1", { enabled: false }));
-	});
-
-	it("shows an empty state when there are no schedules", async () => {
-		renderView(fakeClient({ listSchedules: vi.fn().mockResolvedValue([]) }));
-
-		expect(await screen.findByText("还没有定时任务")).toBeInTheDocument();
-	});
-
-	it("surfaces load failures", async () => {
-		renderView(
-			fakeClient({ listSchedules: vi.fn().mockRejectedValue(new Error("网关不可用")) }),
-		);
-
-		expect(await screen.findByRole("alert")).toHaveTextContent("网关不可用");
+		expect(await screen.findByRole("alert")).toHaveTextContent("项目不可用");
 	});
 });

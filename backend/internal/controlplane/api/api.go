@@ -249,6 +249,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/schedules/{id}", a.handleUpdateSchedule)
 	mux.HandleFunc("DELETE /api/schedules/{id}", a.handleDeleteSchedule)
 	mux.HandleFunc("POST /api/schedules/{id}/run", a.handleRunSchedule)
+	mux.HandleFunc("GET /api/schedules/{id}/runs", a.handleListScheduleRuns)
 
 	// ctl 路由也在这里挂载，保证生产与测试装配拿到同一组端点。
 	a.RegisterCtl(mux)

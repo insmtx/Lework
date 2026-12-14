@@ -238,6 +238,9 @@ importers:
       '@lework/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@lework/schedule-model':
+        specifier: workspace:*
+        version: link:../../packages/schedule-model
       '@lework/tool-view':
         specifier: workspace:*
         version: link:../../packages/tool-view
@@ -522,6 +525,9 @@ importers:
       '@lework/app-ui':
         specifier: workspace:*
         version: link:../app-ui
+      '@lework/schedule-model':
+        specifier: workspace:*
+        version: link:../schedule-model
       '@lework/store':
         specifier: workspace:*
         version: link:../store
@@ -579,6 +585,22 @@ importers:
         version: 4.1.8(@types/node@25.9.3)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.0.16(@types/node@25.9.3)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.0))
 
   packages/design-tokens:
+    devDependencies:
+      '@lework/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@25.9.3)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.0.16(@types/node@25.9.3)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.0))
+
+  packages/schedule-model:
+    dependencies:
+      '@lework/api':
+        specifier: workspace:*
+        version: link:../api
     devDependencies:
       '@lework/tsconfig':
         specifier: workspace:*

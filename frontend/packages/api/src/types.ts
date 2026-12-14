@@ -432,9 +432,12 @@ export interface ClaimCode {
 export type ScheduleCadence = "daily" | "weekly" | "interval";
 export type ScheduleNotifyMode = "always" | "keyword";
 export type ScheduleRunStatus = "pending" | "sent" | "failed" | "skipped";
+export type ScheduleRunTrigger = "scheduled" | "manual";
 
 /** ScheduleRun 是一次手动或定时触发的执行记录。 */
 export interface ScheduleRun {
+	id?: number;
+	trigger?: ScheduleRunTrigger;
 	status: ScheduleRunStatus;
 	at: string;
 	node_id?: string;

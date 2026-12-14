@@ -14,6 +14,8 @@ export interface ProjectSchedulesState {
 	update: (id: string, patch: Partial<ScheduleInput>) => Promise<void>;
 	remove: (id: string) => Promise<void>;
 	run: (id: string) => Promise<ScheduleRun>;
+	/** runs 只在打开计划详情时调用，不进入全局快照。 */
+	runs: (id: string, limit?: number) => Promise<ScheduleRun[]>;
 }
 
 /**
@@ -88,5 +90,13 @@ export function useProjectSchedules(
 		[client, refresh],
 	);
 
-	return { schedules: fetched, loading, error, refresh, create, update, remove, run };
+	const runs = useCallback(
+		async (id: string, limit?: number) => {
+			if (!client) throw new Error("未连接");
+			return client.listScheduleRuns(id, limit);
+		},
+		[client],
+	);
+
+	return { schedules: fetched, loading, error, refresh, create, update, remove, run, runs };
 }

@@ -1,4 +1,12 @@
-import type { Schedule } from "@lework/api";
+import type { ProjectSummary, Schedule, ScheduleRun } from "@lework/api";
+import {
+	cadenceLabel,
+	lastRunLabel,
+	runErrorLabel,
+	runOutcome,
+	runStatusLabel,
+	triggerLabel,
+} from "@lework/schedule-model";
 import { useCallback, useState } from "react";
 import {
 	Alert,
@@ -12,16 +20,14 @@ import {
 	TextInput,
 	View,
 } from "react-native";
+import { projectDisplayName } from "../projects/model";
 import {
-	emptyScheduleDraft,
-	type ScheduleDraft,
-	scheduleCadenceLabel,
-	scheduleDraftFrom,
-	scheduleRunLabel,
-	scheduleRunOutcome,
+	emptyScheduleForm,
+	type ScheduleForm,
+	scheduleFormFrom,
 	toScheduleInput,
 	toScheduleUpdate,
-	validateScheduleDraft,
+	validateScheduleForm,
 } from "../schedules/model";
 import type { ProjectSchedulesState } from "../schedules/use-project-schedules";
 import { createSettingsStyles, Segmented, ToggleRow } from "../settings/components";
@@ -34,20 +40,29 @@ const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 
 type Editing = { kind: "create" } | { kind: "edit"; schedule: Schedule };
 
+type RunHistory = {
+	scheduleID: string;
+	runs: ScheduleRun[];
+	loading: boolean;
+	error: string | null;
+};
+
 /**
  * SchedulePanel 是定时计划入口：列表、立即运行与完整增删改。
  *
- * 传 projectKey 时用于项目页并显示「新建」；不传时用于「计划任务」汇总页，
- * 只能编辑/运行已有计划，新建仍回到具体项目。
+ * 传 projectKey 时用于项目页；不传时用于「计划任务」汇总页，此时 projects
+ * 提供项目名称与新建时的项目选择。两种模式共用同一套表单、删除与历史。
  */
 export function SchedulePanel({
 	projectKey,
+	projects,
 	schedules,
 	onlineOf,
 	projectNames,
 	onOpenSession,
 }: {
 	projectKey?: string;
+	projects?: ProjectSummary[];
 	schedules: ProjectSchedulesState;
 	onlineOf: (schedule: Schedule) => boolean;
 	projectNames?: Record<string, string>;
@@ -57,46 +72,72 @@ export function SchedulePanel({
 	const styles = useThemedStyles(createStyles);
 	const formStyles = useThemedStyles(createSettingsStyles);
 	const [editing, setEditing] = useState<Editing | null>(null);
-	const [draft, setDraft] = useState<ScheduleDraft>(() => emptyScheduleDraft());
+	const [draft, setDraft] = useState<ScheduleForm>(() => emptyScheduleForm());
+	const [selectedProject, setSelectedProject] = useState("");
+	const [history, setHistory] = useState<RunHistory | null>(null);
 	const [formError, setFormError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [runningID, setRunningID] = useState<string | null>(null);
 
+	const loadHistory = (schedule: Schedule) => {
+		setHistory({ scheduleID: schedule.id, runs: [], loading: true, error: null });
+		schedules
+			.runs(schedule.id, 20)
+			.then((runs) => setHistory({ scheduleID: schedule.id, runs, loading: false, error: null }))
+			.catch((caught: unknown) =>
+				setHistory({
+					scheduleID: schedule.id,
+					runs: [],
+					loading: false,
+					error: caught instanceof Error ? caught.message : "无法加载执行记录",
+				}),
+			);
+	};
+
 	const openCreate = () => {
-		setDraft(emptyScheduleDraft());
+		setDraft(emptyScheduleForm());
+		setSelectedProject(projects?.length === 1 ? (projects[0]?.key ?? "") : "");
 		setFormError(null);
+		setHistory(null);
 		setEditing({ kind: "create" });
 	};
 
 	const openEdit = (schedule: Schedule) => {
-		setDraft(scheduleDraftFrom(schedule));
+		setDraft(scheduleFormFrom(schedule));
 		setFormError(null);
 		setEditing({ kind: "edit", schedule });
+		loadHistory(schedule);
 	};
 
 	const closeForm = () => {
 		if (saving) return;
 		setEditing(null);
+		setHistory(null);
 		setFormError(null);
 	};
 
 	const save = async () => {
 		if (!editing || saving) return;
-		const message = validateScheduleDraft(draft);
+		const message = validateScheduleForm(draft);
 		if (message) {
 			setFormError(message);
+			return;
+		}
+		const targetProject = projectKey || selectedProject;
+		if (editing.kind === "create" && !targetProject) {
+			setFormError("请选择项目");
 			return;
 		}
 		setSaving(true);
 		setFormError(null);
 		try {
 			if (editing.kind === "create") {
-				if (!projectKey) return;
-				await schedules.create(toScheduleInput(draft, projectKey));
+				await schedules.create(toScheduleInput(draft, targetProject));
 			} else {
 				await schedules.update(editing.schedule.id, toScheduleUpdate(draft));
 			}
 			setEditing(null);
+			setHistory(null);
 		} catch (caught) {
 			setFormError(caught instanceof Error ? caught.message : "无法保存计划");
 		} finally {
@@ -131,7 +172,7 @@ export function SchedulePanel({
 			setRunningID(schedule.id);
 			try {
 				const result = await schedules.run(schedule.id);
-				const outcome = scheduleRunOutcome(result);
+				const outcome = runOutcome(result);
 				if (outcome.open) {
 					onOpenSession(outcome.open.nodeID, outcome.open.sessionID);
 				} else if (outcome.message) {
@@ -156,6 +197,7 @@ export function SchedulePanel({
 	};
 
 	const editable = editing !== null;
+	const aggregate = !projectKey;
 	const showDays = editable && draft.cadence === "weekly";
 	const showTime = editable && draft.cadence !== "interval";
 	const showInterval = editable && draft.cadence === "interval";
@@ -165,30 +207,24 @@ export function SchedulePanel({
 		<View style={styles.section}>
 			<View style={styles.headingRow}>
 				<Text style={styles.heading}>定时计划</Text>
-				{projectKey ? (
-					<Pressable accessibilityRole="button" hitSlop={6} onPress={openCreate}>
-						<Text style={styles.add}>新建</Text>
-					</Pressable>
-				) : null}
+				<Pressable accessibilityRole="button" hitSlop={6} onPress={openCreate}>
+					<Text style={styles.add}>新建</Text>
+				</Pressable>
 			</View>
 
 			{schedules.error ? <Text style={styles.error}>{schedules.error}</Text> : null}
 
 			{schedules.schedules.length === 0 ? (
 				<Text style={styles.hint}>
-					{schedules.loading
-						? "正在加载计划…"
-						: projectKey
-							? "还没有定时计划，点右上角新建。"
-							: "还没有定时计划，去项目页新建。"}
+					{schedules.loading ? "正在加载计划…" : "还没有定时计划，点右上角新建。"}
 				</Text>
 			) : (
 				<View style={styles.card}>
 					{schedules.schedules.map((schedule, index) => {
 						const meta = [
 							projectNames?.[schedule.project_key] ?? "",
-							scheduleCadenceLabel(schedule),
-							scheduleRunLabel(schedule.last_run ?? undefined),
+							cadenceLabel(schedule),
+							lastRunLabel(schedule.last_run ?? undefined),
 							schedule.last_run?.at ? formatRelativeTime(schedule.last_run.at) : "",
 						]
 							.filter(Boolean)
@@ -258,6 +294,30 @@ export function SchedulePanel({
 						behavior={Platform.OS === "ios" ? "padding" : undefined}
 					>
 						<ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+							{aggregate && editing?.kind === "create" ? (
+								<>
+									<Text style={formStyles.fieldLabel}>项目</Text>
+									<View style={styles.projectPicker}>
+										{(projects ?? []).map((project) => {
+											const active = selectedProject === project.key;
+											return (
+												<Pressable
+													key={project.key}
+													accessibilityRole="button"
+													accessibilityState={{ selected: active }}
+													style={[styles.dayChip, active && styles.dayChipActive]}
+													onPress={() => setSelectedProject(project.key)}
+												>
+													<Text style={[styles.dayText, active && styles.dayTextActive]}>
+														{projectDisplayName(project)}
+													</Text>
+												</Pressable>
+											);
+										})}
+									</View>
+								</>
+							) : null}
+
 							<Text style={formStyles.fieldLabel}>名称</Text>
 							<TextInput
 								style={formStyles.input}
@@ -409,6 +469,49 @@ export function SchedulePanel({
 								disabled={saving}
 							/>
 
+							{editing?.kind === "edit" ? (
+								<View style={styles.history}>
+									<Text style={formStyles.fieldLabel}>执行记录</Text>
+									{history?.loading ? (
+										<Text style={styles.hint}>正在加载执行记录…</Text>
+									) : history?.error ? (
+										<Text style={styles.error}>{history.error}</Text>
+									) : !history || history.runs.length === 0 ? (
+										<Text style={styles.hint}>还没有执行记录</Text>
+									) : (
+										history.runs.map((item, index) => {
+											const meta = [
+												runStatusLabel(item.status),
+												triggerLabel(item.trigger),
+												item.at ? formatRelativeTime(item.at) : "",
+											]
+												.filter(Boolean)
+												.join(" · ");
+											const openable = item.status === "sent" && item.node_id && item.session_id;
+											return (
+												<Pressable
+													key={item.id ?? `${item.at}-${index}`}
+													accessibilityRole={openable ? "button" : undefined}
+													disabled={!openable}
+													style={styles.historyRow}
+													onPress={() => {
+														if (!openable) return;
+														closeForm();
+														onOpenSession(item.node_id ?? "", item.session_id ?? "");
+													}}
+												>
+													<Text style={styles.rowTitle}>{meta}</Text>
+													{item.error ? (
+														<Text style={styles.rowMeta}>{runErrorLabel(item.error)}</Text>
+													) : null}
+													{openable ? <Text style={styles.add}>打开会话</Text> : null}
+												</Pressable>
+											);
+										})
+									)}
+								</View>
+							) : null}
+
 							{formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
 							{editing?.kind === "edit" ? (
@@ -486,6 +589,14 @@ function createStyles(theme: Theme) {
 		form: { padding: 16, paddingBottom: 48, gap: 6 },
 		promptInput: { minHeight: 96 },
 		days: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+		projectPicker: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+		history: { gap: 6, marginTop: 10 },
+		historyRow: {
+			gap: 2,
+			paddingVertical: 8,
+			borderTopWidth: 1,
+			borderTopColor: colors.borderSubtle,
+		},
 		dayChip: {
 			borderWidth: 1,
 			borderColor: colors.border,

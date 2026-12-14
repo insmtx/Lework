@@ -14,7 +14,7 @@ import { SchedulePanel } from "../src/ui/schedule-panel";
 /**
  * SchedulesScreen 汇总所有项目的定时计划，「全部功能」菜单的入口。
  *
- * 新建必须落到具体项目，所以这里不提供新建，只做查看、编辑、删除与立即运行。
+ * 汇总页同样可以新建：表单提供项目选择，避免只能绕回项目页。
  */
 export default function SchedulesScreen() {
 	useScreenTitle("计划任务");
@@ -43,8 +43,11 @@ export default function SchedulesScreen() {
 
 	return (
 		<ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-			<Text style={styles.hint}>在项目页新建；这里汇总所有项目的计划，可直接运行或编辑。</Text>
+			<Text style={styles.hint}>
+				所有项目的计划集中在这里，可直接新建、运行、编辑或查看执行记录。
+			</Text>
 			<SchedulePanel
+				projects={projects.projects}
 				schedules={schedules}
 				onlineOf={onlineOf}
 				projectNames={projectNames}

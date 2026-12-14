@@ -202,6 +202,7 @@ export interface ApiClient {
 	updateSchedule(id: string, patch: SchedulePatch): Promise<Schedule>;
 	deleteSchedule(id: string): Promise<unknown>;
 	runSchedule(id: string): Promise<ScheduleRun>;
+	listScheduleRuns(id: string, limit?: number): Promise<ScheduleRun[]>;
 	getUsageSummary(query: UsageQuery): Promise<UsageSummary>;
 	listUsageSessions(query: UsageSessionsQuery): Promise<UsageSessionList>;
 	getUsageSession(
@@ -629,6 +630,9 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 
 		runSchedule: (id) =>
 			request<ScheduleRun>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
+
+		listScheduleRuns: (id, limit) =>
+			request<ScheduleRun[]>(`/api/schedules/${encodeURIComponent(id)}/runs${query({ limit })}`),
 
 		getUsageSummary: (query) => request<UsageSummary>(`/api/usage/summary${usageParams(query)}`),
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,6 +26,13 @@ const maxScheduleNameRunes = 100
 // scheduleRunTimeout 是「立即运行」的独立上限：浏览器断开不应取消已经发出的
 // prompt，而执行本身可能比普通请求慢。
 const scheduleRunTimeout = 2 * time.Minute
+
+// scheduleRunsDefaultLimit 与 scheduleRunsMaxLimit 收窄历史读取量，避免一次
+// 拉回整张触发表；与 ctl 接口共用同一套边界。
+const (
+	scheduleRunsDefaultLimit = 20
+	scheduleRunsMaxLimit     = 100
+)
 
 // ScheduleRunner 是手动触发入口；生产由调度器 Executor 满足。
 //
@@ -55,6 +63,8 @@ type scheduleView struct {
 
 // scheduleRunView 是一次触发尝试的浏览器视图；error 由错误码与文案拼成。
 type scheduleRunView struct {
+	ID        uint      `json:"id,omitempty"`
+	Trigger   string    `json:"trigger,omitempty"`
 	Status    string    `json:"status"`
 	At        time.Time `json:"at"`
 	NodeID    string    `json:"node_id"`
@@ -135,12 +145,27 @@ func scheduleRunViewOf(run store.ScheduleRun) scheduleRunView {
 		errText = run.ErrorMsg
 	}
 	return scheduleRunView{
+		ID:        run.ID,
+		Trigger:   run.Trigger,
 		Status:    run.Status,
 		At:        run.ScheduledAt,
 		NodeID:    run.NodeID,
 		SessionID: run.SessionID,
 		Error:     errText,
 	}
+}
+
+// scheduleRunsLimit 解析历史条数；缺省取调用方默认值，越界交给调用方转成 400。
+func scheduleRunsLimit(r *http.Request, def, max int) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("limit"))
+	if raw == "" {
+		return def, nil
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 1 || parsed > max {
+		return 0, fmt.Errorf("limit must be 1..%d", max)
+	}
+	return parsed, nil
 }
 
 // normalizeSchedule 就地校验并补默认值；创建与 PATCH 共用同一份规则。
@@ -484,4 +509,38 @@ func (a *API) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, scheduleRunViewOf(run))
+}
+
+// handleListScheduleRuns 返回计划的触发历史，新的在前。
+//
+// 归属校验先于读取：别人名下的 id 与不存在的 id 都回 404，避免借历史接口
+// 探测他人计划是否存在。
+func (a *API) handleListScheduleRuns(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	principal := a.principal(r)
+
+	sch, ok, err := a.store.GetScheduleFor(ctx, principal.UserID, r.PathValue("id"))
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "not_found", "schedule not found")
+		return
+	}
+	limit, err := scheduleRunsLimit(r, scheduleRunsDefaultLimit, scheduleRunsMaxLimit)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	rows, err := a.store.ListScheduleRunsFor(ctx, sch.ID, limit)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	views := make([]scheduleRunView, 0, len(rows))
+	for _, row := range rows {
+		views = append(views, scheduleRunViewOf(row))
+	}
+	writeJSON(w, http.StatusOK, views)
 }

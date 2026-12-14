@@ -1,6 +1,20 @@
 "use client";
 
-import type { Schedule } from "@lework/api";
+import type { ProjectSummary, Schedule, ScheduleRun } from "@lework/api";
+import {
+	cadenceLabel,
+	emptyScheduleDraft,
+	lastRunLabel,
+	runErrorLabel,
+	runOutcome,
+	runStatusLabel,
+	type ScheduleDraft,
+	scheduleDraftFrom,
+	toScheduleInput,
+	toSchedulePatch,
+	triggerLabel,
+	validateScheduleDraft,
+} from "@lework/schedule-model";
 import { Button } from "@lework/ui/components/ui/button";
 import {
 	Dialog,
@@ -11,22 +25,17 @@ import {
 } from "@lework/ui/components/ui/dialog";
 import { Input } from "@lework/ui/components/ui/input";
 import { Textarea } from "@lework/ui/components/ui/textarea";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useControlApi } from "../../context";
 import { formatRelativeTime } from "../../sidebar/model";
-import {
-	cadenceLabel,
-	lastRunLabel,
-	runErrorLabel,
-	type ScheduleDraft,
-	toScheduleInput,
-	toSchedulePatch,
-	validateScheduleDraft,
-} from "./schedule-model";
 
 export interface ScheduleSectionProps {
-	projectKey: string;
-	online: boolean;
+	/** 不传时是汇总模式：显示全部项目并允许选择项目新建。 */
+	projectKey?: string;
+	/** 汇总模式的项目名称与新建选择；项目页不需要。 */
+	projects?: ProjectSummary[];
+	/** 项目页：当前项目主节点是否在线；汇总模式按 projects[].nodes 判断。 */
+	online?: boolean;
 	onOpenSession: (nodeID: string, sessionID: string) => void;
 }
 
@@ -37,51 +46,41 @@ function defaultTimezone(): string {
 	return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
 }
 
-function emptyDraft(): ScheduleDraft {
-	return {
-		name: "",
-		instruction: "",
-		cadence: "daily",
-		daysOfWeek: [],
-		hour: 21,
-		minute: 0,
-		intervalMinutes: 60,
-		timezone: defaultTimezone(),
-		notifyMode: "always",
-		notifyKeyword: "",
-		enabled: true,
-	};
-}
-
-function draftFromSchedule(schedule: Schedule): ScheduleDraft {
-	return {
-		name: schedule.name,
-		instruction: schedule.instruction,
-		cadence: schedule.cadence,
-		daysOfWeek: [...schedule.days_of_week],
-		hour: schedule.hour,
-		minute: schedule.minute,
-		intervalMinutes: schedule.interval_minutes || 60,
-		timezone: schedule.timezone,
-		notifyMode: schedule.notify_mode,
-		notifyKeyword: schedule.notify_keyword,
-		enabled: schedule.enabled,
-	};
-}
-
 /** numberValue 让数字输入框清空时不会把 NaN 写进表单。 */
 function numberValue(value: string, fallback: number): number {
 	const parsed = Number(value);
 	return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** runTime 把触发时间压成列表里够用的一行。 */
+function runTime(value: string): string {
+	const at = new Date(value);
+	if (Number.isNaN(at.getTime())) return "";
+	return at.toLocaleString("zh-CN", {
+		month: "numeric",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+}
+
+interface HistoryState {
+	schedule: Schedule;
+	runs: ScheduleRun[];
+	loading: boolean;
+	error: string | null;
+}
+
 /**
- * ScheduleSection 展示并维护一个项目的定时计划。
+ * ScheduleSection 展示并维护定时计划。
  *
- * 计划状态以控制面为准，这里只在每次变更后重新拉取列表，不维护第二份计时器。
+ * 项目页传 projectKey 只看本项目；不传时作为「定时任务」汇总页的主体，
+ * 显示全部计划并允许选择项目新建。计划状态以控制面为准，每次变更后重拉，
+ * 不在客户端维护第二份计时器。
  */
 export function ScheduleSection({
 	projectKey,
+	projects,
 	online,
 	onOpenSession,
 }: ScheduleSectionProps): React.ReactElement {
@@ -94,15 +93,19 @@ export function ScheduleSection({
 	const [dialog, setDialog] = useState<{ kind: "create" | "edit"; schedule?: Schedule } | null>(
 		null,
 	);
-	const [draft, setDraft] = useState<ScheduleDraft>(emptyDraft);
+	const [draft, setDraft] = useState<ScheduleDraft>(() => emptyScheduleDraft(defaultTimezone()));
+	const [selectedProject, setSelectedProject] = useState("");
 	const [dialogError, setDialogError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [deleting, setDeleting] = useState<Schedule | null>(null);
+	const [history, setHistory] = useState<HistoryState | null>(null);
+
+	const aggregate = !projectKey;
 
 	const load = useCallback(async () => {
 		try {
 			const all = await client.listSchedules();
-			setSchedules(all.filter((item) => item.project_key === projectKey));
+			setSchedules(projectKey ? all.filter((item) => item.project_key === projectKey) : all);
 			setLoadError(null);
 		} catch (caught) {
 			setLoadError(caught instanceof Error ? caught.message : "无法加载计划");
@@ -115,16 +118,44 @@ export function ScheduleSection({
 		void load();
 	}, [load]);
 
+	const projectLabels = useMemo(
+		() => new Map((projects ?? []).map((item) => [item.key, item.alias || item.canonical])),
+		[projects],
+	);
+	const projectOnline = useMemo(
+		() => new Map((projects ?? []).map((item) => [item.key, item.nodes.some((n) => n.online)])),
+		[projects],
+	);
+
+	const onlineOf = (schedule: Schedule): boolean =>
+		aggregate ? (projectOnline.get(schedule.project_key) ?? false) : Boolean(online);
+
 	const openCreate = () => {
-		setDraft(emptyDraft());
+		setDraft(emptyScheduleDraft(defaultTimezone()));
 		setDialogError(null);
+		setSelectedProject(aggregate ? (projects?.length === 1 ? (projects[0]?.key ?? "") : "") : "");
 		setDialog({ kind: "create" });
 	};
 
 	const openEdit = (schedule: Schedule) => {
-		setDraft(draftFromSchedule(schedule));
+		setDraft(scheduleDraftFrom(schedule));
 		setDialogError(null);
 		setDialog({ kind: "edit", schedule });
+	};
+
+	const openHistory = async (schedule: Schedule) => {
+		setHistory({ schedule, runs: [], loading: true, error: null });
+		try {
+			const runs = await client.listScheduleRuns(schedule.id, 20);
+			setHistory({ schedule, runs, loading: false, error: null });
+		} catch (caught) {
+			setHistory({
+				schedule,
+				runs: [],
+				loading: false,
+				error: caught instanceof Error ? caught.message : "无法加载执行记录",
+			});
+		}
 	};
 
 	const submit = async () => {
@@ -134,12 +165,17 @@ export function ScheduleSection({
 			setDialogError(message);
 			return;
 		}
+		const targetProject = projectKey || selectedProject;
+		if (dialog.kind === "create" && !targetProject) {
+			setDialogError("请选择项目");
+			return;
+		}
 		setSaving(true);
 		setDialogError(null);
 		setActionError(null);
 		try {
 			if (dialog.kind === "create") {
-				await client.createSchedule(toScheduleInput(draft, projectKey));
+				await client.createSchedule(toScheduleInput(draft, targetProject));
 			} else if (dialog.schedule) {
 				await client.updateSchedule(dialog.schedule.id, toSchedulePatch(draft));
 			}
@@ -169,20 +205,11 @@ export function ScheduleSection({
 		setBusy(schedule.id);
 		setActionError(null);
 		try {
-			const result = await client.runSchedule(schedule.id);
-			if (result.status === "sent") {
-				// 节点或会话缺失时打开页面只会得到空白会话，宁可留在列表并说明原因。
-				if (result.node_id && result.session_id) {
-					onOpenSession(result.node_id, result.session_id);
-				} else {
-					setActionError("已触发，但没有返回会话");
-				}
-			} else if (result.status === "pending") {
-				setActionError("已排队");
-			} else if (result.status === "skipped") {
-				setActionError(result.error ? `已跳过：${runErrorLabel(result.error)}` : "已跳过");
-			} else {
-				setActionError(result.error || "执行失败");
+			const outcome = runOutcome(await client.runSchedule(schedule.id));
+			if (outcome.open) {
+				onOpenSession(outcome.open.nodeID, outcome.open.sessionID);
+			} else if (outcome.message) {
+				setActionError(outcome.message);
 			}
 			await load();
 		} catch (caught) {
@@ -215,7 +242,9 @@ export function ScheduleSection({
 					新建
 				</Button>
 			</div>
-			{online ? null : <p className="text-xs text-[var(--lework-text-subtle)]">没有在线节点</p>}
+			{aggregate ? null : online ? null : (
+				<p className="text-xs text-[var(--lework-text-subtle)]">没有在线节点</p>
+			)}
 			{actionError ? (
 				<p
 					role="alert"
@@ -242,10 +271,26 @@ export function ScheduleSection({
 							key={schedule.id}
 							className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5 last:border-b-0"
 						>
-							<span className="min-w-24 flex-1 truncate text-xs font-medium">{schedule.name}</span>
+							<button
+								type="button"
+								className="min-w-24 flex-1 truncate text-left text-xs font-medium hover:underline"
+								onClick={() => openEdit(schedule)}
+							>
+								{schedule.name}
+							</button>
+							{aggregate ? (
+								<span className="shrink-0 text-xs text-[var(--lework-text-muted)]">
+									{projectLabels.get(schedule.project_key) ?? schedule.project_key}
+								</span>
+							) : null}
 							<span className="shrink-0 text-xs text-[var(--lework-text-muted)]">
 								{cadenceLabel(schedule)}
 							</span>
+							{schedule.enabled && schedule.next_run_at ? (
+								<span className="shrink-0 text-xs text-[var(--lework-text-subtle)]">
+									下次 {runTime(schedule.next_run_at)}
+								</span>
+							) : null}
 							<span className="shrink-0 text-xs text-[var(--lework-text-subtle)]">
 								{lastRunLabel(schedule.last_run ?? undefined)}
 								{schedule.last_run?.at ? (
@@ -265,13 +310,16 @@ export function ScheduleSection({
 							<Button
 								size="sm"
 								variant="outline"
-								disabled={!online || busy === schedule.id}
+								disabled={!onlineOf(schedule) || busy === schedule.id}
 								onClick={() => void run(schedule)}
 							>
 								立即运行
 							</Button>
 							<Button size="sm" variant="ghost" onClick={() => openEdit(schedule)}>
 								编辑
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => void openHistory(schedule)}>
+								历史
 							</Button>
 							<Button
 								size="sm"
@@ -299,6 +347,26 @@ export function ScheduleSection({
 						<DialogTitle>{dialog?.kind === "edit" ? "编辑计划" : "新建计划"}</DialogTitle>
 					</DialogHeader>
 					<div className="space-y-3">
+						{aggregate ? (
+							<label htmlFor="schedule-project" className="block space-y-1">
+								<span className="text-xs text-[var(--lework-text-muted)]">项目</span>
+								<select
+									id="schedule-project"
+									aria-label="项目"
+									className="lework-select w-full"
+									value={selectedProject}
+									disabled={saving}
+									onChange={(event) => setSelectedProject(event.target.value)}
+								>
+									<option value="">选择项目</option>
+									{(projects ?? []).map((project) => (
+										<option key={project.key} value={project.key}>
+											{project.alias || project.canonical}
+										</option>
+									))}
+								</select>
+							</label>
+						) : null}
 						<label htmlFor="schedule-name" className="block space-y-1">
 							<span className="text-xs text-[var(--lework-text-muted)]">名称</span>
 							<Input
@@ -526,6 +594,66 @@ export function ScheduleSection({
 							删除
 						</Button>
 					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={history !== null}
+				onOpenChange={(open) => {
+					if (!open) setHistory(null);
+				}}
+			>
+				<DialogContent className="max-w-md">
+					<DialogHeader>
+						<DialogTitle>执行记录</DialogTitle>
+					</DialogHeader>
+					<p className="text-xs text-[var(--lework-text-muted)]">{history?.schedule.name}</p>
+					{history?.loading ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">正在加载执行记录…</p>
+					) : history?.error ? (
+						<p
+							role="alert"
+							className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+						>
+							{history.error}
+						</p>
+					) : history && history.runs.length === 0 ? (
+						<p className="text-xs text-[var(--lework-text-subtle)]">还没有执行记录</p>
+					) : (
+						<ul className="max-h-80 space-y-2 overflow-y-auto">
+							{(history?.runs ?? []).map((run, index) => (
+								<li
+									key={run.id ?? `${run.at}-${index}`}
+									className="flex items-start justify-between gap-2 border-b pb-2 text-xs last:border-b-0"
+								>
+									<div className="space-y-0.5">
+										<p className="text-[var(--lework-text-muted)]">
+											<span className="font-medium text-[var(--lework-text)]">
+												{runStatusLabel(run.status)}
+											</span>
+											{triggerLabel(run.trigger) ? ` · ${triggerLabel(run.trigger)}` : ""}
+											{runTime(run.at) ? ` · ${runTime(run.at)}` : ""}
+										</p>
+										{run.error ? (
+											<p className="text-[var(--lework-text-subtle)]">{runErrorLabel(run.error)}</p>
+										) : null}
+									</div>
+									{run.status === "sent" && run.node_id && run.session_id ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => {
+												setHistory(null);
+												onOpenSession(run.node_id ?? "", run.session_id ?? "");
+											}}
+										>
+											打开会话
+										</Button>
+									) : null}
+								</li>
+							))}
+						</ul>
+					)}
 				</DialogContent>
 			</Dialog>
 		</section>

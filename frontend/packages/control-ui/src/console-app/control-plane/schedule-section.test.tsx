@@ -11,6 +11,7 @@ const { mockClient } = vi.hoisted(() => ({
 		updateSchedule: vi.fn(),
 		deleteSchedule: vi.fn(),
 		runSchedule: vi.fn(),
+		listScheduleRuns: vi.fn(),
 	},
 }));
 
@@ -48,6 +49,25 @@ const otherSchedule = {
 	last_run: null,
 };
 
+const projects = [
+	{
+		key: "p1",
+		id: "p1",
+		canonical: "/w/p1",
+		alias: "项目甲",
+		nodes: [{ node_id: "n1", online: true, last_seen: "" }],
+		last_seen: "",
+	},
+	{
+		key: "p2",
+		id: "p2",
+		canonical: "/w/p2",
+		alias: "项目乙",
+		nodes: [{ node_id: "n2", online: false, last_seen: "" }],
+		last_seen: "",
+	},
+];
+
 beforeEach(() => {
 	mockClient.listSchedules.mockResolvedValue([schedule]);
 	mockClient.createSchedule.mockResolvedValue(schedule);
@@ -59,6 +79,24 @@ beforeEach(() => {
 		node_id: "n1",
 		session_id: "s1",
 	});
+	mockClient.listScheduleRuns.mockResolvedValue([
+		{
+			id: 2,
+			trigger: "manual" as const,
+			status: "sent" as const,
+			at: "2026-11-30T13:00:00Z",
+			node_id: "n1",
+			session_id: "s1",
+			error: "",
+		},
+		{
+			id: 1,
+			trigger: "scheduled" as const,
+			status: "skipped" as const,
+			at: "2026-11-29T13:00:00Z",
+			error: "no_target: 没有在线节点",
+		},
+	]);
 });
 
 afterEach(() => {
@@ -182,5 +220,55 @@ describe("ScheduleSection", () => {
 		await waitFor(() => expect(mockClient.deleteSchedule).toHaveBeenCalledWith("sch_1"));
 		expect(await screen.findByText("删不掉")).toBeTruthy();
 		expect(screen.getByText("删除计划")).toBeTruthy();
+	});
+
+	it("汇总模式显示项目名并支持选择项目新建", async () => {
+		mockClient.listSchedules.mockResolvedValue([schedule, otherSchedule]);
+		render(<ScheduleSection projects={projects} onOpenSession={vi.fn()} />);
+		expect(await screen.findByText("日记检查")).toBeTruthy();
+		expect(screen.getByText("别的计划")).toBeTruthy();
+		expect(screen.getByText("项目甲")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "新建" }));
+		fireEvent.change(screen.getByLabelText("项目"), { target: { value: "p2" } });
+		fireEvent.change(screen.getByLabelText("名称"), { target: { value: "新计划" } });
+		fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "跑一下" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() =>
+			expect(mockClient.createSchedule).toHaveBeenCalledWith(
+				expect.objectContaining({ project_key: "p2", name: "新计划" }),
+			),
+		);
+	});
+
+	it("汇总模式未选项目时不提交", async () => {
+		render(<ScheduleSection projects={projects} onOpenSession={vi.fn()} />);
+		fireEvent.click(await screen.findByRole("button", { name: "新建" }));
+		fireEvent.change(screen.getByLabelText("名称"), { target: { value: "新计划" } });
+		fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "跑一下" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		expect(await screen.findByText("请选择项目")).toBeTruthy();
+		expect(mockClient.createSchedule).not.toHaveBeenCalled();
+	});
+
+	it("点计划名直接进入编辑", async () => {
+		render(<ScheduleSection projectKey="p1" online onOpenSession={vi.fn()} />);
+		fireEvent.click(await screen.findByRole("button", { name: "日记检查" }));
+		expect(await screen.findByRole("dialog")).toHaveTextContent("编辑计划");
+	});
+
+	it("历史按计划拉取并在弹窗里展示", async () => {
+		const onOpenSession = vi.fn();
+		render(<ScheduleSection projectKey="p1" online onOpenSession={onOpenSession} />);
+		fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+
+		expect(await screen.findByText(/手动/)).toBeTruthy();
+		expect(screen.getByText(/定时/)).toBeTruthy();
+		expect(screen.getByText("已跳过")).toBeTruthy();
+		expect(screen.getByText("无在线节点")).toBeTruthy();
+		expect(mockClient.listScheduleRuns).toHaveBeenCalledWith("sch_1", 20);
+
+		fireEvent.click(screen.getByRole("button", { name: "打开会话" }));
+		expect(onOpenSession).toHaveBeenCalledWith("n1", "s1");
 	});
 });

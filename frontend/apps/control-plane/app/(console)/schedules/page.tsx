@@ -1,7 +1,14 @@
 "use client";
 
-import { SchedulesView } from "@lework/control-ui";
+import { consoleSessionPath, SchedulesView } from "@lework/control-ui";
+import { useRouter } from "next/navigation";
 
 export default function SchedulesPage() {
-	return <SchedulesView />;
+	const router = useRouter();
+
+	return (
+		<SchedulesView
+			onOpenSession={(nodeID, sessionID) => router.push(consoleSessionPath(nodeID, sessionID))}
+		/>
+	);
 }
