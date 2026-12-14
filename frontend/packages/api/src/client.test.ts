@@ -820,6 +820,24 @@ describe("usage endpoints", () => {
 		expect(path).not.toContain("node=");
 	});
 
+	it("sessions 的分页与过滤共用一个查询串", async () => {
+		stubFetch(new Response("{}", { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.listUsageSessions({
+			from: "2026-12-06T00:00:00Z",
+			to: "2026-12-14T00:00:00Z",
+			tz: "Asia/Shanghai",
+			limit: 50,
+			order: "activity",
+		});
+		const path = fetchMock.mock.calls[0]?.[0] as string;
+		expect(path).toContain("tz=Asia%2FShanghai");
+		expect(path).toContain("limit=50");
+		expect(path).toContain("order=activity");
+		// 第二个 ? 会把 tz 变成 "Asia/Shanghai?limit=..."，服务端报 unknown time zone。
+		expect(path.match(/\?/g)).toHaveLength(1);
+	});
+
 	it("sends verification input as JSON", async () => {
 		stubFetch(new Response("{}", { status: 200 }));
 		const api = createApiClient();

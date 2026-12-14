@@ -240,7 +240,8 @@ function query(values: Record<string, string | number | undefined>): string {
 }
 
 // usageParams 只编码真正给出的过滤条件；空字符串一律忽略。
-function usageParams(input: Partial<UsageQuery>): string {
+// 分页参数与过滤共用同一个 query()，否则会拼出第二个 `?`，tz 会被吃掉。
+function usageParams(input: Partial<UsageSessionsQuery>): string {
 	const bool = (value: boolean | undefined) =>
 		value === undefined ? undefined : value ? "true" : "false";
 	return query({
@@ -254,12 +255,10 @@ function usageParams(input: Partial<UsageQuery>): string {
 		model: input.model,
 		include_children: bool(input.include_children),
 		include_copied: bool(input.include_copied),
+		offset: input.offset,
+		limit: input.limit,
+		order: input.order,
 	});
-}
-
-// pageParams 是列表端点自己的分页参数；order 与游标都复用同一套编码。
-function pageParams(offset?: number, limit?: number, order?: string): string {
-	return query({ offset, limit, order });
 }
 
 export function createApiClient(ctx: RequestContext = {}): ApiClient {
@@ -634,9 +633,7 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 		getUsageSummary: (query) => request<UsageSummary>(`/api/usage/summary${usageParams(query)}`),
 
 		listUsageSessions: (query) =>
-			request<UsageSessionList>(
-				`/api/usage/sessions${usageParams(query)}${pageParams(query.offset, query.limit, query.order)}`,
-			),
+			request<UsageSessionList>(`/api/usage/sessions${usageParams(query)}`),
 
 		getUsageSession: (node, session, options) =>
 			request<UsageSessionDetail>(
