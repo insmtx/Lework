@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+	countAxis,
 	dayLabel,
+	durationAxis,
 	formatCosts,
 	formatDuration,
 	formatDurationLive,
+	formatDurationTick,
 	formatTokens,
+	sharePercent,
 	usageRange,
 } from "./format";
 
@@ -22,6 +26,28 @@ describe("mobile usage formatting", () => {
 		expect(formatDurationLive(3_200)).toBe("3.2s");
 		expect(formatDurationLive(125_000)).toBe("2m5s");
 		expect(formatDurationLive(3 * 3_600_000 + 42 * 60_000 + 8_000)).toBe("3h42m8s");
+	});
+
+	it("formats compact axis ticks", () => {
+		expect(formatDurationTick(0)).toBe("0");
+		expect(formatDurationTick(42_000)).toBe("42s");
+		expect(formatDurationTick(125_000)).toBe("2.1m");
+		expect(formatDurationTick(3_600_000)).toBe("1h");
+	});
+
+	it("computes integer shares and guards zero totals", () => {
+		expect(sharePercent(25, 100)).toBe(25);
+		expect(sharePercent(1, 3)).toBe(33);
+		expect(sharePercent(1, 0)).toBe(0);
+	});
+
+	it("builds readable axis ticks", () => {
+		expect(durationAxis(3_600_000)).toEqual({
+			maxValue: 3_600_000,
+			labels: ["0", "15m", "30m", "45m", "1h"],
+		});
+		expect(countAxis(6)).toEqual({ maxValue: 8, labels: ["0", "2", "4", "6", "8"] });
+		expect(countAxis(1)).toEqual({ maxValue: 1, labels: ["0", "1"] });
 	});
 
 	it("keeps currencies separate", () => {

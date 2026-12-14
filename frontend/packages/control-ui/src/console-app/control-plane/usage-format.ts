@@ -62,6 +62,28 @@ export function formatDurationLive(ms: number): string {
 	return `${seconds}s`;
 }
 
+/**
+ * formatDurationTick 给坐标轴用更短的时长刻度，2h42m 会挤坏窄轴。
+ */
+export function formatDurationTick(ms: number): string {
+	if (!Number.isFinite(ms) || ms <= 0) return "0";
+	const total = ms / 1000;
+	if (total >= 3600) return `${trimTick(total / 3600)}h`;
+	if (total >= 60) return `${trimTick(total / 60)}m`;
+	return `${trimTick(total)}s`;
+}
+
+function trimTick(value: number): string {
+	const rounded = Math.round(value * 10) / 10;
+	return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** sharePercent 返回整数占比；总量为 0 时不显示百分比而不是算出 NaN。 */
+export function sharePercent(value: number, total: number): number {
+	if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) return 0;
+	return Math.round((value / total) * 100);
+}
+
 /** formatTokens 用 k/M 缩写，避免数字把卡片撑破。 */
 export function formatTokens(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0";

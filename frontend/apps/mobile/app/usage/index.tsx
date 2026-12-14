@@ -3,7 +3,16 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { MessageSquare } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+	Pressable,
+	RefreshControl,
+	ScrollView,
+	StyleSheet,
+	Text,
+	useWindowDimensions,
+	View,
+} from "react-native";
+import { BarChart } from "react-native-gifted-charts";
 
 import { usageSessionRoute } from "../../src/config";
 import { projectDisplayName } from "../../src/projects/model";
@@ -11,10 +20,13 @@ import type { Theme } from "../../src/theme/theme";
 import { useTheme, useThemedStyles } from "../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../src/ui/app-shell-context";
 import {
+	countAxis,
 	dayLabel,
+	durationAxis,
 	formatCosts,
 	formatDuration,
 	formatTokens,
+	sharePercent,
 	type UsagePreset,
 	usageRange,
 } from "../../src/usage/format";
@@ -24,6 +36,13 @@ const presets: Array<{ key: UsagePreset; label: string }> = [
 	{ key: "today", label: "今天" },
 	{ key: "7d", label: "7天" },
 	{ key: "30d", label: "30天" },
+];
+
+type TrendMetric = "runtime" | "turns";
+
+const trendMetrics: Array<{ key: TrendMetric; label: string }> = [
+	{ key: "runtime", label: "运行时长" },
+	{ key: "turns", label: "轮次" },
 ];
 
 /**
@@ -36,6 +55,7 @@ export default function UsageScreen() {
 	const styles = useThemedStyles(createStyles);
 	const { settings, settingsLoading, projects: projectState } = useAppShell();
 	const [preset, setPreset] = useState<UsagePreset>("7d");
+	const [metric, setMetric] = useState<TrendMetric>("runtime");
 	const overview = useUsageOverview(settings, preset);
 
 	const totals = overview.summary?.totals;
@@ -108,22 +128,36 @@ export default function UsageScreen() {
 				</LinearGradient>
 			) : null}
 
-			{daily.some((bucket) => bucket.runtime_ms > 0) ? (
+			{daily.some((bucket) => bucket.runtime_ms > 0 || bucket.turns > 0) ? (
 				<View style={styles.card}>
 					<View style={styles.cardHeader}>
-						<Text style={styles.cardTitle}>每日运行</Text>
-						<Text style={styles.cardHint}>
-							峰值 {formatDuration(Math.max(...daily.map((bucket) => bucket.runtime_ms)))}
-						</Text>
+						<Text style={styles.cardTitle}>每日趋势</Text>
+						<View style={styles.metricSwitch}>
+							{trendMetrics.map((item) => (
+								<Pressable
+									key={item.key}
+									style={[styles.metricOption, metric === item.key && styles.metricOptionActive]}
+									accessibilityRole="button"
+									accessibilityState={{ selected: metric === item.key }}
+									onPress={() => setMetric(item.key)}
+								>
+									<Text
+										style={[styles.metricLabel, metric === item.key && styles.metricLabelActive]}
+									>
+										{item.label}
+									</Text>
+								</Pressable>
+							))}
+						</View>
 					</View>
-					<TrendBars buckets={daily} />
+					<TrendChart key={preset} buckets={daily} metric={metric} />
 				</View>
 			) : null}
 
 			{buckets.length > 0 ? (
 				<View style={styles.card}>
 					<Text style={styles.cardTitle}>项目</Text>
-					<RankingBars buckets={buckets.slice(0, 8)} labels={projectNames} />
+					<RankingBars buckets={buckets} labels={projectNames} />
 				</View>
 			) : null}
 
@@ -174,37 +208,76 @@ function HeroMetric({ label, value }: { label: string; value: string }) {
 	);
 }
 
-function TrendBars({ buckets }: { buckets: Array<{ key: string; runtime_ms: number }> }) {
+function TrendChart({ buckets, metric }: { buckets: UsageBucket[]; metric: TrendMetric }) {
 	const styles = useThemedStyles(createStyles);
-	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
+	const theme = useTheme();
+	const { width } = useWindowDimensions();
+	const [selected, setSelected] = useState<number | null>(null);
+
+	const runtime = metric === "runtime";
+	const values = buckets.map((bucket) => (runtime ? bucket.runtime_ms : bucket.turns));
+	const peak = Math.max(...values, 0);
+	const axis = runtime ? durationAxis(peak) : countAxis(peak);
+	const chartWidth = Math.max(width - 60, 240);
+	const gap = 4;
+	// 宽度要扣掉 Y 轴标签和首尾留白，否则 30 天柱子会挤出卡片。
+	const barWidth = Math.max(
+		4,
+		Math.floor((chartWidth - 44 - 12 - gap * (buckets.length - 1)) / buckets.length),
+	);
 	const tickEvery = buckets.length > 10 ? 7 : 1;
+	const selectedBucket = selected === null ? undefined : buckets[selected];
+
 	return (
-		<View style={styles.chart}>
-			{buckets.map((bucket, index) => {
-				const showTick = index === 0 || index === buckets.length - 1 || index % tickEvery === 0;
-				return (
-					<View key={bucket.key} style={styles.chartCol}>
-						<View style={styles.chartTrack}>
-							<View
-								style={[styles.chartBar, { height: Math.max((bucket.runtime_ms / max) * 64, 3) }]}
-							/>
-						</View>
-						<Text style={styles.chartLabel} numberOfLines={1}>
-							{showTick ? dayLabel(bucket.key) : ""}
-						</Text>
-					</View>
-				);
-			})}
+		<View style={styles.chartWrap}>
+			<BarChart
+				data={buckets.map((bucket, index) => ({
+					value: values[index] ?? 0,
+					label:
+						index === 0 || index === buckets.length - 1 || index % tickEvery === 0
+							? dayLabel(bucket.key)
+							: "",
+					frontColor: theme.colors.accent,
+					onPress: () => setSelected(index === selected ? null : index),
+				}))}
+				width={chartWidth}
+				height={140}
+				barWidth={barWidth}
+				spacing={gap}
+				initialSpacing={6}
+				endSpacing={6}
+				noOfSections={axis.labels.length - 1}
+				maxValue={axis.maxValue}
+				yAxisLabelTexts={axis.labels}
+				yAxisLabelWidth={44}
+				yAxisTextStyle={styles.chartAxisText}
+				xAxisLabelTextStyle={styles.chartAxisText}
+				xAxisThickness={1}
+				yAxisThickness={0}
+				xAxisColor={theme.colors.borderSubtle}
+				rulesColor={theme.colors.borderSubtle}
+				barBorderRadius={4}
+				disableScroll
+			/>
+			<Text style={styles.chartReadout} numberOfLines={2}>
+				{selectedBucket
+					? `${dayLabel(selectedBucket.key)} · ${formatDuration(selectedBucket.runtime_ms)} · ${selectedBucket.turns} 轮`
+					: `峰值 ${runtime ? formatDuration(peak) : `${peak} 轮`} · 点按柱子查看单日`}
+			</Text>
 		</View>
 	);
 }
 
 function RankingBars({ buckets, labels }: { buckets: UsageBucket[]; labels: Map<string, string> }) {
 	const styles = useThemedStyles(createStyles);
-	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
+	const visible = [...buckets]
+		.sort((left, right) => right.runtime_ms - left.runtime_ms)
+		.slice(0, 8);
+	const total = buckets.reduce((sum, bucket) => sum + bucket.runtime_ms, 0);
+	const max = Math.max(...visible.map((bucket) => bucket.runtime_ms), 1);
 	return (
 		<View style={styles.ranking}>
-			{buckets.map((bucket) => (
+			{visible.map((bucket) => (
 				<View key={bucket.key} style={styles.rankRow}>
 					<View style={styles.rankTop}>
 						<Text style={styles.rankLabel} numberOfLines={1}>
@@ -221,7 +294,8 @@ function RankingBars({ buckets, labels }: { buckets: UsageBucket[]; labels: Map<
 						/>
 					</View>
 					<Text style={styles.rankMeta}>
-						{bucket.turns} 轮 · {formatCosts(bucket.costs)}
+						{sharePercent(bucket.runtime_ms, total)}% · {bucket.turns} 轮 ·{" "}
+						{formatCosts(bucket.costs)}
 					</Text>
 				</View>
 			))}
@@ -284,14 +358,25 @@ function createStyles(theme: Theme) {
 			padding: 14,
 			gap: 10,
 		},
-		cardHeader: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+		cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 		cardTitle: { fontSize: 13, fontWeight: "600", color: colors.textStrong },
 		cardHint: { fontSize: 11, color: colors.textSubtle },
-		chart: { flexDirection: "row", alignItems: "flex-end", gap: 3, marginTop: 4 },
-		chartCol: { flex: 1, alignItems: "center", gap: 4 },
-		chartTrack: { width: "100%", height: 64, justifyContent: "flex-end" },
-		chartBar: { width: "100%", borderRadius: 999, backgroundColor: colors.accent, opacity: 0.9 },
-		chartLabel: { fontSize: 9, color: colors.textSubtle },
+		metricSwitch: {
+			flexDirection: "row",
+			gap: 2,
+			padding: 2,
+			borderRadius: 999,
+			borderWidth: 1,
+			borderColor: colors.border,
+			backgroundColor: colors.surface,
+		},
+		metricOption: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+		metricOptionActive: { backgroundColor: colors.action },
+		metricLabel: { fontSize: 11, color: colors.textSecondary },
+		metricLabelActive: { color: colors.onAccent, fontWeight: "600" },
+		chartWrap: { marginTop: 2, gap: 6 },
+		chartReadout: { fontSize: 10, color: colors.textMuted },
+		chartAxisText: { fontSize: 9, color: colors.textSubtle },
 		ranking: { gap: 10, marginTop: 2 },
 		rankRow: { gap: 4 },
 		rankTop: {

@@ -19,6 +19,7 @@
 		"@xterm/addon-fit": "^0.11.0",
 		"@xterm/xterm": "^6.0.0",
 		"lucide-react": "catalog:",
+		"recharts": "^2.15.0",
 		"sonner": "^2.0.7"
 	},
 	"peerDependencies": {

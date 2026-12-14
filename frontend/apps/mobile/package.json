@@ -37,6 +37,7 @@
 		"lucide-react-native": "^1.89.0",
 		"react": "19.3.0",
 		"react-native": "0.88.1",
+		"react-native-gifted-charts": "^1.4.83",
 		"react-native-image-viewing": "^0.2.2",
 		"react-native-markdown-display": "^7.0.2",
 		"react-native-safe-area-context": "~5.11.1",

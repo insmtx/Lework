@@ -4,7 +4,9 @@ import {
 	formatCosts,
 	formatDuration,
 	formatDurationLive,
+	formatDurationTick,
 	formatTokens,
+	sharePercent,
 	usageRange,
 } from "./usage-format";
 
@@ -35,6 +37,19 @@ describe("usage formatting", () => {
 			]),
 		).toBe("€1.00 + $2.00");
 		expect(formatCosts([{ currency: "CHF", micros: 500_000 }])).toBe("0.50 CHF");
+	});
+
+	it("formats compact axis ticks", () => {
+		expect(formatDurationTick(0)).toBe("0");
+		expect(formatDurationTick(42_000)).toBe("42s");
+		expect(formatDurationTick(125_000)).toBe("2.1m");
+		expect(formatDurationTick(3_600_000)).toBe("1h");
+	});
+
+	it("computes integer shares and guards zero totals", () => {
+		expect(sharePercent(25, 100)).toBe(25);
+		expect(sharePercent(1, 3)).toBe(33);
+		expect(sharePercent(1, 0)).toBe(0);
 	});
 
 	it("abbreviates tokens", () => {

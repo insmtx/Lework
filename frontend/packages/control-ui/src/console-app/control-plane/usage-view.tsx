@@ -11,17 +11,21 @@ import type {
 	UsageVerifyReport,
 } from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@lework/ui/components/ui/chart";
 import { cn } from "@lework/ui/lib/utils";
 import { Activity, ChevronDown, MessageSquare, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import {
 	dayLabel,
 	formatCosts,
 	formatDuration,
+	formatDurationTick,
 	formatTokens,
 	localTimezone,
+	sharePercent,
 	type UsagePreset,
 	usageRange,
 } from "./usage-format";
@@ -30,6 +34,13 @@ const presets: Array<{ key: UsagePreset; label: string }> = [
 	{ key: "today", label: "今天" },
 	{ key: "7d", label: "7天" },
 	{ key: "30d", label: "30天" },
+];
+
+type TrendMetric = "runtime" | "turns";
+
+const trendMetrics: Array<{ key: TrendMetric; label: string }> = [
+	{ key: "runtime", label: "运行时长" },
+	{ key: "turns", label: "轮次" },
 ];
 
 const groupOptions = [
@@ -64,6 +75,7 @@ export function UsageView() {
 	const { client } = useControlApi();
 	const [preset, setPreset] = useState<UsagePreset>("7d");
 	const [groupBy, setGroupBy] = useState<GroupBy>("project");
+	const [metric, setMetric] = useState<TrendMetric>("runtime");
 	const [nodeFilter, setNodeFilter] = useState("");
 	const [projectFilter, setProjectFilter] = useState("");
 	const [summary, setSummary] = useState<UsageSummary | null>(null);
@@ -131,7 +143,9 @@ export function UsageView() {
 		[projects],
 	);
 	const nodeNames = useMemo(() => new Map(nodes.map((node) => [node.id, node.name])), [nodes]);
-	const hasTrend = Boolean(daily?.buckets.some((bucket) => bucket.runtime_ms > 0));
+	const hasTrend = Boolean(
+		daily?.buckets.some((bucket) => bucket.runtime_ms > 0 || bucket.turns > 0),
+	);
 
 	const loadDetail = async (nodeID: string, sessionID: string) => {
 		try {
@@ -278,7 +292,9 @@ export function UsageView() {
 						<div
 							className={cn("grid gap-4", hasTrend && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
 						>
-							{daily && hasTrend ? <DailyTrend buckets={daily.buckets} /> : null}
+							{daily && hasTrend ? (
+								<DailyTrend buckets={daily.buckets} metric={metric} onMetricChange={setMetric} />
+							) : null}
 							<Ranking
 								buckets={summary.buckets}
 								groupBy={groupBy}
@@ -530,41 +546,110 @@ function HeroMetric({ label, value }: { label: string; value: string }) {
 	);
 }
 
-function DailyTrend({ buckets }: { buckets: UsageBucket[] }) {
-	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
-	// 30 天全标会挤成一团，只在首日、每周和末日留刻度。
-	const tickEvery = buckets.length > 10 ? 7 : 1;
+function DailyTrend({
+	buckets,
+	metric,
+	onMetricChange,
+}: {
+	buckets: UsageBucket[];
+	metric: TrendMetric;
+	onMetricChange: (metric: TrendMetric) => void;
+}) {
+	const values = buckets.map((bucket) => (metric === "runtime" ? bucket.runtime_ms : bucket.turns));
+	const peak = Math.max(...values, 0);
+	const metricLabel = metric === "runtime" ? "运行时长" : "轮次";
+	const format = (value: number) =>
+		metric === "runtime" ? formatDuration(value) : `${Math.round(value)} 轮`;
+	const data = buckets.map((bucket, index) => ({
+		label: dayLabel(bucket.key),
+		value: values[index] ?? 0,
+	}));
+
 	return (
 		<section className="lework-card p-4">
-			<div className="flex items-baseline justify-between">
-				<h2 className="lework-card-title">每日运行时长</h2>
-				<span className="text-xs text-[var(--lework-text-subtle)]">
-					单日峰值 {formatDuration(max)}
-				</span>
-			</div>
-			<div className="mt-5 flex items-end gap-1">
-				{buckets.map((bucket, index) => {
-					const showTick = index === 0 || index === buckets.length - 1 || index % tickEvery === 0;
-					const percent = Math.max((bucket.runtime_ms / max) * 100, 2);
-					return (
-						<div
-							key={bucket.key}
-							className="group flex min-w-0 flex-1 flex-col items-center gap-1.5"
-							title={`${dayLabel(bucket.key)}：${formatDuration(bucket.runtime_ms)}`}
+			<div className="flex flex-wrap items-start justify-between gap-2">
+				<div>
+					<h2 className="lework-card-title">每日趋势</h2>
+					<p className="mt-0.5 text-xs text-[var(--lework-text-subtle)]">峰值 {format(peak)}</p>
+				</div>
+				<div className="flex items-center gap-1 rounded-full border border-[var(--lework-control-border)] bg-[var(--lework-surface)] p-0.5">
+					{trendMetrics.map((item) => (
+						<Button
+							key={item.key}
+							size="sm"
+							variant={metric === item.key ? "default" : "ghost"}
+							className={cn(
+								"h-7 rounded-full px-3",
+								metric !== item.key && "text-[var(--lework-text-muted)]",
+							)}
+							onClick={() => onMetricChange(item.key)}
 						>
-							<div className="flex h-28 w-full items-end">
-								<div
-									className="w-full rounded-full transition-opacity group-hover:opacity-80"
-									style={{ height: `${percent}%`, background: barFill }}
-								/>
-							</div>
-							<span className="h-3 text-[10px] tabular-nums text-[var(--lework-text-subtle)]">
-								{showTick ? dayLabel(bucket.key) : ""}
-							</span>
-						</div>
-					);
-				})}
+							{item.label}
+						</Button>
+					))}
+				</div>
 			</div>
+			<ChartContainer
+				config={{ value: { label: metricLabel, color: "var(--lework-primary)" } }}
+				className="mt-3 aspect-auto h-56 w-full"
+			>
+				<AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+					<defs>
+						<linearGradient id="usage-trend-fill" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stopColor="var(--lework-primary)" stopOpacity={0.26} />
+							<stop offset="100%" stopColor="var(--lework-primary)" stopOpacity={0.02} />
+						</linearGradient>
+					</defs>
+					<CartesianGrid vertical={false} strokeDasharray="4 4" />
+					<XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} tickMargin={8} />
+					<YAxis
+						tickLine={false}
+						axisLine={false}
+						width={44}
+						allowDecimals={false}
+						tickFormatter={(value) =>
+							metric === "runtime" ? formatDurationTick(value) : String(Math.round(value))
+						}
+					/>
+					<ChartTooltip
+						content={<ChartTooltipContent formatter={(value) => format(Number(value))} />}
+					/>
+					<Area
+						type="monotone"
+						dataKey="value"
+						name={metricLabel}
+						stroke="var(--lework-primary)"
+						strokeWidth={2}
+						fill="url(#usage-trend-fill)"
+					/>
+				</AreaChart>
+			</ChartContainer>
+			<details className="mt-2 text-xs text-[var(--lework-text-muted)]">
+				<summary className="cursor-pointer select-none">查看数据</summary>
+				<div className="mt-2 overflow-x-auto rounded-lg border border-[var(--lework-chat-border)]">
+					<table className="w-full text-left text-xs">
+						<thead className="text-[var(--lework-text-subtle)]">
+							<tr className="border-b border-[var(--lework-chat-border)]">
+								<th className="px-3 py-1.5 font-medium">日期</th>
+								<th className="px-3 py-1.5 font-medium">运行时长</th>
+								<th className="px-3 py-1.5 font-medium">轮次</th>
+							</tr>
+						</thead>
+						<tbody>
+							{buckets.map((bucket) => (
+								<tr
+									key={bucket.key}
+									className="border-t border-[var(--lework-chat-border)] first:border-t-0"
+								>
+									<td className="px-3 py-1.5">{dayLabel(bucket.key)}</td>
+									<td className="px-3 py-1.5 tabular-nums">{formatDuration(bucket.runtime_ms)}</td>
+									<td className="px-3 py-1.5 tabular-nums">{bucket.turns}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</details>
 		</section>
 	);
 }
@@ -580,9 +665,12 @@ function Ranking({
 	nodeNames: Map<string, string>;
 	projectLabels: Map<string, string>;
 }) {
+	const total = buckets.reduce((sum, bucket) => sum + bucket.runtime_ms, 0);
 	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
 	const title = groupBy === "node" ? "节点排行" : groupBy === "model" ? "模型排行" : "项目排行";
-	const visible = buckets.slice(0, 8);
+	const visible = [...buckets]
+		.sort((left, right) => right.runtime_ms - left.runtime_ms)
+		.slice(0, 8);
 	return (
 		<section className="lework-card p-4">
 			<div className="flex items-baseline justify-between">
@@ -613,7 +701,8 @@ function Ranking({
 								/>
 							</div>
 							<p className="mt-1 text-[10px] text-[var(--lework-text-subtle)]">
-								{bucket.turns} 轮 · {bucket.costs.length > 0 ? formatCosts(bucket.costs) : "—"}
+								{sharePercent(bucket.runtime_ms, total)}% · {bucket.turns} 轮 ·{" "}
+								{bucket.costs.length > 0 ? formatCosts(bucket.costs) : "—"}
 							</p>
 						</div>
 					))}

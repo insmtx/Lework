@@ -60,6 +60,59 @@ export function formatDurationLive(ms: number): string {
 	return `${seconds}s`;
 }
 
+/** formatDurationTick 给坐标轴用更短的时长刻度。 */
+export function formatDurationTick(ms: number): string {
+	if (!Number.isFinite(ms) || ms <= 0) return "0";
+	const total = ms / 1000;
+	if (total >= 3600) return `${trimTick(total / 3600)}h`;
+	if (total >= 60) return `${trimTick(total / 60)}m`;
+	return `${trimTick(total)}s`;
+}
+
+function trimTick(value: number): string {
+	const rounded = Math.round(value * 10) / 10;
+	return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** sharePercent 返回整数占比；总量为 0 时返回 0。 */
+export function sharePercent(value: number, total: number): number {
+	if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) return 0;
+	return Math.round((value / total) * 100);
+}
+
+/**
+ * durationAxis 把峰值抬到整段时长，避免坐标轴出现 27m、1.4h 这类刻度。
+ */
+export function durationAxis(maxMs: number, sections = 4): { maxValue: number; labels: string[] } {
+	const steps = [
+		1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000, 300_000, 600_000, 900_000, 1_800_000,
+		3_600_000, 7_200_000, 10_800_000, 21_600_000, 43_200_000, 86_400_000,
+	];
+	const raw = Math.max(maxMs, 1) / sections;
+	const step =
+		steps.find((candidate) => candidate >= raw) ?? Math.ceil(raw / 86_400_000) * 86_400_000;
+	const top = step * sections;
+	return axisOf(top, sections, formatDurationTick);
+}
+
+/** countAxis 给轮次坐标轴取整数刻度；峰值很小时自动减少分段。 */
+export function countAxis(max: number, sections = 4): { maxValue: number; labels: string[] } {
+	const safeSections = Math.max(1, Math.min(sections, Math.ceil(max)));
+	const top = Math.ceil(Math.max(max, 1) / safeSections) * safeSections;
+	return axisOf(top, safeSections, (value) => String(Math.round(value)));
+}
+
+function axisOf(
+	top: number,
+	sections: number,
+	format: (value: number) => string,
+): { maxValue: number; labels: string[] } {
+	return {
+		maxValue: top,
+		labels: Array.from({ length: sections + 1 }, (_, index) => format((top * index) / sections)),
+	};
+}
+
 /** formatTokens 用 k/M 缩写。 */
 export function formatTokens(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0";

@@ -6,6 +6,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ControlApiProvider } from "../../context";
 import { UsageView } from "./usage-view";
 
+// recharts 的 ResponsiveContainer 依赖 ResizeObserver，jsdom 没有实现。
+if (typeof globalThis.ResizeObserver === "undefined") {
+	(globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = class {
+		// recharts 在测试里不需要真正观察尺寸，空实现足够。
+		observe() {
+			return undefined;
+		}
+		unobserve() {
+			return undefined;
+		}
+		disconnect() {
+			return undefined;
+		}
+	} as unknown as typeof ResizeObserver;
+}
+
 const summary: UsageSummary = {
 	range: { from: "2026-12-06T00:00:00Z", to: "2026-12-14T00:00:00Z", tz: "UTC" },
 	totals: {
