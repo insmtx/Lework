@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -157,8 +158,13 @@ func (a *API) parseUsageQuery(w http.ResponseWriter, r *http.Request) (usageQuer
 	out.from, out.to = from, to
 
 	out.loc = time.UTC
-	if tz := q.Get("tz"); tz != "" {
+	if tz := strings.TrimSpace(q.Get("tz")); tz != "" {
 		loc, err := time.LoadLocation(tz)
+		if err != nil {
+			// 部分设备（如 Hermes）上报的是 GMT+08:00 这类固定偏移，不是 IANA
+			// 名称；偏移本身足够分桶，退到 FixedZone 而不是整页 400。
+			loc, err = fixedZone(tz)
+		}
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, "invalid_tz", "unknown time zone")
 			return out, false
@@ -214,6 +220,38 @@ func (a *API) parseUsageQuery(w http.ResponseWriter, r *http.Request) (usageQuer
 		}
 	}
 	return out, true
+}
+
+// fixedZone 解析设备上报的固定偏移时区，如 GMT+8、UTC+08:00、+0800。
+// 这类值不是 IANA 名称，但偏移足以让用量按用户本地日期分桶。
+func fixedZone(tz string) (*time.Location, error) {
+	body := strings.TrimPrefix(strings.TrimPrefix(strings.ToUpper(tz), "GMT"), "UTC")
+	if body == "" || (body[0] != '+' && body[0] != '-') {
+		return nil, errors.New("not a fixed-offset zone")
+	}
+	sign := 1
+	if body[0] == '-' {
+		sign = -1
+	}
+	digits := strings.ReplaceAll(body[1:], ":", "")
+	switch len(digits) {
+	case 1:
+		digits = "0" + digits + "00"
+	case 2:
+		digits += "00"
+	case 4:
+	default:
+		return nil, errors.New("invalid offset")
+	}
+	hours, err := strconv.Atoi(digits[:2])
+	if err != nil {
+		return nil, err
+	}
+	minutes, err := strconv.Atoi(digits[2:])
+	if err != nil || hours > 23 || minutes > 59 {
+		return nil, errors.New("invalid offset")
+	}
+	return time.FixedZone(tz, sign*(hours*3600+minutes*60)), nil
 }
 
 func parseBoolParam(raw string) (bool, bool) {

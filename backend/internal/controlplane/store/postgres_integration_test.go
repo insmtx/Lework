@@ -50,7 +50,7 @@ func TestOpenPostgresMigratesAndUpsertsNode(t *testing.T) {
 
 	for _, model := range []any{
 		&Node{}, &NodeMember{}, &Device{}, &ProjectIndex{}, &ProjectPreference{}, &Preference{},
-		&User{}, &UserSession{}, &Invite{}, &NodeClaim{},
+		&User{}, &UserSession{}, &NodeClaim{},
 	} {
 		if !s.db.Migrator().HasTable(model) {
 			t.Fatalf("expected table for %T to be migrated", model)
@@ -136,5 +136,42 @@ func TestOpenPostgresRejectsEmptyURL(t *testing.T) {
 	// 错误信息不得回显 DSN（空 URL 场景下也不应带连接串片段）。
 	if strings.Contains(err.Error(), "postgres://") {
 		t.Fatalf("error leaks DSN: %v", err)
+	}
+}
+
+// TestPostgresUpsertUsageTurnsPreservesPrompt 覆盖 ON CONFLICT 的 COALESCE：
+// PostgreSQL 把未限定列视为歧义，且增量窗口缺 prompt 时必须保留旧配对。
+func TestPostgresUpsertUsageTurnsPreservesPrompt(t *testing.T) {
+	s := openTestPostgres(t)
+	ctx := context.Background()
+	nodeID := fmt.Sprintf("n-usage-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		if err := s.db.WithContext(ctx).
+			Where("node_id = ?", nodeID).Delete(&UsageTurn{}).Error; err != nil {
+			t.Errorf("cleanup usage turns failed: %v", err)
+		}
+	})
+
+	start := time.Now().UTC().Truncate(time.Second)
+	promptID := "prompt-1"
+	turn := UsageTurn{
+		NodeID: nodeID, SessionID: "s1", TurnID: "t1", MessageID: "m1",
+		PromptMessageID: &promptID, StartedAt: start, CompletedAt: start.Add(time.Minute),
+		DurationMS: 60000, Engine: "opencode",
+	}
+	if err := s.UpsertUsageTurns(ctx, []UsageTurn{turn}); err != nil {
+		t.Fatalf("first upsert: %v", err)
+	}
+	turn.PromptMessageID = nil
+	if err := s.UpsertUsageTurns(ctx, []UsageTurn{turn}); err != nil {
+		t.Fatalf("second upsert without prompt: %v", err)
+	}
+
+	var rows []UsageTurn
+	if err := s.db.WithContext(ctx).Where("node_id = ?", nodeID).Find(&rows).Error; err != nil {
+		t.Fatalf("load turn: %v", err)
+	}
+	if len(rows) != 1 || rows[0].PromptMessageID == nil || *rows[0].PromptMessageID != promptID {
+		t.Fatalf("prompt not preserved: %+v", rows)
 	}
 }

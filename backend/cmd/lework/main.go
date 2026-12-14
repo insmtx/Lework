@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	// 发布物是裸二进制：Windows 与精简容器没有 zoneinfo，用量页按 IANA 时区
+	// 分桶时 LoadLocation 会失败并报 unknown time zone；内嵌 tzdata 消除该依赖。
+	_ "time/tzdata"
 )
 
 func main() {

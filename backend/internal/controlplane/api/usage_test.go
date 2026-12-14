@@ -213,3 +213,40 @@ func seedOnlyNode(t *testing.T, env *testEnv, name string) store.Node {
 	}
 	return rec
 }
+
+// TestUsageSummaryAcceptsFixedOffsetTimezone 覆盖设备上报 GMT+08:00 这类非
+// IANA 时区的场景：接口按偏移分桶，而不是整页报 unknown time zone。
+func TestUsageSummaryAcceptsFixedOffsetTimezone(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC), 1000)
+
+	query := "/api/usage/summary?group_by=day&tz=" + url.QueryEscape("GMT+08:00") + "&" + usageRange()
+	rec := env.do(http.MethodGet, query, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Range struct {
+			TZ string `json:"tz"`
+		} `json:"range"`
+		Buckets []struct {
+			Key string `json:"key"`
+		} `json:"buckets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Range.TZ != "GMT+08:00" {
+		t.Fatalf("tz = %q, want GMT+08:00", body.Range.TZ)
+	}
+	// 17:00Z 在 +08 是次日 01:00，必须落到 12-13 这一桶。
+	if len(body.Buckets) != 1 || body.Buckets[0].Key != "2026-12-13" {
+		t.Fatalf("buckets = %+v", body.Buckets)
+	}
+
+	bad := env.do(http.MethodGet, "/api/usage/summary?tz="+url.QueryEscape("Mars/Olympus")+"&"+usageRange(), "")
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid tz status = %d: %s", bad.Code, bad.Body.String())
+	}
+}
