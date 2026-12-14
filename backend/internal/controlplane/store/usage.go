@@ -228,13 +228,20 @@ func (s *Store) UpsertUsageTurns(ctx context.Context, rows []UsageTurn) error {
 		}
 		assignments = append(assignments, assignment)
 	}
-	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "node_id"}, {Name: "session_id"}, {Name: "turn_id"},
-		},
-		DoUpdates: assignments,
-	}).Create(&deduped).Error; err != nil {
-		return fmt.Errorf("upsert usage turns: %w", err)
+	// PostgreSQL 单条语句最多 65535 个绑定参数；一次会话的历史轮次可能上万，
+	// 必须分批，否则 extended protocol 直接拒绝整批写入。
+	const usageTurnBatch = 500
+	for start := 0; start < len(deduped); start += usageTurnBatch {
+		end := min(start+usageTurnBatch, len(deduped))
+		batch := deduped[start:end]
+		if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "node_id"}, {Name: "session_id"}, {Name: "turn_id"},
+			},
+			DoUpdates: assignments,
+		}).Create(&batch).Error; err != nil {
+			return fmt.Errorf("upsert usage turns: %w", err)
+		}
 	}
 	return nil
 }

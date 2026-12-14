@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -238,6 +239,30 @@ func TestUpsertUsageTurnsDedupesBatch(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].DurationMS != 1200 {
 		t.Fatalf("rows = %+v, want one row with the last value", rows)
+	}
+}
+
+func TestUpsertUsageTurnsChunksLargeBatch(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	rows := make([]UsageTurn, 1200)
+	for i := range rows {
+		rows[i] = UsageTurn{
+			NodeID: "n1", SessionID: "s1", TurnID: fmt.Sprintf("m%d", i),
+			StartedAt: start, CompletedAt: start, DurationMS: 1000,
+		}
+	}
+	// 超过单条语句的参数上限时必须分多批写入，不能整批失败。
+	if err := s.UpsertUsageTurns(ctx, rows); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	var count int64
+	if err := s.db.WithContext(ctx).Model(&UsageTurn{}).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != int64(len(rows)) {
+		t.Fatalf("rows = %d, want %d", count, len(rows))
 	}
 }
 
