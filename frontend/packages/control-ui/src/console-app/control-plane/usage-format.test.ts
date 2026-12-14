@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCosts, formatDuration, formatTokens, usageRange } from "./usage-format";
+import { dayLabel, formatCosts, formatDuration, formatTokens, usageRange } from "./usage-format";
 
 describe("usage formatting", () => {
 	it("formats durations by magnitude", () => {
@@ -25,6 +25,12 @@ describe("usage formatting", () => {
 		expect(formatTokens(999)).toBe("999");
 		expect(formatTokens(12_400)).toBe("12k");
 		expect(formatTokens(1_500_000)).toBe("1.5M");
+	});
+
+	it("shortens day bucket keys", () => {
+		expect(dayLabel("2026-12-13")).toBe("12/13");
+		expect(dayLabel("2026-01-05T00:00:00Z")).toBe("1/5");
+		expect(dayLabel("not-a-date")).toBe("not-a-date");
 	});
 
 	it("covers whole days for each preset", () => {

@@ -12,12 +12,13 @@ export interface UsageNodeOption {
 }
 
 /**
- * useUsageOverview 拉取指定范围的汇总、会话列表与采集状态。
+ * useUsageOverview 拉取指定范围的汇总、每日趋势、会话列表与采集状态。
  *
- * 汇总按项目分组：手机一屏先看总量与项目，再进会话看轮次。
+ * 汇总按项目分组：手机一屏先看总量与趋势，再进会话看轮次。
  */
 export function useUsageOverview(settings: Settings | null, preset: UsagePreset, nodeID?: string) {
 	const [summary, setSummary] = useState<UsageSummary | null>(null);
+	const [daily, setDaily] = useState<UsageSummary | null>(null);
 	const [sessions, setSessions] = useState<UsageSessionRow[]>([]);
 	const [nodes, setNodes] = useState<UsageNodeOption[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -30,13 +31,16 @@ export function useUsageOverview(settings: Settings | null, preset: UsagePreset,
 	const refresh = useCallback(() => {
 		if (!client) return;
 		setLoading(true);
+		const base = { ...range, tz, node: nodeID || undefined };
 		Promise.all([
-			client.getUsageSummary({ ...range, tz, node: nodeID || undefined, group_by: "project" }),
-			client.listUsageSessions({ ...range, tz, node: nodeID || undefined, limit: 50 }),
+			client.getUsageSummary({ ...base, group_by: "project" }),
+			client.getUsageSummary({ ...base, group_by: "day" }),
+			client.listUsageSessions({ ...base, limit: 50 }),
 			client.getUsageStatus(),
 		])
-			.then(([summaryBody, sessionList, status]) => {
+			.then(([summaryBody, dailyBody, sessionList, status]) => {
 				setSummary(summaryBody);
+				setDaily(dailyBody);
 				setSessions(sessionList.sessions);
 				setNodes(status.nodes.map((node) => ({ id: node.node_id, name: node.name })));
 				setError(null);
@@ -51,5 +55,5 @@ export function useUsageOverview(settings: Settings | null, preset: UsagePreset,
 		refresh();
 	}, [refresh]);
 
-	return { summary, sessions, nodes, range, loading, error, refresh };
+	return { summary, daily, sessions, nodes, range, loading, error, refresh };
 }

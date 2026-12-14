@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCosts, formatDuration, formatTokens, usageRange } from "./format";
+import { dayLabel, formatCosts, formatDuration, formatTokens, usageRange } from "./format";
 
 describe("mobile usage formatting", () => {
 	it("formats durations and tokens", () => {
@@ -16,6 +16,11 @@ describe("mobile usage formatting", () => {
 				{ currency: "USD", micros: 2_000_000 },
 			]),
 		).toBe("€1.00 + $2.00");
+	});
+
+	it("shortens day bucket keys", () => {
+		expect(dayLabel("2026-12-13")).toBe("12/13");
+		expect(dayLabel("2026-01-05T00:00:00Z")).toBe("1/5");
 	});
 
 	it("covers whole days", () => {

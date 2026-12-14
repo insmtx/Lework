@@ -1,11 +1,12 @@
 import type { UsageSessionDetail, UsageTurn, UsageVerifyReport } from "@lework/api";
+import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { createClient } from "../../../src/api/client";
 import type { Theme } from "../../../src/theme/theme";
-import { useThemedStyles } from "../../../src/theme/use-theme";
+import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../../src/ui/app-shell-context";
 import { formatCosts, formatDuration, formatTokens } from "../../../src/usage/format";
 
@@ -21,6 +22,7 @@ export default function UsageSessionScreen() {
 	const sessionID = Array.isArray(params.session)
 		? (params.session[0] ?? "")
 		: (params.session ?? "");
+	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
 	const { settings } = useAppShell();
 	const [detail, setDetail] = useState<UsageSessionDetail | null>(null);
@@ -72,6 +74,8 @@ export default function UsageSessionScreen() {
 		}
 	};
 
+	const clean = verify ? verify.missing.length === 0 && verify.mismatched.length === 0 : false;
+
 	return (
 		<ScrollView
 			style={styles.screen}
@@ -85,38 +89,56 @@ export default function UsageSessionScreen() {
 			) : null}
 
 			{detail ? (
-				<View style={styles.card}>
-					<Text style={styles.title} numberOfLines={2}>
-						{detail.session.title || detail.session.session_id}
+				<LinearGradient
+					colors={[theme.colors.primarySofter, theme.colors.surface]}
+					start={{ x: 0, y: 0 }}
+					end={{ x: 1, y: 1 }}
+					style={styles.hero}
+				>
+					<Text style={styles.heroLabel}>本会话累计</Text>
+					<Text style={styles.heroValue}>{formatDuration(detail.session.runtime_ms)}</Text>
+					<Text style={styles.heroMeta} numberOfLines={2}>
+						{detail.session.turn_count} 轮 ·{" "}
+						{detail.session.cost_known ? formatCosts(detail.session.costs) : "成本未知"}
 					</Text>
-					<Text style={styles.meta}>
-						{detail.session.turn_count} 轮 · {formatDuration(detail.session.runtime_ms)} ·{" "}
-						{detail.session.cost_known ? formatCosts(detail.session.costs) : "—"}
+					<View style={styles.heroGrid}>
+						<HeroMetric
+							label="输入 tokens"
+							value={detail.session.tokens_known ? formatTokens(detail.session.input_tokens) : "—"}
+						/>
+						<HeroMetric
+							label="输出 tokens"
+							value={detail.session.tokens_known ? formatTokens(detail.session.output_tokens) : "—"}
+						/>
+						<HeroMetric
+							label="缓存读"
+							value={
+								detail.session.tokens_known ? formatTokens(detail.session.cache_read_tokens) : "—"
+							}
+						/>
+					</View>
+					<Text style={styles.heroNote}>
+						{detail.reported && detail.diff
+							? `引擎自报 − 本地求和：cost ${((detail.diff.cost_micros ?? 0) / 1_000_000).toFixed(2)}，输入 ${
+									detail.diff.input_tokens ?? 0
+								} tokens`
+							: "引擎未上报会话级成本，只展示轮次求和。"}
 					</Text>
-					<Text style={styles.meta}>
-						tokens 输入{" "}
-						{detail.session.tokens_known ? formatTokens(detail.session.input_tokens) : "—"} / 输出{" "}
-						{detail.session.tokens_known ? formatTokens(detail.session.output_tokens) : "—"}
-					</Text>
-					{detail.reported && detail.diff ? (
-						<Text style={styles.meta}>
-							引擎自报 − 本地求和：cost {((detail.diff.cost_micros ?? 0) / 1_000_000).toFixed(2)}
-							，输入 {detail.diff.input_tokens ?? 0} tokens
-						</Text>
-					) : (
-						<Text style={styles.meta}>引擎未上报会话级成本，只展示轮次求和。</Text>
-					)}
-				</View>
+				</LinearGradient>
 			) : null}
 
 			<View style={styles.actions}>
-				<Pressable style={styles.button} disabled={busy} onPress={() => void runVerify()}>
-					<Text style={styles.buttonText}>核对</Text>
+				<Pressable
+					style={[styles.button, busy && styles.buttonBusy]}
+					disabled={busy}
+					onPress={() => void runVerify()}
+				>
+					<Text style={styles.buttonText}>{busy ? "核对中…" : "核对用量"}</Text>
 				</Pressable>
 			</View>
 
 			{verify ? (
-				<View style={styles.card}>
+				<View style={[styles.card, clean ? styles.cardOk : styles.cardWarn]}>
 					<Text style={styles.cardTitle}>核对结果</Text>
 					<Text style={styles.meta}>
 						源端 {verify.source_turns} 轮 / 本地 {verify.stored_turns} 轮
@@ -133,7 +155,10 @@ export default function UsageSessionScreen() {
 			) : null}
 
 			<View style={styles.card}>
-				<Text style={styles.cardTitle}>轮次</Text>
+				<View style={styles.cardHeader}>
+					<Text style={styles.cardTitle}>轮次</Text>
+					<Text style={styles.hint}>{turns.length} 条</Text>
+				</View>
 				{turns.length === 0 ? (
 					<Text style={styles.hint}>还没有轮次</Text>
 				) : (
@@ -141,12 +166,7 @@ export default function UsageSessionScreen() {
 						<View key={turn.turn_id} style={styles.row}>
 							<View style={styles.rowMain}>
 								<Text style={styles.rowTitle} numberOfLines={1}>
-									{new Date(turn.started_at).toLocaleString("zh-CN", {
-										month: "numeric",
-										day: "numeric",
-										hour: "2-digit",
-										minute: "2-digit",
-									})}
+									{formatTurnTime(turn.started_at)}
 									{turn.copied ? " · 复制" : ""}
 								</Text>
 								<Text style={styles.rowMeta} numberOfLines={1}>
@@ -173,31 +193,87 @@ export default function UsageSessionScreen() {
 	);
 }
 
+function HeroMetric({ label, value }: { label: string; value: string }) {
+	const styles = useThemedStyles(createStyles);
+	return (
+		<View style={styles.heroMetric}>
+			<Text style={styles.heroMetricLabel}>{label}</Text>
+			<Text style={styles.heroMetricValue}>{value}</Text>
+		</View>
+	);
+}
+
+function formatTurnTime(value: string): string {
+	const at = new Date(value);
+	if (Number.isNaN(at.getTime())) return value;
+	return at.toLocaleString("zh-CN", {
+		month: "numeric",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+}
+
 function createStyles(theme: Theme) {
 	const { colors } = theme;
 	return StyleSheet.create({
 		screen: { flex: 1, backgroundColor: colors.background },
 		content: { padding: 16, gap: 12, paddingBottom: 32 },
+		hero: {
+			borderRadius: 16,
+			borderWidth: 1,
+			borderColor: colors.primarySoft,
+			padding: 16,
+			gap: 4,
+		},
+		heroLabel: { fontSize: 11, fontWeight: "600", letterSpacing: 0.4, color: colors.textMuted },
+		heroValue: {
+			fontSize: 34,
+			fontWeight: "700",
+			letterSpacing: -0.8,
+			color: colors.textStrong,
+			fontVariant: ["tabular-nums"],
+		},
+		heroMeta: { fontSize: 12, color: colors.textMuted },
+		heroGrid: {
+			marginTop: 10,
+			flexDirection: "row",
+			flexWrap: "wrap",
+			columnGap: 12,
+			rowGap: 10,
+		},
+		heroMetric: { width: "30%", gap: 1 },
+		heroMetricLabel: { fontSize: 10, color: colors.textMuted },
+		heroMetricValue: {
+			fontSize: 15,
+			fontWeight: "600",
+			color: colors.textStrong,
+			fontVariant: ["tabular-nums"],
+		},
+		heroNote: { marginTop: 8, fontSize: 10, color: colors.textSubtle },
 		card: {
 			backgroundColor: colors.surface,
-			borderRadius: 12,
+			borderRadius: 14,
 			borderWidth: 1,
 			borderColor: colors.borderSubtle,
-			padding: 12,
+			padding: 14,
 			gap: 6,
 		},
-		title: { fontSize: 15, fontWeight: "600", color: colors.textStrong },
+		cardOk: { borderColor: colors.success, backgroundColor: colors.surface },
+		cardWarn: { borderColor: colors.warningBorder, backgroundColor: colors.warningSurface },
+		cardHeader: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
 		cardTitle: { fontSize: 13, fontWeight: "600", color: colors.textStrong },
 		meta: { fontSize: 11, color: colors.textMuted },
 		hint: { fontSize: 11, color: colors.textMuted },
 		error: { fontSize: 12, color: colors.danger },
 		actions: { flexDirection: "row", gap: 8 },
 		button: {
-			paddingHorizontal: 14,
-			paddingVertical: 8,
-			borderRadius: 8,
+			paddingHorizontal: 16,
+			paddingVertical: 9,
+			borderRadius: 10,
 			backgroundColor: colors.action,
 		},
+		buttonBusy: { opacity: 0.7 },
 		buttonText: { fontSize: 13, fontWeight: "600", color: colors.onAccent },
 		row: {
 			flexDirection: "row",

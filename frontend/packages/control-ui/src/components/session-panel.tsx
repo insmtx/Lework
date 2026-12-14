@@ -342,8 +342,10 @@ export function SessionPanel({
 							<code className="hidden shrink-0 font-mono sm:inline">{session.id}</code>
 						</div>
 						{usage ? (
-							<div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-								<span className="tabular-nums">{usage.totals.turns} 轮</span>
+							<div className="mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--lework-chat-border)] bg-[var(--lework-surface-soft)] px-2 py-1 text-[11px] text-[var(--lework-text-muted)]">
+								<span className="tabular-nums font-medium text-[var(--lework-text)]">
+									{usage.totals.turns} 轮
+								</span>
 								<span aria-hidden>·</span>
 								<span className="tabular-nums">累计 {formatDuration(usage.totals.runtime_ms)}</span>
 								{usage.session.tokens_known ? (

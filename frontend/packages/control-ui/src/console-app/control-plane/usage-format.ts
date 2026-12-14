@@ -20,6 +20,12 @@ export function usageRange(
 	return { from: start.toISOString(), to: end.toISOString() };
 }
 
+/** dayLabel 把日期分桶键压成 M/D，用作趋势图刻度。 */
+export function dayLabel(key: string): string {
+	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(key);
+	return match ? `${Number(match[2])}/${Number(match[3])}` : key;
+}
+
 /** localTimezone 给出接口需要的 IANA 时区名。 */
 export function localTimezone(): string {
 	return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

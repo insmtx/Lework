@@ -11,11 +11,13 @@ import type {
 	UsageVerifyReport,
 } from "@lework/api";
 import { Button } from "@lework/ui/components/ui/button";
-import { Activity, RefreshCw } from "lucide-react";
+import { cn } from "@lework/ui/lib/utils";
+import { Activity, ChevronDown, MessageSquare, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import {
+	dayLabel,
 	formatCosts,
 	formatDuration,
 	formatTokens,
@@ -38,6 +40,10 @@ const groupOptions = [
 
 type GroupBy = (typeof groupOptions)[number]["key"];
 
+/** barFill 是趋势与排行共用的品牌渐变，暗色下仍然跟随 --lework-primary。 */
+const barFill =
+	"linear-gradient(180deg, var(--lework-primary) 0%, color-mix(in srgb, var(--lework-primary) 38%, transparent) 100%)";
+
 function formatTime(value: string | undefined): string {
 	if (!value) return "—";
 	const at = new Date(value);
@@ -51,8 +57,8 @@ function formatTime(value: string | undefined): string {
 }
 
 /**
- * UsageView 是只读的用量总览：范围/过滤在顶部，汇总与趋势居中，会话明细
- * 展开后可直接核对。数字全部来自控制面的派生表，页面不做二次计算。
+ * UsageView 是只读的用量总览：顶部选范围，中间看趋势与排行，底部展开会话
+ * 明细并核对。数字全部来自控制面的派生表，页面不做二次计算。
  */
 export function UsageView() {
 	const { client } = useControlApi();
@@ -125,6 +131,7 @@ export function UsageView() {
 		[projects],
 	);
 	const nodeNames = useMemo(() => new Map(nodes.map((node) => [node.id, node.name])), [nodes]);
+	const hasTrend = Boolean(daily?.buckets.some((bucket) => bucket.runtime_ms > 0));
 
 	const loadDetail = async (nodeID: string, sessionID: string) => {
 		try {
@@ -182,14 +189,19 @@ export function UsageView() {
 				description="运行时长、轮次与成本按会话轮次派生，只读，不复制 OpenCode 状态。"
 			/>
 
-			<div className="lework-page-body space-y-4">
+			<div className="lework-page-body">
 				<div className="flex flex-wrap items-center gap-2">
-					<div className="lework-card flex items-center gap-1 p-1">
+					<div className="flex items-center gap-1 rounded-full border border-[var(--lework-control-border)] bg-[var(--lework-surface)] p-1 shadow-[var(--lework-shadow-sm)]">
 						{presets.map((item) => (
 							<Button
 								key={item.key}
 								size="sm"
 								variant={preset === item.key ? "default" : "ghost"}
+								className={
+									preset === item.key
+										? "rounded-full"
+										: "rounded-full text-[var(--lework-text-muted)]"
+								}
 								onClick={() => setPreset(item.key)}
 							>
 								{item.label}
@@ -198,7 +210,7 @@ export function UsageView() {
 					</div>
 					<select
 						aria-label="分组"
-						className="h-8 rounded-md border bg-background px-2 text-xs"
+						className="h-8 rounded-md border border-[var(--lework-control-border)] bg-[var(--lework-surface)] px-2 text-xs text-[var(--lework-text)]"
 						value={groupBy}
 						onChange={(event) => setGroupBy(event.target.value as GroupBy)}
 					>
@@ -210,7 +222,7 @@ export function UsageView() {
 					</select>
 					<select
 						aria-label="节点"
-						className="h-8 rounded-md border bg-background px-2 text-xs"
+						className="h-8 rounded-md border border-[var(--lework-control-border)] bg-[var(--lework-surface)] px-2 text-xs text-[var(--lework-text)]"
 						value={nodeFilter}
 						onChange={(event) => setNodeFilter(event.target.value)}
 					>
@@ -223,7 +235,7 @@ export function UsageView() {
 					</select>
 					<select
 						aria-label="项目"
-						className="h-8 rounded-md border bg-background px-2 text-xs"
+						className="h-8 rounded-md border border-[var(--lework-control-border)] bg-[var(--lework-surface)] px-2 text-xs text-[var(--lework-text)]"
 						value={projectFilter}
 						onChange={(event) => setProjectFilter(event.target.value)}
 					>
@@ -234,7 +246,13 @@ export function UsageView() {
 							</option>
 						))}
 					</select>
-					<Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+					<Button
+						variant="outline"
+						size="sm"
+						className="ml-auto"
+						onClick={() => void load()}
+						disabled={loading}
+					>
 						<RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
 						刷新
 					</Button>
@@ -255,88 +273,89 @@ export function UsageView() {
 
 				{summary ? (
 					<>
-						<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-							<Stat label="累计运行" value={formatDuration(summary.totals.runtime_ms)} />
-							<Stat label="模型轮次" value={String(summary.totals.turns)} />
-							<Stat label="会话" value={String(summary.totals.sessions)} />
-							<Stat
-								label="成本"
-								value={summary.known.cost ? formatCosts(summary.totals.costs) : "—"}
+						<SummaryHero summary={summary} />
+
+						<div
+							className={cn("grid gap-4", hasTrend && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
+						>
+							{daily && hasTrend ? <DailyTrend buckets={daily.buckets} /> : null}
+							<Ranking
+								buckets={summary.buckets}
+								groupBy={groupBy}
+								nodeNames={nodeNames}
+								projectLabels={projectLabels}
 							/>
 						</div>
-						<p className="text-xs text-[var(--lework-text-muted)]">
-							tokens 输入 {summary.known.tokens ? formatTokens(summary.totals.input_tokens) : "—"} /
-							输出 {summary.known.tokens ? formatTokens(summary.totals.output_tokens) : "—"} /
-							缓存读 {summary.known.tokens ? formatTokens(summary.totals.cache_read_tokens) : "—"}
-						</p>
-
-						{daily && daily.buckets.some((bucket) => bucket.runtime_ms > 0) ? (
-							<DailyBars buckets={daily.buckets} />
-						) : null}
 
 						<div className="lework-card overflow-hidden">
-							<div className="border-b px-3 py-2 text-xs font-medium">分组</div>
-							{summary.buckets.length === 0 ? (
-								<p className="px-3 py-4 text-xs text-[var(--lework-text-subtle)]">
-									这段时间没有用量
-								</p>
-							) : (
-								summary.buckets.map((bucket) => (
-									<div
-										key={bucket.key}
-										className="flex items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0"
-									>
-										<span className="min-w-24 flex-1 truncate">
-											{bucketLabel(bucket, groupBy, nodeNames, projectLabels)}
-										</span>
-										<span className="shrink-0 tabular-nums">
-											{formatDuration(bucket.runtime_ms)}
-										</span>
-										<span className="shrink-0 tabular-nums text-[var(--lework-text-muted)]">
-											{bucket.turns} 轮
-										</span>
-										<span className="shrink-0 tabular-nums text-[var(--lework-text-muted)]">
-											{bucket.costs.length > 0 ? formatCosts(bucket.costs) : "—"}
-										</span>
-									</div>
-								))
-							)}
-						</div>
-
-						<div className="lework-card overflow-hidden">
-							<div className="border-b px-3 py-2 text-xs font-medium">会话</div>
+							<div className="flex items-center justify-between border-b border-[var(--lework-chat-border)] px-4 py-3">
+								<h2 className="lework-card-title">会话</h2>
+								<span className="text-xs text-[var(--lework-text-subtle)]">
+									{sessions.length} 条 · 按活跃度
+								</span>
+							</div>
 							{sessions.length === 0 ? (
-								<p className="px-3 py-4 text-xs text-[var(--lework-text-subtle)]">
+								<p className="px-4 py-6 text-xs text-[var(--lework-text-subtle)]">
 									这几天没有产生用量的会话
 								</p>
 							) : (
 								sessions.map((session) => {
 									const key = `${session.node_id}/${session.session_id}`;
+									const open = openKey === key;
 									return (
-										<div key={key} className="border-b last:border-b-0">
+										<div
+											key={key}
+											className="border-b border-[var(--lework-chat-border)] last:border-b-0"
+										>
 											<button
 												type="button"
-												className="flex w-full items-center gap-3 px-3 py-2 text-left text-xs hover:bg-[var(--lework-surface-muted)]"
+												aria-expanded={open}
+												className={cn(
+													"flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--lework-surface-soft)]",
+													open && "bg-[var(--lework-surface-soft)]",
+												)}
 												onClick={() => void openSession(session)}
 											>
-												<span className="min-w-24 flex-1 truncate font-medium">
-													{session.title || session.session_id}
+												<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--lework-primary-softer)] text-[var(--lework-primary)]">
+													<MessageSquare className="size-4" />
 												</span>
-												<span className="shrink-0 text-[var(--lework-text-subtle)]">
-													{nodeNames.get(session.node_id) ?? session.node_id}
+												<span className="min-w-0 flex-1">
+													<span className="block truncate text-sm font-medium text-[var(--lework-text-strong)]">
+														{session.title || session.session_id}
+													</span>
+													<span className="mt-0.5 block truncate text-[11px] text-[var(--lework-text-subtle)]">
+														{nodeNames.get(session.node_id) ?? session.node_id}
+														{session.last_turn_at ? ` · ${formatTime(session.last_turn_at)}` : ""}
+													</span>
 												</span>
-												<span className="shrink-0 tabular-nums">
-													{formatDuration(session.runtime_ms)}
+												<span className="hidden shrink-0 items-center gap-2 sm:flex">
+													<span className="lework-chip lework-chip-neutral tabular-nums">
+														{session.turn_count} 轮
+													</span>
+													<span className="text-xs font-medium tabular-nums text-[var(--lework-text)]">
+														{formatDuration(session.runtime_ms)}
+													</span>
+													<span className="min-w-12 text-right text-xs tabular-nums text-[var(--lework-text-muted)]">
+														{session.cost_known ? formatCosts(session.costs) : "—"}
+													</span>
 												</span>
-												<span className="shrink-0 tabular-nums text-[var(--lework-text-muted)]">
-													{session.turn_count} 轮
+												<span className="flex shrink-0 flex-col items-end gap-0.5 sm:hidden">
+													<span className="text-xs font-medium tabular-nums text-[var(--lework-text)]">
+														{formatDuration(session.runtime_ms)}
+													</span>
+													<span className="text-[11px] text-[var(--lework-text-subtle)]">
+														{session.turn_count} 轮
+													</span>
 												</span>
-												<span className="shrink-0 tabular-nums text-[var(--lework-text-muted)]">
-													{session.cost_known ? formatCosts(session.costs) : "—"}
-												</span>
+												<ChevronDown
+													className={cn(
+														"size-4 shrink-0 text-[var(--lework-text-subtle)] transition-transform",
+														open && "rotate-180",
+													)}
+												/>
 											</button>
-											{openKey === key ? (
-												<div className="space-y-2 border-t bg-[var(--lework-surface-muted)] px-3 py-2">
+											{open ? (
+												<div className="space-y-3 border-t border-[var(--lework-chat-border)] bg-[var(--lework-surface-soft)] px-4 py-3">
 													<div className="flex flex-wrap items-center gap-2 text-xs">
 														<Button
 															size="sm"
@@ -382,27 +401,30 @@ export function UsageView() {
 													{turns.length === 0 ? (
 														<p className="text-xs text-[var(--lework-text-subtle)]">还没有轮次</p>
 													) : (
-														<div className="overflow-x-auto">
+														<div className="overflow-x-auto rounded-lg border border-[var(--lework-chat-border)] bg-[var(--lework-surface)]">
 															<table className="w-full text-left text-xs">
 																<thead className="text-[var(--lework-text-subtle)]">
-																	<tr>
-																		<th className="py-1 pr-3 font-medium">开始</th>
-																		<th className="py-1 pr-3 font-medium">耗时</th>
-																		<th className="py-1 pr-3 font-medium">模型</th>
-																		<th className="py-1 pr-3 font-medium">tokens</th>
-																		<th className="py-1 pr-3 font-medium">成本</th>
+																	<tr className="border-b border-[var(--lework-chat-border)]">
+																		<th className="px-3 py-1.5 font-medium">开始</th>
+																		<th className="px-3 py-1.5 font-medium">耗时</th>
+																		<th className="px-3 py-1.5 font-medium">模型</th>
+																		<th className="px-3 py-1.5 font-medium">tokens</th>
+																		<th className="px-3 py-1.5 font-medium">成本</th>
 																	</tr>
 																</thead>
 																<tbody>
 																	{turns.map((turn) => (
-																		<tr key={turn.turn_id} className="border-t">
-																			<td className="py-1 pr-3 whitespace-nowrap">
+																		<tr
+																			key={turn.turn_id}
+																			className="border-t border-[var(--lework-chat-border)] first:border-t-0"
+																		>
+																			<td className="px-3 py-1.5 whitespace-nowrap">
 																				{formatTime(turn.started_at)}
 																			</td>
-																			<td className="py-1 pr-3 tabular-nums">
+																			<td className="px-3 py-1.5 tabular-nums">
 																				{formatDuration(turn.duration_ms)}
 																			</td>
-																			<td className="py-1 pr-3">
+																			<td className="px-3 py-1.5">
 																				{turn.model_id || "—"}
 																				{turn.copied ? (
 																					<span className="ml-1 text-[var(--lework-text-subtle)]">
@@ -410,12 +432,12 @@ export function UsageView() {
 																					</span>
 																				) : null}
 																			</td>
-																			<td className="py-1 pr-3 tabular-nums">
+																			<td className="px-3 py-1.5 tabular-nums">
 																				{formatTokens(
 																					(turn.input_tokens ?? 0) + (turn.output_tokens ?? 0),
 																				)}
 																			</td>
-																			<td className="py-1 pr-3 tabular-nums">
+																			<td className="px-3 py-1.5 tabular-nums">
 																				{turn.cost_micros === undefined
 																					? "—"
 																					: formatCosts([
@@ -452,58 +474,183 @@ export function UsageView() {
 	);
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function SummaryHero({ summary }: { summary: UsageSummary }) {
+	const { totals, known } = summary;
 	return (
-		<div className="lework-card px-3 py-2">
-			<p className="text-xs text-[var(--lework-text-subtle)]">{label}</p>
-			<p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
+		<section
+			className="relative overflow-hidden rounded-[var(--lework-radius-lg)] border p-5 shadow-[var(--lework-shadow-card)]"
+			style={{
+				background:
+					"linear-gradient(135deg, var(--lework-primary-softer) 0%, var(--lework-surface) 58%)",
+				borderColor: "color-mix(in srgb, var(--lework-primary) 22%, var(--lework-control-border))",
+			}}
+		>
+			<div
+				aria-hidden
+				className="pointer-events-none absolute -right-20 -top-24 size-56 rounded-full bg-[var(--lework-primary)] opacity-10 blur-3xl"
+			/>
+			<div className="relative flex flex-wrap items-end justify-between gap-6">
+				<div>
+					<p className="lework-section-title">累计运行</p>
+					<p className="mt-1 text-4xl font-semibold tracking-tight tabular-nums text-[var(--lework-text-strong)]">
+						{formatDuration(totals.runtime_ms)}
+					</p>
+					<p className="mt-1.5 text-xs text-[var(--lework-text-muted)]">
+						{totals.turns} 轮 · {totals.sessions} 个会话
+					</p>
+				</div>
+				<div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
+					<HeroMetric label="成本" value={known.cost ? formatCosts(totals.costs) : "—"} />
+					<HeroMetric
+						label="输入 tokens"
+						value={known.tokens ? formatTokens(totals.input_tokens) : "—"}
+					/>
+					<HeroMetric
+						label="输出 tokens"
+						value={known.tokens ? formatTokens(totals.output_tokens) : "—"}
+					/>
+					<HeroMetric
+						label="缓存读"
+						value={known.tokens ? formatTokens(totals.cache_read_tokens) : "—"}
+					/>
+				</div>
+			</div>
+		</section>
+	);
+}
+
+function HeroMetric({ label, value }: { label: string; value: string }) {
+	return (
+		<div className="min-w-16">
+			<p className="text-[11px] text-[var(--lework-text-muted)]">{label}</p>
+			<p className="mt-0.5 text-base font-semibold tabular-nums text-[var(--lework-text-strong)]">
+				{value}
+			</p>
 		</div>
 	);
 }
 
-function DailyBars({ buckets }: { buckets: UsageBucket[] }) {
+function DailyTrend({ buckets }: { buckets: UsageBucket[] }) {
 	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
+	// 30 天全标会挤成一团，只在首日、每周和末日留刻度。
+	const tickEvery = buckets.length > 10 ? 7 : 1;
 	return (
-		<div className="lework-card px-3 py-3">
-			<p className="mb-2 text-xs font-medium">每日运行时长</p>
-			<div className="flex h-24 items-end gap-1">
-				{buckets.map((bucket) => (
-					<div
-						key={bucket.key}
-						title={`${bucket.key}：${formatDuration(bucket.runtime_ms)}`}
-						className="min-w-1 flex-1 rounded-t bg-[var(--lework-accent)]"
-						style={{ height: `${Math.max((bucket.runtime_ms / max) * 100, 2)}%` }}
-					/>
-				))}
+		<section className="lework-card p-4">
+			<div className="flex items-baseline justify-between">
+				<h2 className="lework-card-title">每日运行时长</h2>
+				<span className="text-xs text-[var(--lework-text-subtle)]">
+					单日峰值 {formatDuration(max)}
+				</span>
 			</div>
-		</div>
+			<div className="mt-5 flex items-end gap-1">
+				{buckets.map((bucket, index) => {
+					const showTick = index === 0 || index === buckets.length - 1 || index % tickEvery === 0;
+					const percent = Math.max((bucket.runtime_ms / max) * 100, 2);
+					return (
+						<div
+							key={bucket.key}
+							className="group flex min-w-0 flex-1 flex-col items-center gap-1.5"
+							title={`${dayLabel(bucket.key)}：${formatDuration(bucket.runtime_ms)}`}
+						>
+							<div className="flex h-28 w-full items-end">
+								<div
+									className="w-full rounded-full transition-opacity group-hover:opacity-80"
+									style={{ height: `${percent}%`, background: barFill }}
+								/>
+							</div>
+							<span className="h-3 text-[10px] tabular-nums text-[var(--lework-text-subtle)]">
+								{showTick ? dayLabel(bucket.key) : ""}
+							</span>
+						</div>
+					);
+				})}
+			</div>
+		</section>
+	);
+}
+
+function Ranking({
+	buckets,
+	groupBy,
+	nodeNames,
+	projectLabels,
+}: {
+	buckets: UsageBucket[];
+	groupBy: GroupBy;
+	nodeNames: Map<string, string>;
+	projectLabels: Map<string, string>;
+}) {
+	const max = Math.max(...buckets.map((bucket) => bucket.runtime_ms), 1);
+	const title = groupBy === "node" ? "节点排行" : groupBy === "model" ? "模型排行" : "项目排行";
+	const visible = buckets.slice(0, 8);
+	return (
+		<section className="lework-card p-4">
+			<div className="flex items-baseline justify-between">
+				<h2 className="lework-card-title">{title}</h2>
+				<span className="text-xs text-[var(--lework-text-subtle)]">前 {visible.length} 名</span>
+			</div>
+			{visible.length === 0 ? (
+				<p className="mt-4 text-xs text-[var(--lework-text-subtle)]">这段时间没有用量</p>
+			) : (
+				<div className="mt-4 space-y-3.5">
+					{visible.map((bucket) => (
+						<div key={bucket.key}>
+							<div className="flex items-baseline justify-between gap-3 text-xs">
+								<span className="truncate font-medium text-[var(--lework-text)]">
+									{bucketLabel(bucket, groupBy, nodeNames, projectLabels)}
+								</span>
+								<span className="shrink-0 font-semibold tabular-nums text-[var(--lework-text-strong)]">
+									{formatDuration(bucket.runtime_ms)}
+								</span>
+							</div>
+							<div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--lework-surface-soft)]">
+								<div
+									className="h-full rounded-full"
+									style={{
+										width: `${Math.max((bucket.runtime_ms / max) * 100, 2)}%`,
+										background: barFill,
+									}}
+								/>
+							</div>
+							<p className="mt-1 text-[10px] text-[var(--lework-text-subtle)]">
+								{bucket.turns} 轮 · {bucket.costs.length > 0 ? formatCosts(bucket.costs) : "—"}
+							</p>
+						</div>
+					))}
+				</div>
+			)}
+		</section>
 	);
 }
 
 function StatusBlock({ status }: { status: UsageStatus }) {
 	return (
 		<div className="lework-card overflow-hidden">
-			<div className="border-b px-3 py-2 text-xs font-medium">
-				采集状态
-				<span className="ml-2 font-normal text-[var(--lework-text-subtle)]">
+			<div className="flex flex-wrap items-center gap-2 border-b border-[var(--lework-chat-border)] px-4 py-3">
+				<h2 className="lework-card-title">采集状态</h2>
+				<span className="lework-chip lework-chip-neutral">
 					{status.leader.idle ? "无 leader" : `leader ${status.leader.owner}`}
 				</span>
 				{status.data_range.earliest ? (
-					<span className="ml-2 font-normal text-[var(--lework-text-subtle)]">
+					<span className="text-xs text-[var(--lework-text-subtle)]">
 						数据 {formatTime(status.data_range.earliest)} 起
 					</span>
 				) : null}
 			</div>
 			{status.nodes.length === 0 ? (
-				<p className="px-3 py-4 text-xs text-[var(--lework-text-subtle)]">没有可见节点</p>
+				<p className="px-4 py-6 text-xs text-[var(--lework-text-subtle)]">没有可见节点</p>
 			) : (
 				status.nodes.map((node) => (
 					<div
 						key={node.node_id}
-						className="flex flex-wrap items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0"
+						className="flex flex-wrap items-center gap-3 border-b border-[var(--lework-chat-border)] px-4 py-2.5 text-xs last:border-b-0"
 					>
 						<span className="min-w-24 flex-1 truncate font-medium">{node.name}</span>
-						<span className="shrink-0 text-[var(--lework-text-muted)]">
+						<span
+							className={
+								node.online ? "lework-chip lework-chip-online" : "lework-chip lework-chip-neutral"
+							}
+						>
 							{node.online ? "在线" : "离线"}
 						</span>
 						<span className="shrink-0 text-[var(--lework-text-subtle)]">
