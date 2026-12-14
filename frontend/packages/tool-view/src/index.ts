@@ -46,5 +46,6 @@ export function toolView(part: ContentPart): ToolView | null {
 
 export * from "./activity";
 export type { DiffKind, DiffLine } from "./diff";
+export { toolState } from "./state";
 export * from "./types";
 export { clipText } from "./values";

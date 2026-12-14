@@ -41,6 +41,25 @@ export function formatDuration(ms: number): string {
 	return `${seconds}s`;
 }
 
+/**
+ * formatDurationLive 给运行中的读数保留秒，调秒级刷新才看得出在走。
+ *
+ * 十秒内保留一位小数、一秒内用毫秒，工具调用这种短过程也有可见变化；
+ * 读数静止后仍用 formatDuration。
+ */
+export function formatDurationLive(ms: number): string {
+	if (!Number.isFinite(ms) || ms < 0) return "0ms";
+	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+	const total = Math.round(ms / 1000);
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor((total % 3600) / 60);
+	const seconds = total % 60;
+	if (hours > 0) return `${hours}h${minutes}m${seconds}s`;
+	if (minutes > 0) return `${minutes}m${seconds}s`;
+	return `${seconds}s`;
+}
+
 /** formatTokens 用 k/M 缩写。 */
 export function formatTokens(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0";

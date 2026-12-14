@@ -1,9 +1,10 @@
 import type { ContentPart } from "@lework/api";
-import { toolView } from "@lework/tool-view";
+import { toolState, toolView } from "@lework/tool-view";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useTheme } from "../../theme/use-theme";
+import { LiveDuration } from "../live-duration";
 import { BrandSpinner } from "../loading";
 import { resolveExpanded } from "./collapse";
 import { RawJson } from "./raw-json";
@@ -40,6 +41,8 @@ export function ToolCallCard({
 	const styles = useToolStyles();
 	const view = useMemo(() => toolView(part), [part]);
 	const running = view?.tone === "running";
+	// 运行中的工具自带开始时间；跑完后由结果块自己的时长接管。
+	const startedAt = running ? (toolState(part).time?.start ?? 0) : 0;
 	const [expanded, setExpanded] = useState(defaultExpanded || running);
 	const [sheetOpen, setSheetOpen] = useState(false);
 	// 手动开合优先于自动行为：用户收起后不该被流式更新重新弹开。
@@ -106,6 +109,7 @@ export function ToolCallCard({
 					<Text style={[styles.status, running && styles.statusRunning, { color: toneColor }]}>
 						{view.status}
 					</Text>
+					{startedAt > 0 ? <LiveDuration startedAt={startedAt} style={styles.elapsed} /> : null}
 					{running ? (
 						<BrandSpinner size={14} color={theme.colors.accent} style={styles.spinner} />
 					) : null}

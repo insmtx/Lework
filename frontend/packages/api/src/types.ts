@@ -218,6 +218,15 @@ export interface Message {
 	finish?: string;
 	outcome?: string;
 	error?: MessageError;
+	/** 引擎上报的消息时间线（毫秒）；正在生成的轮次没有 completed。 */
+	time?: MessageTime;
+}
+
+/** MessageTime 是单条消息的时间线；完成时间缺失表示仍在流式输出或被中断。 */
+export interface MessageTime {
+	created?: number;
+	streamed?: number;
+	completed?: number;
 }
 
 export interface InterruptResult {

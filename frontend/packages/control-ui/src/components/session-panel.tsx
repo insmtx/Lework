@@ -1,6 +1,7 @@
 "use client";
 
 import type { Catalog, PromptSkill, UsageSessionDetail } from "@lework/api";
+import { runningTurnStartedAt } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { Input } from "@lework/ui/components/ui/input";
@@ -48,6 +49,7 @@ import type {
 import { Conversation } from "./conversation";
 import { DiffView } from "./diff-view";
 import { FileBrowser } from "./file-browser";
+import { LiveDuration } from "./live-duration";
 import { ModelPicker } from "./model-picker";
 import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { TerminalPanel } from "./terminal-panel";
@@ -193,6 +195,7 @@ export function SessionPanel({
 	const directoryMissing = directory === "";
 	const nodeStyle = nodeColorStyle(node?.color);
 	const engine = sessionEngine(session);
+	const liveStart = session.running ? runningTurnStartedAt(messages) : 0;
 	const visibleTabs = hasTerminal(engine) ? tabs : tabs.filter((item) => item.key !== "terminal");
 	// codex 没有 PTY：即便状态里残留 terminal，也只渲染对话页。
 	const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : "conversation";
@@ -347,7 +350,14 @@ export function SessionPanel({
 									{usage.totals.turns} 轮
 								</span>
 								<span aria-hidden>·</span>
-								<span className="tabular-nums">累计 {formatDuration(usage.totals.runtime_ms)}</span>
+								<span className="tabular-nums">
+									累计{" "}
+									{liveStart > 0 ? (
+										<LiveDuration baseMs={usage.totals.runtime_ms} startedAt={liveStart} />
+									) : (
+										formatDuration(usage.totals.runtime_ms)
+									)}
+								</span>
 								{usage.session.tokens_known ? (
 									<>
 										<span aria-hidden>·</span>

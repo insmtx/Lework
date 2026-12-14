@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forkBeforeAt, isTurnFinal } from "./conversation";
+import { forkBeforeAt, isTurnFinal, runningTurnStartedAt } from "./conversation";
 import type { Message } from "./types";
 
 const ask = (id: string): Message => ({ id, role: "user", text: "q" });
@@ -18,6 +18,20 @@ describe("isTurnFinal", () => {
 		expect(isTurnFinal(reply("msg_1", "tool-calls"))).toBe(false);
 		expect(isTurnFinal(reply("msg_1"))).toBe(false);
 		expect(isTurnFinal(ask("msg_1"))).toBe(false);
+	});
+});
+
+describe("runningTurnStartedAt", () => {
+	it("只给最后一个仍在生成的助手轮次计时", () => {
+		const running = { ...reply("msg_2"), time: { created: 1_700_000_000_000 } };
+		const done = {
+			...reply("msg_2"),
+			time: { created: 1_700_000_000_000, completed: 1_700_000_060_000 },
+		};
+		expect(runningTurnStartedAt([ask("msg_1"), running])).toBe(1_700_000_000_000);
+		expect(runningTurnStartedAt([ask("msg_1"), done])).toBe(0);
+		expect(runningTurnStartedAt([ask("msg_1")])).toBe(0);
+		expect(runningTurnStartedAt([])).toBe(0);
 	});
 });
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { toolView } from "@lework/tool-view";
+import { toolState, toolView } from "@lework/tool-view";
 import { cn } from "@lework/ui/lib/utils";
 import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentPart } from "../../types";
+import { LiveDuration } from "../live-duration";
 import { RawJson } from "./raw-json";
 import { SubagentDialog } from "./subagent-dialog";
 import { ToolBlocks } from "./tool-blocks";
@@ -25,6 +26,8 @@ export function ToolCard({
 }) {
 	const view = useMemo(() => toolView(part), [part]);
 	const running = view?.tone === "running";
+	// 运行中的工具自带开始时间；跑完后由结果块自己的时长接管。
+	const startedAt = running ? (toolState(part).time?.start ?? 0) : 0;
 	// 运行中默认展开，跑完收起；用户自己点过就不再替他改变。
 	const [expanded, setExpanded] = useState(running || defaultExpanded);
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -76,6 +79,7 @@ export function ToolCard({
 					<span className={cn("ml-auto flex shrink-0 items-center gap-1 text-[11px]", toneClass)}>
 						{running ? <Loader2 aria-label="运行中" className="size-3 animate-spin" /> : null}
 						{view.status}
+						{startedAt > 0 ? <LiveDuration startedAt={startedAt} /> : null}
 					</span>
 				</button>
 

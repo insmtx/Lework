@@ -7,6 +7,7 @@ import {
 	type PendingPermission,
 	parseCommand,
 	parseSkillMentions,
+	runningTurnStartedAt,
 	type Session,
 	type UsageSessionDetail,
 } from "@lework/api";
@@ -74,6 +75,7 @@ import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../../src/ui/app-shell-context";
 import { ArchiveMark } from "../../../src/ui/archive-mark";
 import { GlobalComposer } from "../../../src/ui/global-composer";
+import { LiveDuration } from "../../../src/ui/live-duration";
 import { BrandSpinner, LoadingScreen } from "../../../src/ui/loading";
 import { OptionSheet, type OptionSheetItem } from "../../../src/ui/option-sheet";
 import { RowSweep } from "../../../src/ui/row-sweep";
@@ -396,6 +398,9 @@ export default function SessionScreen() {
 		return localState;
 	}, [sessionState, overviewNodes, nodeID, sessionID, localState]);
 
+	// 运行中的累计读数直接在已完成总量上加「本轮已跑」，结束由采集结果接管。
+	const liveStart = status === "running" ? runningTurnStartedAt(messages) : 0;
+
 	// 「执行完成」只短暂显示：常驻会把已完成误读成仍在跑。
 	const [idleHidden, setIdleHidden] = useState(false);
 	useEffect(() => {
@@ -709,7 +714,12 @@ export default function SessionScreen() {
 					style={styles.usageStrip}
 				>
 					<Text style={styles.usageText} numberOfLines={1}>
-						{usage.totals.turns} 轮 · 累计 {formatDuration(usage.totals.runtime_ms)}
+						{usage.totals.turns} 轮 · 累计{" "}
+						{liveStart > 0 ? (
+							<LiveDuration baseMs={usage.totals.runtime_ms} startedAt={liveStart} />
+						) : (
+							formatDuration(usage.totals.runtime_ms)
+						)}
 						{usage.session.tokens_known
 							? ` · ${formatTokens(usage.totals.input_tokens + usage.totals.output_tokens)} tokens`
 							: ""}

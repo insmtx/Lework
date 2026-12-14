@@ -41,6 +41,7 @@ export function createStyles(theme: Theme) {
 		},
 		status: { marginLeft: "auto", fontSize: 11 },
 		statusRunning: { fontWeight: "600" },
+		elapsed: { fontSize: 11, color: colors.textMuted },
 		spinner: { marginLeft: 6 },
 		summary: {
 			paddingHorizontal: 10,

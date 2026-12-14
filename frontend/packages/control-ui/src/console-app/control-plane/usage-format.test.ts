@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { dayLabel, formatCosts, formatDuration, formatTokens, usageRange } from "./usage-format";
+import {
+	dayLabel,
+	formatCosts,
+	formatDuration,
+	formatDurationLive,
+	formatTokens,
+	usageRange,
+} from "./usage-format";
 
 describe("usage formatting", () => {
 	it("formats durations by magnitude", () => {
@@ -7,6 +14,15 @@ describe("usage formatting", () => {
 		expect(formatDuration(42_000)).toBe("42s");
 		expect(formatDuration(125_000)).toBe("2m5s");
 		expect(formatDuration(3 * 3_600_000 + 42 * 60_000)).toBe("3h42m");
+	});
+
+	it("keeps seconds while a value is ticking", () => {
+		expect(formatDurationLive(0)).toBe("0ms");
+		expect(formatDurationLive(820)).toBe("820ms");
+		expect(formatDurationLive(3_200)).toBe("3.2s");
+		expect(formatDurationLive(42_000)).toBe("42s");
+		expect(formatDurationLive(125_000)).toBe("2m5s");
+		expect(formatDurationLive(3 * 3_600_000 + 42 * 60_000 + 8_000)).toBe("3h42m8s");
 	});
 
 	it("keeps multi-currency costs separate", () => {
