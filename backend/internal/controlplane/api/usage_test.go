@@ -43,6 +43,39 @@ func usageRange() string {
 	return "from=" + url.QueryEscape(from.Format(time.RFC3339)) + "&to=" + url.QueryEscape(to.Format(time.RFC3339))
 }
 
+// TestUsageSummaryToleratesLegacyPagedTimezone 覆盖 0.18.32 及更早桌面端把
+// 分页参数拼进 tz 的旧 URL（tz=Asia/Shanghai?limit=50）：截掉多余部分继续
+// 分桶，不让整页报 unknown time zone。所有客户端升级后可删。
+func TestUsageSummaryToleratesLegacyPagedTimezone(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC), 1000)
+
+	query := "/api/usage/summary?group_by=day&tz=" + url.QueryEscape("Asia/Shanghai") +
+		"?limit=50&order=activity&" + usageRange()
+	rec := env.do(http.MethodGet, query, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Range struct {
+			TZ string `json:"tz"`
+		} `json:"range"`
+		Buckets []struct {
+			Key string `json:"key"`
+		} `json:"buckets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Range.TZ != "Asia/Shanghai" {
+		t.Fatalf("tz = %q, want Asia/Shanghai", body.Range.TZ)
+	}
+	if len(body.Buckets) != 1 || body.Buckets[0].Key != "2026-12-13" {
+		t.Fatalf("buckets = %+v", body.Buckets)
+	}
+}
+
 func TestUsageSummaryAggregatesAndBuckets(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	nodeRec, _, _ := env.addNode("dev-box")

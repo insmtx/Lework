@@ -158,7 +158,13 @@ func (a *API) parseUsageQuery(w http.ResponseWriter, r *http.Request) (usageQuer
 	out.from, out.to = from, to
 
 	out.loc = time.UTC
-	if tz := strings.TrimSpace(q.Get("tz")); tz != "" {
+	tz := strings.TrimSpace(q.Get("tz"))
+	// 0.18.32 及更早的桌面端把分页参数拼进了 tz（Asia/Shanghai?limit=50），
+	// 截掉多余部分继续分桶；这类请求丢失的 limit 本来也会落回默认值。
+	if cut, _, found := strings.Cut(tz, "?"); found {
+		tz = strings.TrimSpace(cut)
+	}
+	if tz != "" {
 		loc, err := time.LoadLocation(tz)
 		if err != nil {
 			// 部分设备（如 Hermes）上报的是 GMT+08:00 这类固定偏移，不是 IANA
