@@ -118,7 +118,7 @@ export interface ApiClient {
 	createSession(
 		node: string,
 		directory: string,
-		engine?: "opencode" | "dsh" | "codex",
+		engine?: "opencode" | "dsh" | "pi" | "codex",
 		model?: ModelRef | null,
 	): Promise<Session>;
 	renameSession(node: string, session: string, title: string): Promise<unknown>;
@@ -149,7 +149,7 @@ export interface ApiClient {
 	listCatalog(node: string, directory: string): Promise<Catalog>;
 	listNodeModels(
 		node: string,
-		engine: "opencode" | "dsh" | "codex",
+		engine: "opencode" | "dsh" | "pi" | "codex",
 		directory: string,
 	): Promise<ModelCatalog>;
 	selectSessionModel(node: string, session: string, model: ModelRef): Promise<ModelRef>;

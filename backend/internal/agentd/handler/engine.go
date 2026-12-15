@@ -13,8 +13,8 @@ import (
 )
 
 // engineOrder fixes the merge order for list results and node.info, so the
-// browser sees a stable opencode-then-dsh-then-codex sequence.
-var engineOrder = []string{engine.OpenCode, engine.DSH, engine.Codex}
+// browser sees a stable opencode-then-dsh-then-pi-then-codex sequence.
+var engineOrder = []string{engine.OpenCode, engine.DSH, engine.PI, engine.Codex}
 
 // maxOwnerEntries bounds the session-to-engine cache. Session ids are not
 // reused, so an unbounded cache would leak one string pair per session.
@@ -107,7 +107,7 @@ func (c *ownerCache) put(sessionID, name string) {
 
 // sessionEngineName resolves the engine for a session id: a cached owner wins,
 // then the OpenCode "ses_" prefix, then the DSH "session-" prefix when DSH is
-// registered, then the Codex UUID shape.
+// registered, then the UUID shape (Codex before PI).
 func (h *Handler) sessionEngineName(sessionID string) string {
 	if name, ok := h.owners.get(sessionID); ok {
 		if _, registered := h.engines[name]; registered {
@@ -125,8 +125,13 @@ func (h *Handler) sessionEngineName(sessionID string) string {
 		}
 	}
 	if isSessionUUID(sessionID) {
+		// PI and Codex both use UUIDs. The owner cache populated by list/create
+		// is authoritative; an uncached UUID keeps Codex first, then PI.
 		if _, ok := h.engines[engine.Codex]; ok {
 			return engine.Codex
+		}
+		if _, ok := h.engines[engine.PI]; ok {
+			return engine.PI
 		}
 	}
 	return engine.OpenCode
@@ -156,7 +161,7 @@ type AllSessionLister interface {
 }
 
 // SessionForker is implemented by backends that can fork a session's history.
-// Only OpenCode supports it today; dsh and codex stay off the shared
+// Only OpenCode supports it today; dsh, pi and codex stay off the shared
 // SessionBackend interface so they do not have to stub it.
 type SessionForker interface {
 	ForkSession(ctx context.Context, sessionID, before string) (opencode.Session, error)

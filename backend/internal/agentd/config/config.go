@@ -23,6 +23,7 @@ const (
 	defaultCodexPort      = 4097
 	defaultDshBinary      = "dsh"
 	defaultDshPort        = 4098
+	defaultPiBinary       = "pi"
 )
 
 // Config is the agent daemon configuration read from agent.yaml.
@@ -54,6 +55,8 @@ type Config struct {
 	Codex CodexConfig `yaml:"codex"`
 	// Dsh configures the optional local dsh engine.
 	Dsh DshConfig `yaml:"dsh"`
+	// Pi configures the optional local PI coding agent.
+	Pi PiConfig `yaml:"pi"`
 	// WorktreeRoot is where git worktrees are created.
 	WorktreeRoot string `yaml:"worktree_root"`
 	// RepoCacheRoot is where cloned repositories are cached.
@@ -82,6 +85,19 @@ type CodexConfig struct {
 	// Port is the local app-server port.
 	Port int `yaml:"port"`
 	// Env holds extra environment variables for the codex process.
+	Env map[string]string `yaml:"env"`
+}
+
+// PiConfig controls the optional local PI coding agent.
+type PiConfig struct {
+	// Enabled forces the engine on/off. Nil defers to binary discovery.
+	Enabled *bool `yaml:"enabled"`
+	// Binary is the pi executable name or absolute path.
+	Binary string `yaml:"binary"`
+	// SessionDir is PI's session directory; defaults to
+	// $PI_CODING_AGENT_DIR/sessions or ~/.pi/agent/sessions.
+	SessionDir string `yaml:"session_dir"`
+	// Env holds extra environment variables for pi processes.
 	Env map[string]string `yaml:"env"`
 }
 
@@ -157,6 +173,9 @@ func (c *Config) applyDefaults() {
 	if c.Dsh.Port == 0 {
 		c.Dsh.Port = defaultDshPort
 	}
+	if c.Pi.Binary == "" {
+		c.Pi.Binary = defaultPiBinary
+	}
 	home, err := os.UserHomeDir()
 	if err == nil {
 		c.Dsh.Home = expandHomePath(c.Dsh.Home, home)
@@ -171,6 +190,18 @@ func (c *Config) applyDefaults() {
 	if c.Dsh.Home != "" && !filepath.IsAbs(c.Dsh.Home) {
 		if abs, absErr := filepath.Abs(c.Dsh.Home); absErr == nil {
 			c.Dsh.Home = abs
+		}
+	}
+	if c.Pi.SessionDir == "" {
+		if dir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); dir != "" {
+			c.Pi.SessionDir = filepath.Join(dir, "sessions")
+		} else if err == nil {
+			c.Pi.SessionDir = filepath.Join(home, ".pi", "agent", "sessions")
+		}
+	}
+	if c.Pi.SessionDir != "" && !filepath.IsAbs(c.Pi.SessionDir) {
+		if abs, absErr := filepath.Abs(c.Pi.SessionDir); absErr == nil {
+			c.Pi.SessionDir = abs
 		}
 	}
 	if err != nil {
@@ -258,6 +289,21 @@ func (c *Config) DshEnabled() bool {
 	binary := c.Dsh.Binary
 	if binary == "" {
 		binary = defaultDshBinary
+	}
+	_, err := exec.LookPath(binary)
+	return err == nil
+}
+
+// PiEnabled reports whether the PI engine should be wired. An explicit enabled
+// value wins; otherwise the binary must be discoverable on PATH so a missing pi
+// never stops the agent from starting.
+func (c *Config) PiEnabled() bool {
+	if c.Pi.Enabled != nil {
+		return *c.Pi.Enabled
+	}
+	binary := c.Pi.Binary
+	if binary == "" {
+		binary = defaultPiBinary
 	}
 	_, err := exec.LookPath(binary)
 	return err == nil

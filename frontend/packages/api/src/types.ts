@@ -119,7 +119,7 @@ export interface Session {
 	/** 节点当前是否仍有未结束的执行（OpenCode time.busy > time.idle）。 */
 	running?: boolean;
 	/** 会话使用的引擎；缺省视为 opencode，兼容老控制面。 */
-	engine?: "opencode" | "dsh" | "codex";
+	engine?: "opencode" | "dsh" | "pi" | "codex";
 	/** 会话下一次生成使用的模型；老节点不返回。 */
 	model?: ModelRef | null;
 	/** 非空表示这个会话由另一个会话分叉而来；老节点不返回。 */

@@ -595,9 +595,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if parentID == "" {
 			return nil, errors.New("session.children: session_id is required")
 		}
-		// Codex has no child-session tree; return [] instead of an OpenCode
-		// call that would 404 on a foreign id.
-		if h.sessionEngineName(parentID) == engine.Codex {
+		// Codex and PI have no child-session tree; return [] instead of an
+		// OpenCode call that would 404 on a foreign id.
+		if name := h.sessionEngineName(parentID); name == engine.Codex || name == engine.PI {
 			return []opencode.Session{}, nil
 		}
 		if p.Directory != "" {
@@ -619,7 +619,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if name == "" {
 			name = engine.OpenCode
 		}
-		if name != engine.OpenCode && name != engine.DSH && name != engine.Codex {
+		if name != engine.OpenCode && name != engine.DSH && name != engine.PI && name != engine.Codex {
 			return nil, fmt.Errorf("session.create: unknown engine %q", name)
 		}
 		backend, ok := h.engines[name]
@@ -696,7 +696,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		if p.SessionID == "" {
 			return nil, errors.New("session.fork: session_id is required")
 		}
-		// 只有 OpenCode 有分叉能力；dsh/codex 显式拒绝，避免调用到错的引擎。
+		// 只有 OpenCode 有分叉能力；dsh/pi/codex 显式拒绝，避免调用到错的引擎。
 		if h.sessionEngineName(p.SessionID) != engine.OpenCode {
 			return nil, errors.New("session.fork: engine does not support fork")
 		}
