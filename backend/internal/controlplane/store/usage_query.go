@@ -26,7 +26,11 @@ type UsageFilter struct {
 
 // applyUsageFilter 把过滤条件落到查询上，读路径与核对路径共用一份语义。
 func applyUsageFilter(query *gorm.DB, filter UsageFilter) *gorm.DB {
-	query = query.Where("started_at >= ? AND started_at < ?", filter.From.UTC(), filter.To.UTC())
+	from := filter.From.UTC()
+	query = query.Where(
+		"started_at < ? AND (completed_at > ? OR started_at >= ?)",
+		filter.To.UTC(), from, from,
+	)
 	if len(filter.NodeIDs) > 0 {
 		query = query.Where("node_id IN ?", filter.NodeIDs)
 	}
@@ -57,6 +61,44 @@ func (s *Store) ListUsageTurnsRange(ctx context.Context, filter UsageFilter) ([]
 	query := applyUsageFilter(s.db.WithContext(ctx).Model(&UsageTurn{}), filter)
 	if err := query.Order("started_at ASC, node_id ASC, session_id ASC, turn_id ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list usage turns: %w", err)
+	}
+	return rows, nil
+}
+
+// ListUsageTurnsForTree 返回一个会话及其全部后代会话的轮次，按开始时间升序。
+//
+// 父子关系取自 usage_sessions.parent_id；按节点隔离，避免同名会话串树。
+func (s *Store) ListUsageTurnsForTree(ctx context.Context, nodeID, sessionID string) ([]UsageTurn, error) {
+	var sessions []UsageSession
+	if err := s.db.WithContext(ctx).
+		Where("node_id = ?", nodeID).
+		Find(&sessions).Error; err != nil {
+		return nil, fmt.Errorf("list usage session tree %s/%s: %w", nodeID, sessionID, err)
+	}
+	children := make(map[string][]string)
+	for _, session := range sessions {
+		if session.ParentID != "" {
+			children[session.ParentID] = append(children[session.ParentID], session.SessionID)
+		}
+	}
+	ids := []string{sessionID}
+	visited := map[string]struct{}{sessionID: {}}
+	for i := 0; i < len(ids); i++ {
+		for _, child := range children[ids[i]] {
+			if _, ok := visited[child]; ok {
+				continue
+			}
+			visited[child] = struct{}{}
+			ids = append(ids, child)
+		}
+	}
+
+	rows := make([]UsageTurn, 0)
+	if err := s.db.WithContext(ctx).
+		Where("node_id = ? AND session_id IN ?", nodeID, ids).
+		Order("started_at ASC, turn_id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list usage turns tree %s/%s: %w", nodeID, sessionID, err)
 	}
 	return rows, nil
 }

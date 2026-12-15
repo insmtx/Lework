@@ -198,10 +198,14 @@ func (a *API) parseUsageQuery(w http.ResponseWriter, r *http.Request) (usageQuer
 	}
 	out.empty = len(out.visible) == 0
 
-	includeChildren, ok := parseBoolParam(q.Get("include_children"))
-	if !ok {
-		writeAPIError(w, http.StatusBadRequest, "invalid_bool", "include_children must be a boolean")
-		return out, false
+	includeChildren := true
+	if raw := q.Get("include_children"); raw != "" {
+		parsed, ok := parseBoolParam(raw)
+		if !ok {
+			writeAPIError(w, http.StatusBadRequest, "invalid_bool", "include_children must be a boolean")
+			return out, false
+		}
+		includeChildren = parsed
 	}
 	includeCopied, ok := parseBoolParam(q.Get("include_copied"))
 	if !ok {
@@ -296,7 +300,9 @@ func (a *API) handleUsageSummary(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 			return
 		}
-		response.Totals, response.Buckets, response.Known = usage.Summary(rows, groupBy, query.loc)
+		response.Totals, response.Buckets, response.Known = usage.Summary(
+			rows, groupBy, query.loc, usage.Window{From: query.from, To: query.to},
+		)
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -326,7 +332,7 @@ func (a *API) handleUsageSessions(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
-	aggregates := usage.AggregateSessions(rows)
+	aggregates := usage.AggregateSessions(rows, usage.Window{From: query.from, To: query.to})
 
 	views := make([]usageSessionRow, 0, len(sessions))
 	for _, session := range sessions {
@@ -477,12 +483,27 @@ func (a *API) handleUsageSessionDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "session not found")
 		return
 	}
-	rows, err := a.store.ListUsageTurns(r.Context(), nodeID, sessionID)
+	q := r.URL.Query()
+	includeChildren := true
+	if raw := q.Get("include_children"); raw != "" {
+		parsed, ok := parseBoolParam(raw)
+		if !ok {
+			writeAPIError(w, http.StatusBadRequest, "invalid_bool", "include_children must be a boolean")
+			return
+		}
+		includeChildren = parsed
+	}
+	var rows []store.UsageTurn
+	if includeChildren {
+		rows, err = a.store.ListUsageTurnsForTree(r.Context(), nodeID, sessionID)
+	} else {
+		rows, err = a.store.ListUsageTurns(r.Context(), nodeID, sessionID)
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
-	includeCopied, ok := parseBoolParam(r.URL.Query().Get("include_copied"))
+	includeCopied, ok := parseBoolParam(q.Get("include_copied"))
 	if !ok {
 		writeAPIError(w, http.StatusBadRequest, "invalid_bool", "include_copied must be a boolean")
 		return
@@ -494,8 +515,8 @@ func (a *API) handleUsageSessionDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		filtered = append(filtered, row)
 	}
-	totals, _, _ := usage.Summary(filtered, "", time.UTC)
-	aggregates := usage.AggregateSessions(filtered)
+	totals, _, _ := usage.Summary(filtered, "", time.UTC, usage.Window{})
+	aggregates := usage.AggregateSessions(filtered, usage.Window{})
 	agg := aggregates[usage.Key{NodeID: nodeID, SessionID: sessionID}]
 	computed := usage.SumTurns(filtered)
 	reported := usage.ReportedUsage(stored)

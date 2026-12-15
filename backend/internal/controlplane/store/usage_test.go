@@ -266,6 +266,77 @@ func TestUpsertUsageTurnsChunksLargeBatch(t *testing.T) {
 	}
 }
 
+func TestListUsageTurnsForTree(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, sess := range []UsageSession{
+		{NodeID: "n1", SessionID: "s1", LastSeenAt: now, SyncedAt: now},
+		{NodeID: "n1", SessionID: "s2", ParentID: "s1", LastSeenAt: now, SyncedAt: now},
+		{NodeID: "n1", SessionID: "s3", ParentID: "s2", LastSeenAt: now, SyncedAt: now},
+		{NodeID: "n1", SessionID: "other", LastSeenAt: now, SyncedAt: now},
+		{NodeID: "n2", SessionID: "s2", ParentID: "s1", LastSeenAt: now, SyncedAt: now},
+	} {
+		if err := s.UpsertUsageSession(ctx, sess); err != nil {
+			t.Fatalf("seed session %+v: %v", sess, err)
+		}
+	}
+	start := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	var turns []UsageTurn
+	for _, id := range []string{"s1", "s2", "s3", "other"} {
+		turns = append(turns, UsageTurn{
+			NodeID: "n1", SessionID: id, TurnID: "t_" + id,
+			StartedAt: start, CompletedAt: start.Add(time.Minute), DurationMS: 60000,
+		})
+	}
+	turns = append(turns, UsageTurn{
+		NodeID: "n2", SessionID: "s2", TurnID: "t_other_node",
+		StartedAt: start, CompletedAt: start.Add(time.Minute), DurationMS: 60000,
+	})
+	if err := s.UpsertUsageTurns(ctx, turns); err != nil {
+		t.Fatalf("seed turns: %v", err)
+	}
+
+	rows, err := s.ListUsageTurnsForTree(ctx, "n1", "s1")
+	if err != nil {
+		t.Fatalf("tree turns: %v", err)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		got[row.NodeID+"/"+row.SessionID] = true
+	}
+	if len(rows) != 3 || !got["n1/s1"] || !got["n1/s2"] || !got["n1/s3"] {
+		t.Fatalf("rows = %+v, want n1 s1/s2/s3 only", rows)
+	}
+}
+
+func TestListUsageTurnsRangeOverlapsWindow(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	from := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	turns := []UsageTurn{
+		{NodeID: "n1", SessionID: "s1", TurnID: "overlap", StartedAt: from.Add(-10 * time.Minute), CompletedAt: from.Add(5 * time.Minute), DurationMS: 900000},
+		{NodeID: "n1", SessionID: "s1", TurnID: "ended_at_from", StartedAt: from.Add(-time.Minute), CompletedAt: from, DurationMS: 60000},
+		{NodeID: "n1", SessionID: "s1", TurnID: "zero_at_from", StartedAt: from, CompletedAt: from},
+		{NodeID: "n1", SessionID: "s1", TurnID: "starts_at_to", StartedAt: to, CompletedAt: to.Add(time.Minute), DurationMS: 60000},
+	}
+	if err := s.UpsertUsageTurns(ctx, turns); err != nil {
+		t.Fatalf("seed turns: %v", err)
+	}
+	rows, err := s.ListUsageTurnsRange(ctx, UsageFilter{From: from, To: to, NodeIDs: []string{"n1"}})
+	if err != nil {
+		t.Fatalf("range turns: %v", err)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		got[row.TurnID] = true
+	}
+	if len(rows) != 2 || !got["overlap"] || !got["zero_at_from"] {
+		t.Fatalf("rows = %+v, want overlap and zero_at_from", rows)
+	}
+}
+
 func TestSaveUsageSyncStateRoundTrip(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

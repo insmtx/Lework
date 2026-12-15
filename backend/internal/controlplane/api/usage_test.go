@@ -198,6 +198,108 @@ func TestUsageSessionsListAndDetail(t *testing.T) {
 	}
 }
 
+func TestUsageIncludesSubagentsDedupedByDefault(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	ctx := context.Background()
+	now := time.Now()
+	for _, sess := range []store.UsageSession{
+		{NodeID: nodeRec.ID, SessionID: "parent", ProjectKey: "p1", Engine: "opencode", LastSeenAt: now, SyncedAt: now},
+		{NodeID: nodeRec.ID, SessionID: "a", ParentID: "parent", ProjectKey: "p1", Engine: "opencode", LastSeenAt: now, SyncedAt: now},
+		{NodeID: nodeRec.ID, SessionID: "b", ParentID: "parent", ProjectKey: "p1", Engine: "opencode", LastSeenAt: now, SyncedAt: now},
+	} {
+		if err := env.store.UpsertUsageSession(ctx, sess); err != nil {
+			t.Fatalf("seed session: %v", err)
+		}
+	}
+	base := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	turns := []store.UsageTurn{
+		{NodeID: nodeRec.ID, SessionID: "parent", TurnID: "p1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base, CompletedAt: base.Add(20 * time.Minute), DurationMS: 20 * 60 * 1000},
+		{NodeID: nodeRec.ID, SessionID: "a", ParentID: "parent", TurnID: "a1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base.Add(5 * time.Minute), CompletedAt: base.Add(15 * time.Minute), DurationMS: 10 * 60 * 1000},
+		{NodeID: nodeRec.ID, SessionID: "b", ParentID: "parent", TurnID: "b1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base.Add(5 * time.Minute), CompletedAt: base.Add(15 * time.Minute), DurationMS: 10 * 60 * 1000},
+	}
+	if err := env.store.UpsertUsageTurns(ctx, turns); err != nil {
+		t.Fatalf("seed turns: %v", err)
+	}
+
+	summary := func(query string) struct {
+		Totals struct {
+			Turns     int64 `json:"turns"`
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+	} {
+		rec := env.do(http.MethodGet, "/api/usage/summary?group_by=day&"+usageRange()+query, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("summary status = %d: %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Totals struct {
+				Turns     int64 `json:"turns"`
+				RuntimeMS int64 `json:"runtime_ms"`
+			} `json:"totals"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode summary: %v", err)
+		}
+		return body
+	}
+	if body := summary(""); body.Totals.Turns != 3 || body.Totals.RuntimeMS != 30*60*1000 {
+		t.Fatalf("default summary = %+v, want 3 turns / 30m", body.Totals)
+	}
+	if body := summary("&include_children=false"); body.Totals.Turns != 1 || body.Totals.RuntimeMS != 20*60*1000 {
+		t.Fatalf("legacy summary = %+v, want 1 turn / 20m", body.Totals)
+	}
+
+	rec := env.do(http.MethodGet, "/api/usage/sessions?"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sessions status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+			RuntimeMS int64  `json:"runtime_ms"`
+		} `json:"sessions"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if list.Total != 3 {
+		t.Fatalf("list = %+v, want parent + two children", list)
+	}
+	for _, row := range list.Sessions {
+		if row.SessionID == "parent" && row.RuntimeMS != 30*60*1000 {
+			t.Fatalf("parent row runtime = %d, want tree total 30m", row.RuntimeMS)
+		}
+	}
+
+	detail := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/parent", "")
+	if detail.Code != http.StatusOK {
+		t.Fatalf("detail status = %d: %s", detail.Code, detail.Body.String())
+	}
+	var body struct {
+		Session struct {
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"session"`
+		Totals struct {
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if body.Session.RuntimeMS != 30*60*1000 || body.Totals.RuntimeMS != 30*60*1000 {
+		t.Fatalf("detail runtime = %+v, want tree total 30m", body)
+	}
+	turnsResp := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/parent/turns", "")
+	if turnsResp.Code != http.StatusOK || strings.Contains(turnsResp.Body.String(), `"turn_id":"a1"`) {
+		t.Fatalf("turns should list parent turns only: %s", turnsResp.Body.String())
+	}
+}
+
 func TestUsageStatusReportsLeaderAndNodes(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	nodeRec, _, _ := env.addNode("dev-box")
