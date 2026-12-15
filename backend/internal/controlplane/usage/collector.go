@@ -396,14 +396,7 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 
 	turns := 0
 	for _, parent := range sessions {
-		entries := []sessionInfo{parent}
-		children, childErr := c.children(ctx, nodeID, parent)
-		if childErr != nil {
-			state.LastError = childErr.Error()
-		}
-		for _, child := range children {
-			entries = append(entries, inheritSession(parent, child))
-		}
+		entries := c.sessionTree(ctx, nodeID, parent, &state)
 		state.SessionsSeen += len(entries)
 		parentKey := resolveProjectKey(projects, parent.ProjectID, parent.Directory)
 		for _, s := range entries {
@@ -425,6 +418,35 @@ func (c *Collector) scanNode(ctx context.Context, nodeID string, now time.Time) 
 		}
 	}
 	return turns, nil
+}
+
+// sessionTree 广度优先展开一个顶层会话的全部后代；visited 防止异常数据成环。
+func (c *Collector) sessionTree(ctx context.Context, nodeID string, root sessionInfo, state *store.UsageSyncState) []sessionInfo {
+	entries := []sessionInfo{root}
+	visited := map[string]struct{}{root.ID: {}}
+	queue := []sessionInfo{root}
+	for len(queue) > 0 {
+		parent := queue[0]
+		queue = queue[1:]
+		children, err := c.children(ctx, nodeID, parent)
+		if err != nil {
+			state.LastError = err.Error()
+			continue
+		}
+		for _, child := range children {
+			if child.ID == "" {
+				continue
+			}
+			if _, ok := visited[child.ID]; ok {
+				continue
+			}
+			visited[child.ID] = struct{}{}
+			entry := inheritSession(parent, child)
+			entries = append(entries, entry)
+			queue = append(queue, entry)
+		}
+	}
+	return entries
 }
 
 // resolveProjectKey 优先用共享解析表；解析不到时保留非 global 的原始 project

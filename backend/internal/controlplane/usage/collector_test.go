@@ -23,6 +23,8 @@ type fakeRouter struct {
 	listErr  error
 	childRaw []byte
 	childErr error
+	// childFn 按父会话返回子会话应答；设置后优先于 childRaw。
+	childFn func(parentID string) ([]byte, error)
 	// messageFn 按游标返回一页消息；未设置时返回空页。
 	messageFn func(sessionID, cursor string) ([]byte, error)
 
@@ -42,6 +44,13 @@ func (f *fakeRouter) Request(_ context.Context, _ string, method string, params 
 	case "session.list":
 		return f.listRaw, f.listErr
 	case "session.children":
+		if f.childFn != nil {
+			var p childrenParams
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, err
+			}
+			return f.childFn(p.SessionID)
+		}
 		return f.childRaw, f.childErr
 	case "session.messages":
 		var p messagesParams
@@ -467,6 +476,49 @@ func TestCollectorSyncsChildren(t *testing.T) {
 	child, _, _ := st.GetUsageSession(ctx, node.ID, "s2")
 	if child.ParentID != "s1" {
 		t.Fatalf("child ParentID = %q, want s1", child.ParentID)
+	}
+}
+
+func TestCollectorSyncsNestedChildren(t *testing.T) {
+	st := openUsageStore(t)
+	ctx := context.Background()
+	node := onlineNode(t, st, "box")
+	router := newFakeRouter()
+	router.listRaw = []byte(`{"sessions":[{"id":"s1","directory":"/w",` +
+		`"projectID":"p1","engine":"opencode","updatedAt":"2030-01-01T00:00:00Z"}]}`)
+	router.childFn = func(parentID string) ([]byte, error) {
+		switch parentID {
+		case "s1":
+			return []byte(`[{"id":"s2","parentID":"s1","updatedAt":"2030-01-01T00:00:00Z"},` +
+				`{"id":"s1","parentID":"s1","updatedAt":"2030-01-01T00:00:00Z"}]`), nil
+		case "s2":
+			return []byte(`[{"id":"s3","parentID":"s2","updatedAt":"2030-01-01T00:00:00Z"},` +
+				`{"id":"s1","parentID":"s2","updatedAt":"2030-01-01T00:00:00Z"}]`), nil
+		default:
+			return []byte(`[]`), nil
+		}
+	}
+	router.messageFn = func(sessionID, _ string) ([]byte, error) {
+		return page(`{"id":"a_` + sessionID + `","role":"assistant","time":{"created":2000,"completed":3000}}`), nil
+	}
+	testCollector(st, router).runCycle(ctx)
+
+	for _, id := range []string{"s1", "s2", "s3"} {
+		_, ok, err := st.GetUsageSession(ctx, node.ID, id)
+		if err != nil || !ok {
+			t.Fatalf("session %s = %v, %v", id, ok, err)
+		}
+		if turns, _ := st.ListUsageTurns(ctx, node.ID, id); len(turns) != 1 {
+			t.Fatalf("%s turns = %+v, want one", id, turns)
+		}
+	}
+	child, _, _ := st.GetUsageSession(ctx, node.ID, "s3")
+	if child.ParentID != "s2" {
+		t.Fatalf("s3 ParentID = %q, want s2", child.ParentID)
+	}
+	// visited 必须挡住环，每个会话只展开一次。
+	if got := router.count("session.children"); got != 3 {
+		t.Fatalf("session.children calls = %d, want 3", got)
 	}
 }
 
