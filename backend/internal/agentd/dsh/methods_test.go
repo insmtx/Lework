@@ -44,7 +44,7 @@ func decodeArgs(t *testing.T, body []byte) map[string]json.RawMessage {
 
 func TestListSessionItems(t *testing.T) {
 	srv := rpcServer(t, "session/list",
-		`{"items":[{"sessionId":"session-1","cwd":"/work","parentSessionId":"p0",`+
+		`{"items":[{"sessionId":"session-1","cwd":"/work","parentSessionId":"p0","running":true,`+
 			`"projections":{"values":{"title":"T"}},"updatedAt":1700000000000}]}`,
 		func(t *testing.T, body []byte) {
 			if _, ok := decodeArgs(t, body)["_request"]; !ok {
@@ -62,7 +62,7 @@ func TestListSessionItems(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 	got := items[0]
-	if got.ID != "session-1" || got.Cwd != "/work" || got.Title != "T" || got.ParentID != "p0" {
+	if got.ID != "session-1" || got.Cwd != "/work" || got.Title != "T" || got.ParentID != "p0" || !got.Running {
 		t.Fatalf("item = %+v", got)
 	}
 	if got.UpdatedAt.UnixMilli() != 1700000000000 {

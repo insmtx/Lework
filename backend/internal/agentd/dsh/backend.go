@@ -123,6 +123,13 @@ type changePoint struct {
 	Turn int
 }
 
+// executionState 是能从 DSH 事件流得出的最近执行态；Outcome 在 turn/start
+// 时清空，避免把上一轮结果误用到新轮次。
+type executionState struct {
+	Running bool
+	Outcome string
+}
+
 // Backend 实现 engine.SessionBackend 与 engine.EventSource。
 type Backend struct {
 	client rpcClient
@@ -143,6 +150,7 @@ type Backend struct {
 	archived           map[string]struct{}
 	follows            map[string]*followState
 	changes            map[string]changePoint
+	exec               map[string]executionState
 	cwds               map[string]string
 	subs               map[uint64]*eventSub
 	nextSub            uint64
@@ -164,6 +172,7 @@ func NewBackend(client rpcClient) *Backend {
 		archived:           make(map[string]struct{}),
 		follows:            make(map[string]*followState),
 		changes:            make(map[string]changePoint),
+		exec:               make(map[string]executionState),
 		cwds:               make(map[string]string),
 		subs:               make(map[uint64]*eventSub),
 		pendingPermissions: make(map[string]pendingPermission),
@@ -205,6 +214,7 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 		if item.Cwd != "" {
 			b.cwds[item.ID] = item.Cwd
 		}
+		b.applySessionState(&session, item)
 		session.Engine = engine.DSH
 		sessions = append(sessions, session)
 	}
@@ -214,6 +224,18 @@ func (b *Backend) ListSessions(ctx context.Context, directory string) ([]opencod
 		return sessions[i].UpdatedAt.After(sessions[j].UpdatedAt)
 	})
 	return sessions, nil
+}
+
+// applySessionState 合并列表里的实时 running 与事件流记录的 outcome；
+// 正在运行时旧 outcome 已不适用，必须清空。调用方需持有 b.mu。
+func (b *Backend) applySessionState(session *opencode.Session, item SessionListItem) {
+	state := b.exec[item.ID]
+	session.StateKnown = true
+	session.Running = item.Running || state.Running
+	session.Outcome = state.Outcome
+	if session.Running {
+		session.Outcome = ""
+	}
 }
 
 // CreateSession 先补工作区再建会话，并缓存标题。
@@ -583,6 +605,7 @@ func (b *Backend) Start(_ context.Context) error {
 	b.clientID = ""
 	b.pendingPermissions = make(map[string]pendingPermission)
 	b.pendingForms = make(map[string]pendingForm)
+	b.exec = make(map[string]executionState)
 	b.mu.Unlock()
 
 	// 三条流共用一个启动预算，让 Close 最多等 baselineReadTimeout。
@@ -971,12 +994,86 @@ func (b *Backend) handleEventFrame(frame json.RawMessage) {
 		return
 	}
 
+	b.applyExecutionEmit(frame)
 	ev := EventFromFrame(frame)
 	if ev == nil {
 		return
 	}
 	b.cacheEvent(*ev, frame)
 	b.publish(*ev)
+}
+
+// applyExecutionEmit 消费 $events 的 api-session/status；running=false 时
+// 保留已有 outcome，只有观察到 turn/end 才能断言上一轮结果。
+func (b *Backend) applyExecutionEmit(frame json.RawMessage) {
+	var emit emitFrame
+	if json.Unmarshal(frame, &emit) != nil || emit.Event != "api-session/status" || len(emit.Args) < 2 {
+		return
+	}
+	sessionID := sessionIDFromArgs(emit.Args)
+	var running bool
+	if sessionID == "" || json.Unmarshal(emit.Args[1], &running) != nil {
+		return
+	}
+	b.mu.Lock()
+	state := b.exec[sessionID]
+	state.Running = running
+	if running {
+		state.Outcome = ""
+	}
+	b.exec[sessionID] = state
+	b.mu.Unlock()
+}
+
+// applyExecutionEvent 用持久事件更新执行态；未知的 turn/end 原因只清运行标记。
+func applyExecutionEvent(state executionState, eventType string, data json.RawMessage) executionState {
+	switch eventType {
+	case "turn/start":
+		return executionState{Running: true}
+	case "turn/end":
+		var payload struct {
+			Reason struct {
+				Kind string `json:"kind"`
+			} `json:"reason"`
+		}
+		_ = json.Unmarshal(data, &payload)
+		return executionState{Outcome: outcomeForTurnEnd(payload.Reason.Kind)}
+	default:
+		return state
+	}
+}
+
+// replayExecutionState 按序回放快照里的持久事件；没有执行事件时返回 false，
+// 不覆盖已知状态。
+func replayExecutionState(records []json.RawMessage) (executionState, bool) {
+	var state executionState
+	seen := false
+	for _, raw := range records {
+		var record pageRecord
+		if json.Unmarshal(raw, &record) != nil || record.Type != "event" {
+			continue
+		}
+		switch record.Event.Type {
+		case "turn/start", "turn/end":
+			state = applyExecutionEvent(state, record.Event.Type, record.Event.Data)
+			seen = true
+		}
+	}
+	return state, seen
+}
+
+// outcomeForTurnEnd 把 turn/end 原因映射成控制面可判断的结果。
+func outcomeForTurnEnd(kind string) string {
+	switch kind {
+	case "completed", "forked":
+		return "succeeded"
+	case "aborted", "interrupted":
+		return "interrupted"
+	case "error", "blocked", "max-tokens":
+		return "failed"
+	default:
+		return ""
+	}
 }
 
 // handleWorkspaceFrame 处理 workspace/follow：归档集合变化时广播会话刷新。
@@ -1134,6 +1231,7 @@ func (b *Backend) forgetSession(sessionID string) {
 	delete(b.titles, sessionID)
 	delete(b.changes, sessionID)
 	delete(b.cwds, sessionID)
+	delete(b.exec, sessionID)
 	state := b.follows[sessionID]
 	delete(b.follows, sessionID)
 	for id, pending := range b.pendingPermissions {
@@ -1193,6 +1291,7 @@ func (b *Backend) ensureFollow(sessionID string) error {
 		return err
 	}
 	point, changed := lastChangePoint(snapshot.Records)
+	snapshotState, hasSnapshotState := replayExecutionState(snapshot.Records)
 
 	b.mu.Lock()
 	if existing, ok := b.follows[sessionID]; ok {
@@ -1209,6 +1308,9 @@ func (b *Backend) ensureFollow(sessionID string) error {
 		b.titles[sessionID] = title
 	}
 	b.follows[sessionID] = &followState{Cursor: snapshot.Cursor, Stream: stream, lastUsed: time.Now()}
+	if hasSnapshotState {
+		b.exec[sessionID] = snapshotState
+	}
 	if changed {
 		b.changes[sessionID] = point
 	}
@@ -1320,6 +1422,10 @@ func (b *Backend) applyFollowFrame(sessionID string, frame json.RawMessage) {
 		b.mu.Unlock()
 
 		switch record.Event.Type {
+		case "turn/start", "turn/end":
+			b.mu.Lock()
+			b.exec[sessionID] = applyExecutionEvent(b.exec[sessionID], record.Event.Type, record.Event.Data)
+			b.mu.Unlock()
 		case "workspace/changes":
 			if point, ok := changePointFromRecord(frame); ok {
 				b.mu.Lock()
@@ -1528,6 +1634,7 @@ func (b *Backend) ListChildSessions(ctx context.Context, parentID string) ([]ope
 		if item.Cwd != "" {
 			b.cwds[item.ID] = item.Cwd
 		}
+		b.applySessionState(&session, item)
 		session.Engine = engine.DSH
 		sessions = append(sessions, session)
 	}

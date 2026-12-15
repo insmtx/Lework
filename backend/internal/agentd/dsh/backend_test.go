@@ -242,6 +242,132 @@ func TestListSessionsFiltersChildrenAndArchived(t *testing.T) {
 	}
 }
 
+func TestListSessionsReportsExecutionState(t *testing.T) {
+	f := &fakeClient{items: []SessionListItem{
+		{ID: "running", Cwd: "/work", Running: true},
+		{ID: "idle", Cwd: "/work"},
+	}}
+	b := NewBackend(f)
+	b.exec["idle"] = executionState{Outcome: "succeeded"}
+
+	got, err := b.ListSessions(context.Background(), "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got = %+v", got)
+	}
+	byID := make(map[string]opencode.Session, len(got))
+	for _, session := range got {
+		byID[session.ID] = session
+	}
+	running := byID["running"]
+	if !running.StateKnown || !running.Running {
+		t.Fatalf("running = %+v", running)
+	}
+	idle := byID["idle"]
+	if !idle.StateKnown || idle.Running || idle.Outcome != "succeeded" {
+		t.Fatalf("idle = %+v", idle)
+	}
+}
+
+func TestFollowTracksExecutionState(t *testing.T) {
+	follow := &fakeStream{
+		frames: []json.RawMessage{
+			json.RawMessage(`{"header":{"cwd":"/work"},"cursor":2,"records":[` +
+				`{"type":"event","event":{"type":"turn/start","seq":1,"data":{"turn":1}}},` +
+				`{"type":"event","event":{"type":"turn/end","seq":2,"data":{"turn":1,"reason":{"kind":"completed"}}}}` +
+				`],"hasMore":false}`),
+			json.RawMessage(`{"type":"event","event":{"type":"turn/start","seq":3,"data":{"turn":2}}}`),
+		},
+		block: make(chan struct{}),
+	}
+	f := globalClient(readyStream("client-1"))
+	f.items = []SessionListItem{{ID: "session-1", Cwd: "/work"}}
+	f.streams["session/follow"] = []EventStream{follow}
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.ensureFollow("session-1"); err != nil {
+		t.Fatal(err)
+	}
+	// 快照里的 turn/end 立即给出最后一次执行结果，不必等 live 事件。
+	list, err := b.ListSessions(context.Background(), "")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+	if !list[0].StateKnown || list[0].Outcome != "succeeded" {
+		t.Fatalf("after snapshot = %+v", list[0])
+	}
+
+	// turn/start 必须清掉上一轮 outcome，避免崩溃后仍被误判为成功。
+	waitFor(t, 2*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		state := b.exec["session-1"]
+		return state.Running && state.Outcome == ""
+	})
+	list, _ = b.ListSessions(context.Background(), "")
+	if list[0].Outcome != "" || !list[0].Running {
+		t.Fatalf("after turn/start = %+v", list[0])
+	}
+}
+
+func TestFollowRecordsTurnEndFailure(t *testing.T) {
+	follow := &fakeStream{
+		frames: []json.RawMessage{
+			json.RawMessage(`{"header":{"cwd":"/work"},"cursor":1,"records":[],"hasMore":false}`),
+			json.RawMessage(`{"type":"event","event":{"type":"turn/end","seq":2,"data":{"turn":1,"reason":{"kind":"error"}}}}`),
+		},
+		block: make(chan struct{}),
+	}
+	f := globalClient(readyStream("client-1"))
+	f.items = []SessionListItem{{ID: "session-1", Cwd: "/work"}}
+	f.streams["session/follow"] = []EventStream{follow}
+	b := NewBackend(f)
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.ensureFollow("session-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		state := b.exec["session-1"]
+		return !state.Running && state.Outcome == "failed"
+	})
+	list, err := b.ListSessions(context.Background(), "")
+	if err != nil || len(list) != 1 || list[0].Outcome != "failed" {
+		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+}
+
+func TestStatusEmitUpdatesExecutionState(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	b.handleEventFrame(json.RawMessage(`{"type":"emit","event":"api-session/status","args":["session-1",true]}`))
+	b.mu.Lock()
+	state := b.exec["session-1"]
+	b.mu.Unlock()
+	if !state.Running || state.Outcome != "" {
+		t.Fatalf("running state = %+v", state)
+	}
+
+	b.exec["session-1"] = executionState{Running: true, Outcome: "succeeded"}
+	b.handleEventFrame(json.RawMessage(`{"type":"emit","event":"api-session/status","args":["session-1",false]}`))
+	b.mu.Lock()
+	state = b.exec["session-1"]
+	b.mu.Unlock()
+	if state.Running || state.Outcome != "succeeded" {
+		t.Fatalf("idle state = %+v", state)
+	}
+}
+
 func TestDeleteSessionArchivesAndHides(t *testing.T) {
 	f := &fakeClient{items: []SessionListItem{{ID: "session-1", Cwd: "/work"}}}
 	b := NewBackend(f)
@@ -696,11 +822,12 @@ func TestReplyFormRejectsUnknown(t *testing.T) {
 
 func TestListChildSessionsFiltersParent(t *testing.T) {
 	f := &fakeClient{items: []SessionListItem{
-		{ID: "child", ParentID: "parent-1", Cwd: "/work"},
+		{ID: "child", ParentID: "parent-1", Cwd: "/work", Running: true},
 		{ID: "other", ParentID: "parent-2", Cwd: "/work"},
 	}}
 	b := NewBackend(f)
 	b.titles["child"] = "子会话"
+	b.exec["child"] = executionState{Outcome: "interrupted"}
 
 	got, err := b.ListChildSessions(context.Background(), "parent-1")
 	if err != nil {
@@ -708,6 +835,9 @@ func TestListChildSessionsFiltersParent(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "child" || got[0].Engine != engine.DSH || got[0].Title != "子会话" {
 		t.Fatalf("got = %+v", got)
+	}
+	if !got[0].StateKnown || !got[0].Running || got[0].Outcome != "" {
+		t.Fatalf("state = %+v", got[0])
 	}
 }
 

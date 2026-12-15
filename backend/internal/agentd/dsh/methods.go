@@ -25,6 +25,8 @@ type SessionListItem struct {
 	Title     string
 	ParentID  string
 	UpdatedAt time.Time
+	// Running 来自 DSH session/list 的实时执行状态；冷会话固定为 false。
+	Running bool
 	// Model 是会话下一次生成使用的模型；DSH 未上报时为 nil。
 	Model *opencode.ModelRef
 }
@@ -84,6 +86,7 @@ type sessionItemWire struct {
 	Cwd             string `json:"cwd"`
 	ParentSessionID string `json:"parentSessionId"`
 	UpdatedAt       int64  `json:"updatedAt"`
+	Running         bool   `json:"running"`
 	Projections     struct {
 		Values struct {
 			Title          string          `json:"title"`
@@ -99,6 +102,7 @@ func (w sessionItemWire) item() SessionListItem {
 		Cwd:      w.Cwd,
 		Title:    w.Projections.Values.Title,
 		ParentID: w.ParentSessionID,
+		Running:  w.Running,
 	}
 	if w.UpdatedAt > 0 {
 		item.UpdatedAt = time.UnixMilli(w.UpdatedAt)

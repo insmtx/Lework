@@ -37,8 +37,8 @@ type Session struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	Outcome   string    `json:"outcome,omitempty"`
-	// StateKnown 表示引擎上报的 Running/Outcome 可信；DSH 列表接口不提供
-	// 执行态，留空让控制面对账保守跳过，避免把运行中会话当成空闲。
+	// StateKnown 表示引擎上报的 Running/Outcome 可信；未知引擎留空让
+	// 控制面对账保守跳过，避免把运行中会话当成空闲。
 	StateKnown bool `json:"stateKnown,omitempty"`
 	// Running 表示会话当前有一次执行尚未结束。OpenCode 的 time.busy 是
 	// 最近一次执行的开始时间，time.idle 是最近一次回到空闲的时间，因此
