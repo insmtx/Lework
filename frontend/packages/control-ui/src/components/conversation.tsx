@@ -177,7 +177,9 @@ function MessageTurn({
 				<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
 					你
 				</div>
-				<div className="whitespace-pre-wrap leading-relaxed">{message.text}</div>
+				<div className="whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
+					{message.text}
+				</div>
 			</div>
 		);
 	}

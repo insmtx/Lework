@@ -341,7 +341,7 @@ export function Composer({
 							}
 						}}
 						placeholder={placeholder}
-						className="min-h-24 resize-none border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
+						className="max-h-48 min-h-24 resize-none overflow-y-auto border-0 bg-transparent px-2 py-1 text-[15px] leading-[1.6] shadow-none focus-visible:ring-0"
 						disabled={blocked}
 						aria-label={textareaLabel}
 					/>

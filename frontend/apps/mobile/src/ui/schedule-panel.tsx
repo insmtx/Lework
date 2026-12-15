@@ -587,7 +587,7 @@ function createStyles(theme: Theme) {
 		modalSave: { fontSize: 15, fontWeight: "600", color: colors.accent },
 		modalSaveDisabled: { color: colors.textMuted },
 		form: { padding: 16, paddingBottom: 48, gap: 6 },
-		promptInput: { minHeight: 96 },
+		promptInput: { minHeight: 96, maxHeight: 220 },
 		days: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 		projectPicker: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 		history: { gap: 6, marginTop: 10 },

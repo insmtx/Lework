@@ -15,6 +15,11 @@ describe("Composer", () => {
 		expect(screen.getByRole("textbox")).toHaveFocus();
 	});
 
+	it("输入框限制最大高度并可滚动", () => {
+		render(<Composer onSend={async () => undefined} />);
+		expect(screen.getByRole("textbox")).toHaveClass("max-h-48", "overflow-y-auto");
+	});
+
 	it("只有附件也能发送", async () => {
 		const onSend = vi.fn(async () => undefined);
 		render(<Composer onSend={onSend} nodeConnected streamConnected />);
