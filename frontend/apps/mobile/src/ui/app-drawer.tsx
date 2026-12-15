@@ -115,9 +115,9 @@ function ProjectGroup({
 /**
  * AppDrawer 是左侧滑出的主导航（豆包式），而不是项目树。
  *
- * 顶部是当前项目/会话名与通知；中间是「新任务 / 项目 / 我的电脑 / 查看全部」
+ * 顶部是当前项目/会话名与通知；中间是「新任务 / 项目 / 使用量 / 查看全部」
  * 和按项目分组的最近会话；底部只留用户与设置。没有的能力（定时任务、插件）不占位。
- * 「项目」直接打开全部项目列表，「查看全部」打开汇总全部功能的菜单页。
+ * 「项目」直接打开全部项目列表，「我的电脑」收在「查看全部」的二级菜单里。
  */
 export function AppDrawer() {
 	const {
@@ -236,9 +236,9 @@ export function AppDrawer() {
 							<Text style={styles.actionIcon}>▤</Text>
 							<Text style={styles.actionLabel}>项目</Text>
 						</Pressable>
-						<Pressable style={styles.actionRow} onPress={() => go("/nodes")}>
-							<Text style={styles.actionIcon}>▣</Text>
-							<Text style={styles.actionLabel}>我的电脑</Text>
+						<Pressable style={styles.actionRow} onPress={() => go("/usage")}>
+							<Text style={styles.actionIcon}>◔</Text>
+							<Text style={styles.actionLabel}>使用量</Text>
 						</Pressable>
 						<Pressable style={styles.actionRow} onPress={() => go("/menu")}>
 							<Text style={styles.actionIcon}>▦</Text>

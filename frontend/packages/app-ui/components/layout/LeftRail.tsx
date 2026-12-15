@@ -44,8 +44,8 @@ const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; i
 		{ route: "chat", label: "新任务", icon: <MessageSquare className="size-5" /> },
 		{ route: "console", label: "会话", icon: <MessagesSquare className="size-5" /> },
 		{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
-		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 		{ route: "usage", label: "使用量", icon: <ChartColumn className="size-5" /> },
+		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 		{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
 		{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
 	];

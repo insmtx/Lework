@@ -7,6 +7,7 @@ import {
 	parseSkillMentions,
 } from "@lework/api";
 import { router } from "expo-router";
+import { ChartColumn } from "lucide-react-native";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Alert,
@@ -747,6 +748,18 @@ export default function HomeScreen() {
 			<View style={[styles.menu, { top: insets.top + 4 }]}>
 				<DrawerButton />
 			</View>
+			<View style={[styles.usageShortcut, { top: insets.top + 4 }]}>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="使用量"
+					hitSlop={8}
+					onPress={() => router.push("/usage")}
+					style={styles.usageButton}
+				>
+					<ChartColumn size={18} color={theme.colors.accent} />
+					<Text style={styles.usageButtonText}>使用量</Text>
+				</Pressable>
+			</View>
 
 			<KeyboardAvoidingView
 				style={styles.center}
@@ -1114,6 +1127,15 @@ function createStyles(theme: Theme) {
 	return StyleSheet.create({
 		screen: { flex: 1, backgroundColor: colors.background },
 		menu: { position: "absolute", left: 8, zIndex: 1 },
+		usageShortcut: { position: "absolute", right: 8, zIndex: 1 },
+		usageButton: {
+			height: 36,
+			flexDirection: "row",
+			alignItems: "center",
+			gap: 4,
+			paddingHorizontal: 8,
+		},
+		usageButtonText: { fontSize: 14, color: colors.accent },
 		center: { flex: 1 },
 		centerContent: {
 			flexGrow: 1,

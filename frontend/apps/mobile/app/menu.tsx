@@ -25,6 +25,11 @@ export default function MenuScreen() {
 					<SettingsMenuRow label="新任务" value="直接说任务" onPress={startNewTask} />
 					<SettingsMenuRow label="项目" value="全部项目" onPress={() => router.push("/projects")} />
 					<SettingsMenuRow
+						label="使用量"
+						value="运行时长与成本"
+						onPress={() => router.push("/usage")}
+					/>
+					<SettingsMenuRow
 						label="待处理"
 						value={pendingCount > 0 ? `${pendingCount} 项待处理` : "审批与表单"}
 						onPress={() => router.push("/pending")}
@@ -33,11 +38,6 @@ export default function MenuScreen() {
 						label="计划任务"
 						value="所有项目的定时计划"
 						onPress={() => router.push("/schedules")}
-					/>
-					<SettingsMenuRow
-						label="使用量"
-						value="运行时长与成本"
-						onPress={() => router.push("/usage")}
 					/>
 					<SettingsMenuRow
 						label="我的电脑"

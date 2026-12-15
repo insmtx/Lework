@@ -482,7 +482,7 @@ worker 在空闲期也按 `TTL/3` 续租（keepalive），所以正常运行时 
 
 ### 8.1 浏览器控制台
 
-新增「使用量」入口（`AppRoute` 加 `usage`，`consoleRoutes.usage = "/usage"`，侧栏放在「定时任务」与「我的电脑」之间）。
+新增「使用量」入口（`AppRoute` 加 `usage`，`consoleRoutes.usage = "/usage"`，侧栏放在「项目」之后、「定时任务」之前）。
 
 ```text
 ┌ 使用量 ───────────────────────────────────────────────┐

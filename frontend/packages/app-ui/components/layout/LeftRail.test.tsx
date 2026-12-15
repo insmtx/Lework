@@ -39,9 +39,29 @@ describe("LeftRail", () => {
 	it("renders the primary entry points", () => {
 		renderRail();
 
-		for (const label of ["新任务", "会话", "项目", "定时任务", "我的电脑", "待处理", "设置"]) {
+		for (const label of [
+			"新任务",
+			"会话",
+			"项目",
+			"使用量",
+			"定时任务",
+			"我的电脑",
+			"待处理",
+			"设置",
+		]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
+	});
+
+	it("puts usage right after sessions, new task and projects", () => {
+		renderRail();
+
+		const labels = screen
+			.getAllByRole("button")
+			.map((button) => button.textContent?.trim() ?? "")
+			.filter((label) => ["新任务", "会话", "项目", "使用量", "定时任务"].includes(label));
+
+		expect(labels).toEqual(["新任务", "会话", "项目", "使用量", "定时任务"]);
 	});
 
 	it("keeps model management inside the nodes entry", () => {
