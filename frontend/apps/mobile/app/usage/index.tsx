@@ -26,6 +26,8 @@ import {
 	formatCosts,
 	formatDuration,
 	formatTokens,
+	hourLabel,
+	hourlyBuckets,
 	sharePercent,
 	type UsagePreset,
 	usageRange,
@@ -54,14 +56,17 @@ export default function UsageScreen() {
 	const theme = useTheme();
 	const styles = useThemedStyles(createStyles);
 	const { settings, settingsLoading, projects: projectState } = useAppShell();
-	const [preset, setPreset] = useState<UsagePreset>("7d");
+	const [preset, setPreset] = useState<UsagePreset>("today");
 	const [metric, setMetric] = useState<TrendMetric>("runtime");
 	const overview = useUsageOverview(settings, preset);
 
 	const totals = overview.summary?.totals;
 	const known = overview.summary?.known;
 	const buckets = overview.summary?.buckets ?? [];
-	const daily = overview.daily?.buckets ?? [];
+	const hourly = preset === "today";
+	const daily = hourly
+		? hourlyBuckets(overview.daily?.buckets ?? [])
+		: (overview.daily?.buckets ?? []);
 	const projectNames = new Map(
 		projectState.projects.map((project) => [project.key, projectDisplayName(project)]),
 	);
@@ -131,7 +136,7 @@ export default function UsageScreen() {
 			{daily.some((bucket) => bucket.runtime_ms > 0 || bucket.turns > 0) ? (
 				<View style={styles.card}>
 					<View style={styles.cardHeader}>
-						<Text style={styles.cardTitle}>每日趋势</Text>
+						<Text style={styles.cardTitle}>{hourly ? "每小时趋势" : "每日趋势"}</Text>
 						<View style={styles.metricSwitch}>
 							{trendMetrics.map((item) => (
 								<Pressable
@@ -150,7 +155,7 @@ export default function UsageScreen() {
 							))}
 						</View>
 					</View>
-					<TrendChart key={preset} buckets={daily} metric={metric} />
+					<TrendChart key={preset} buckets={daily} hourly={hourly} metric={metric} />
 				</View>
 			) : null}
 
@@ -208,11 +213,20 @@ function HeroMetric({ label, value }: { label: string; value: string }) {
 	);
 }
 
-function TrendChart({ buckets, metric }: { buckets: UsageBucket[]; metric: TrendMetric }) {
+function TrendChart({
+	buckets,
+	hourly,
+	metric,
+}: {
+	buckets: UsageBucket[];
+	hourly: boolean;
+	metric: TrendMetric;
+}) {
 	const styles = useThemedStyles(createStyles);
 	const theme = useTheme();
 	const { width } = useWindowDimensions();
 	const [selected, setSelected] = useState<number | null>(null);
+	const labelFor = hourly ? hourLabel : dayLabel;
 
 	const runtime = metric === "runtime";
 	const values = buckets.map((bucket) => (runtime ? bucket.runtime_ms : bucket.turns));
@@ -235,7 +249,7 @@ function TrendChart({ buckets, metric }: { buckets: UsageBucket[]; metric: Trend
 					value: values[index] ?? 0,
 					label:
 						index === 0 || index === buckets.length - 1 || index % tickEvery === 0
-							? dayLabel(bucket.key)
+							? labelFor(bucket.key)
 							: "",
 					frontColor: theme.colors.accent,
 					onPress: () => setSelected(index === selected ? null : index),
@@ -261,8 +275,8 @@ function TrendChart({ buckets, metric }: { buckets: UsageBucket[]; metric: Trend
 			/>
 			<Text style={styles.chartReadout} numberOfLines={2}>
 				{selectedBucket
-					? `${dayLabel(selectedBucket.key)} · ${formatDuration(selectedBucket.runtime_ms)} · ${selectedBucket.turns} 轮`
-					: `峰值 ${runtime ? formatDuration(peak) : `${peak} 轮`} · 点按柱子查看单日`}
+					? `${labelFor(selectedBucket.key)} · ${formatDuration(selectedBucket.runtime_ms)} · ${selectedBucket.turns} 轮`
+					: `峰值 ${runtime ? formatDuration(peak) : `${peak} 轮`} · 点按柱子查看${hourly ? "小时" : "单日"}`}
 			</Text>
 		</View>
 	);

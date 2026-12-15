@@ -6,6 +6,8 @@ import {
 	formatDurationLive,
 	formatDurationTick,
 	formatTokens,
+	hourLabel,
+	hourlyBuckets,
 	sharePercent,
 	usageRange,
 } from "./usage-format";
@@ -62,6 +64,18 @@ describe("usage formatting", () => {
 		expect(dayLabel("2026-12-13")).toBe("12/13");
 		expect(dayLabel("2026-01-05T00:00:00Z")).toBe("1/5");
 		expect(dayLabel("not-a-date")).toBe("not-a-date");
+	});
+
+	it("labels and fills hourly buckets", () => {
+		expect(hourLabel("2026-12-13T14:00")).toBe("14:00");
+		expect(hourLabel("2026-12-13")).toBe("2026-12-13");
+		const filled = hourlyBuckets(
+			[{ key: "2026-12-13T09:00", turns: 2, runtime_ms: 5000, sessions: 1, costs: [] }],
+			new Date(2026, 11, 13, 15, 0),
+		);
+		expect(filled).toHaveLength(24);
+		expect(filled[9]).toMatchObject({ key: "2026-12-13T09:00", turns: 2, runtime_ms: 5000 });
+		expect(filled[0]).toMatchObject({ key: "2026-12-13T00:00", turns: 0 });
 	});
 
 	it("covers whole days for each preset", () => {

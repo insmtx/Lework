@@ -137,7 +137,7 @@ type usageStatusResponse struct {
 
 // usageGroupBy 限定合法的分桶维度，未知值直接 400 而不是静默按天。
 var usageGroupBy = map[string]struct{}{
-	"day": {}, "project": {}, "node": {}, "model": {}, "engine": {},
+	"day": {}, "hour": {}, "project": {}, "node": {}, "model": {}, "engine": {},
 }
 
 // parseUsageQuery 解析 from/to/tz 与各过滤条件，并落到当前身份的可见节点。
@@ -281,7 +281,7 @@ func (a *API) handleUsageSummary(w http.ResponseWriter, r *http.Request) {
 		groupBy = "day"
 	}
 	if _, ok := usageGroupBy[groupBy]; !ok {
-		writeAPIError(w, http.StatusBadRequest, "invalid_group_by", "group_by must be day|project|node|model|engine")
+		writeAPIError(w, http.StatusBadRequest, "invalid_group_by", "group_by must be day|hour|project|node|model|engine")
 		return
 	}
 

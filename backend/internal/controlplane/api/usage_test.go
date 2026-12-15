@@ -115,6 +115,29 @@ func TestUsageSummaryAggregatesAndBuckets(t *testing.T) {
 	}
 }
 
+func TestUsageSummaryBucketsByHour(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a1", time.Date(2026, 12, 12, 3, 10, 0, 0, time.UTC), 1000)
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "a2", time.Date(2026, 12, 13, 4, 20, 0, 0, time.UTC), 2000)
+
+	rec := env.do(http.MethodGet, "/api/usage/summary?group_by=hour&"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Buckets []struct {
+			Key string `json:"key"`
+		} `json:"buckets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body.Buckets) != 2 || body.Buckets[0].Key != "2026-12-12T03:00" || body.Buckets[1].Key != "2026-12-13T04:00" {
+		t.Fatalf("buckets = %+v", body.Buckets)
+	}
+}
+
 func TestUsageSummaryRejectsBadInput(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	cases := []string{

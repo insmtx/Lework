@@ -55,6 +55,33 @@ func TestSummaryBucketsByDayAndTotalsCosts(t *testing.T) {
 	}
 }
 
+func TestSummaryBucketsByHourRespectsTimezone(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load tz: %v", err)
+	}
+	// 2026-12-12T16:30:00Z 在上海是 12-13 00:30，同一小时的两轮合并，下一小时另起一桶。
+	hourOne := time.Date(2026, 12, 12, 16, 30, 0, 0, time.UTC).UnixMilli()
+	hourTwo := time.Date(2026, 12, 12, 17, 5, 0, 0, time.UTC).UnixMilli()
+	rows := []store.UsageTurn{
+		turnFixture("n1", "s1", "a1", hourOne, 1000, "USD", 100),
+		turnFixture("n1", "s1", "a2", hourOne+120_000, 2000, "USD", 200),
+		turnFixture("n1", "s1", "a3", hourTwo, 4000, "USD", 300),
+	}
+
+	_, buckets, _ := Summary(rows, "hour", loc)
+
+	if len(buckets) != 2 {
+		t.Fatalf("buckets = %+v", buckets)
+	}
+	if buckets[0].Key != "2026-12-13T00:00" || buckets[0].Turns != 2 || buckets[0].RuntimeMS != 3000 {
+		t.Fatalf("first bucket = %+v", buckets[0])
+	}
+	if buckets[1].Key != "2026-12-13T01:00" || buckets[1].Turns != 1 || buckets[1].RuntimeMS != 4000 {
+		t.Fatalf("second bucket = %+v", buckets[1])
+	}
+}
+
 func TestSummaryBucketByProjectAndSingleCurrency(t *testing.T) {
 	rows := []store.UsageTurn{
 		turnFixture("n1", "s1", "a1", 1000, 1000, "USD", 100),

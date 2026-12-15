@@ -34,7 +34,10 @@ export function useUsageOverview(settings: Settings | null, preset: UsagePreset,
 		const base = { ...range, tz, node: nodeID || undefined };
 		Promise.all([
 			client.getUsageSummary({ ...base, group_by: "project" }),
-			client.getUsageSummary({ ...base, group_by: "day" }),
+			client.getUsageSummary({
+				...base,
+				group_by: preset === "today" ? "hour" : "day",
+			}),
 			client.listUsageSessions({ ...base, limit: 50 }),
 			client.getUsageStatus(),
 		])
@@ -49,7 +52,7 @@ export function useUsageOverview(settings: Settings | null, preset: UsagePreset,
 				setError(caught instanceof Error ? caught.message : "无法加载用量");
 			})
 			.finally(() => setLoading(false));
-	}, [client, nodeID, range, tz]);
+	}, [client, nodeID, preset, range, tz]);
 
 	useEffect(() => {
 		refresh();

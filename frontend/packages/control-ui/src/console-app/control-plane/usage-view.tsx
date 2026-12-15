@@ -24,6 +24,8 @@ import {
 	formatDuration,
 	formatDurationTick,
 	formatTokens,
+	hourLabel,
+	hourlyBuckets,
 	localTimezone,
 	sharePercent,
 	type UsagePreset,
@@ -73,7 +75,7 @@ function formatTime(value: string | undefined): string {
  */
 export function UsageView() {
 	const { client } = useControlApi();
-	const [preset, setPreset] = useState<UsagePreset>("7d");
+	const [preset, setPreset] = useState<UsagePreset>("today");
 	const [groupBy, setGroupBy] = useState<GroupBy>("project");
 	const [metric, setMetric] = useState<TrendMetric>("runtime");
 	const [nodeFilter, setNodeFilter] = useState("");
@@ -107,7 +109,10 @@ export function UsageView() {
 		try {
 			const [grouped, perDay, sessionList, health] = await Promise.all([
 				client.getUsageSummary({ ...base, group_by: groupBy }),
-				client.getUsageSummary({ ...base, group_by: "day" }),
+				client.getUsageSummary({
+					...base,
+					group_by: preset === "today" ? "hour" : "day",
+				}),
 				client.listUsageSessions({ ...base, limit: 50, order: "activity" }),
 				client.getUsageStatus(),
 			]);
@@ -121,7 +126,7 @@ export function UsageView() {
 		} finally {
 			setLoading(false);
 		}
-	}, [client, groupBy, nodeFilter, projectFilter, range, tz]);
+	}, [client, groupBy, nodeFilter, preset, projectFilter, range, tz]);
 
 	useEffect(() => {
 		void load();
@@ -293,7 +298,12 @@ export function UsageView() {
 							className={cn("grid gap-4", hasTrend && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
 						>
 							{daily && hasTrend ? (
-								<DailyTrend buckets={daily.buckets} metric={metric} onMetricChange={setMetric} />
+								<DailyTrend
+									buckets={preset === "today" ? hourlyBuckets(daily.buckets) : daily.buckets}
+									hourly={preset === "today"}
+									metric={metric}
+									onMetricChange={setMetric}
+								/>
 							) : null}
 							<Ranking
 								buckets={summary.buckets}
@@ -548,10 +558,12 @@ function HeroMetric({ label, value }: { label: string; value: string }) {
 
 function DailyTrend({
 	buckets,
+	hourly,
 	metric,
 	onMetricChange,
 }: {
 	buckets: UsageBucket[];
+	hourly: boolean;
 	metric: TrendMetric;
 	onMetricChange: (metric: TrendMetric) => void;
 }) {
@@ -560,8 +572,9 @@ function DailyTrend({
 	const metricLabel = metric === "runtime" ? "运行时长" : "轮次";
 	const format = (value: number) =>
 		metric === "runtime" ? formatDuration(value) : `${Math.round(value)} 轮`;
+	const labelFor = hourly ? hourLabel : dayLabel;
 	const data = buckets.map((bucket, index) => ({
-		label: dayLabel(bucket.key),
+		label: labelFor(bucket.key),
 		value: values[index] ?? 0,
 	}));
 
@@ -569,7 +582,7 @@ function DailyTrend({
 		<section className="lework-card p-4">
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div>
-					<h2 className="lework-card-title">每日趋势</h2>
+					<h2 className="lework-card-title">{hourly ? "每小时趋势" : "每日趋势"}</h2>
 					<p className="mt-0.5 text-xs text-[var(--lework-text-subtle)]">峰值 {format(peak)}</p>
 				</div>
 				<div className="flex items-center gap-1 rounded-full border border-[var(--lework-control-border)] bg-[var(--lework-surface)] p-0.5">
@@ -630,7 +643,7 @@ function DailyTrend({
 					<table className="w-full text-left text-xs">
 						<thead className="text-[var(--lework-text-subtle)]">
 							<tr className="border-b border-[var(--lework-chat-border)]">
-								<th className="px-3 py-1.5 font-medium">日期</th>
+								<th className="px-3 py-1.5 font-medium">{hourly ? "时段" : "日期"}</th>
 								<th className="px-3 py-1.5 font-medium">运行时长</th>
 								<th className="px-3 py-1.5 font-medium">轮次</th>
 							</tr>
@@ -641,7 +654,7 @@ function DailyTrend({
 									key={bucket.key}
 									className="border-t border-[var(--lework-chat-border)] first:border-t-0"
 								>
-									<td className="px-3 py-1.5">{dayLabel(bucket.key)}</td>
+									<td className="px-3 py-1.5">{labelFor(bucket.key)}</td>
 									<td className="px-3 py-1.5 tabular-nums">{formatDuration(bucket.runtime_ms)}</td>
 									<td className="px-3 py-1.5 tabular-nums">{bucket.turns}</td>
 								</tr>

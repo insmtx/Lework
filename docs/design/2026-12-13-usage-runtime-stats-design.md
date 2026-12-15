@@ -395,7 +395,7 @@ type UsageLease struct {
 
 ### 7.1 `GET /api/usage/summary`
 
-参数：`from`、`to`（RFC3339，必填）、`tz`（IANA，默认 UTC）、`node`、`project`、`engine`、`model`、`include_children`（默认 false）、`include_copied`（默认 false）、`group_by`（`day|project|node|model|engine`，默认 `day`）。
+参数：`from`、`to`（RFC3339，必填）、`tz`（IANA，默认 UTC）、`node`、`project`、`engine`、`model`、`include_children`（默认 false）、`include_copied`（默认 false）、`group_by`（`day|hour|project|node|model|engine`，默认 `day`）。
 
 返回：
 

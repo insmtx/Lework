@@ -1,4 +1,4 @@
-import type { UsageCost } from "@lework/api";
+import type { UsageBucket, UsageCost } from "@lework/api";
 
 /** UsagePreset 是顶部时间范围快捷项。 */
 export type UsagePreset = "today" | "7d" | "30d";
@@ -22,6 +22,22 @@ export function usageRange(
 export function dayLabel(key: string): string {
 	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(key);
 	return match ? `${Number(match[2])}/${Number(match[3])}` : key;
+}
+
+/** hourLabel 把 2026-12-13T14:00 这类小时桶压成 14:00。 */
+export function hourLabel(key: string): string {
+	const match = /T(\d{2}):/.exec(key);
+	return match ? `${match[1]}:00` : key;
+}
+
+/** hourlyBuckets 补齐当天 00:00–23:00 共 24 个桶，没有用量的时段也占位。 */
+export function hourlyBuckets(buckets: UsageBucket[], now: Date = new Date()): UsageBucket[] {
+	const byKey = new Map(buckets.map((bucket) => [bucket.key, bucket]));
+	const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+	return Array.from({ length: 24 }, (_, hour) => {
+		const key = `${date}T${String(hour).padStart(2, "0")}:00`;
+		return byKey.get(key) ?? { key, turns: 0, runtime_ms: 0, sessions: 0, costs: [] };
+	});
 }
 
 /** localTimezone 给出接口需要的 IANA 时区名。 */

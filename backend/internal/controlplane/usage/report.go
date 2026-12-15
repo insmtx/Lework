@@ -126,7 +126,7 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location) (Totals
 		out = append(out, bucket)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if groupBy == "" || groupBy == "day" {
+		if groupBy == "" || groupBy == "day" || groupBy == "hour" {
 			return out[i].Key < out[j].Key
 		}
 		if out[i].RuntimeMS != out[j].RuntimeMS {
@@ -153,6 +153,8 @@ func bucketKey(row store.UsageTurn, groupBy string, loc *time.Location) string {
 		return row.ModelProvider + "/" + row.ModelID
 	case "engine":
 		return row.Engine
+	case "hour":
+		return row.StartedAt.In(loc).Format("2006-01-02T15:00")
 	default:
 		return row.StartedAt.In(loc).Format("2006-01-02")
 	}
