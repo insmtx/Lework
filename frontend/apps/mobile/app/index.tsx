@@ -322,6 +322,9 @@ export default function HomeScreen() {
 		[recentRows, activeFilterKey],
 	);
 	const visibleRecentRows = filteredRecentRows.slice(0, recentLimit);
+	const hasMoreRecent = visibleRecentRows.length < filteredRecentRows.length;
+	const loadMoreRecent = () =>
+		setRecentLimit((limit) => nextRecentLimit(limit, filteredRecentRows.length, HOME_RECENT_PAGE));
 	// 换筛选条件后回到第一页，避免沿用上一个项目的露出条数。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在筛选键变化时重置页数
 	useEffect(() => {
@@ -767,9 +770,7 @@ export default function HomeScreen() {
 						});
 						if (!nearBottom) return;
 						moreLoadedInGesture.current = true;
-						setRecentLimit((limit) =>
-							nextRecentLimit(limit, filteredRecentRows.length, HOME_RECENT_PAGE),
-						);
+						loadMoreRecent();
 					}}
 				>
 					<View style={styles.card}>
@@ -918,6 +919,15 @@ export default function HomeScreen() {
 							) : (
 								<Text style={styles.recentEmpty}>该项目暂无最近会话</Text>
 							)}
+							{hasMoreRecent ? (
+								<Pressable
+									accessibilityRole="button"
+									style={styles.recentMore}
+									onPress={loadMoreRecent}
+								>
+									<Text style={styles.recentMoreText}>加载更多</Text>
+								</Pressable>
+							) : null}
 						</View>
 					) : null}
 
@@ -1175,6 +1185,8 @@ function createStyles(theme: Theme) {
 		},
 		recentFilterText: { flexShrink: 1, fontSize: 12, color: colors.accent },
 		recentFilterCaret: { fontSize: 10, color: colors.accent },
+		recentMore: { alignItems: "center", paddingVertical: 10 },
+		recentMoreText: { fontSize: 12, color: colors.accent },
 		recentEmpty: {
 			fontSize: 12,
 			color: colors.textMuted,

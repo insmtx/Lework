@@ -252,9 +252,13 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	const stateOf = (nodeID: string, sessionID: string) => states[nodeID]?.[sessionID];
 	const pendingOf = (nodeID: string, sessionID: string) => pending[nodeID]?.[sessionID] ?? 0;
 
-	const recent = sortSessionsByActivity(sessions, (ref) =>
+	const [recentLimit, setRecentLimit] = useState(8);
+	const sortedRecent = sortSessionsByActivity(sessions, (ref) =>
 		isArchived(ref.nodeID, ref.session.id),
-	).slice(0, 8);
+	);
+	const recent = sortedRecent.slice(0, recentLimit);
+	const hasMoreRecent = recent.length < sortedRecent.length;
+	const loadMoreRecent = () => setRecentLimit((limit) => limit + 8);
 	const nameError = projectNameError(draftName);
 
 	const changeNode = (nodeID: string) => {
@@ -337,7 +341,14 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 	};
 
 	return (
-		<div className="lework-page">
+		<div
+			className="lework-page"
+			onScroll={(event) => {
+				const el = event.currentTarget;
+				if (el.scrollHeight - el.scrollTop - el.clientHeight > 120) return;
+				if (recent.length < sortedRecent.length) loadMoreRecent();
+			}}
+		>
 			<PageHeader
 				icon={<MessageSquare className="size-4" />}
 				title="新任务"
@@ -599,6 +610,13 @@ export function NewTaskView({ onOpenSession }: NewTaskViewProps): React.ReactEle
 							})}
 						</div>
 					)}
+					{hasMoreRecent ? (
+						<div className="flex justify-center">
+							<Button type="button" size="sm" variant="outline" onClick={loadMoreRecent}>
+								加载更多
+							</Button>
+						</div>
+					) : null}
 				</section>
 			</div>
 

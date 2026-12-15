@@ -408,4 +408,23 @@ describe("NewTaskView", () => {
 		const title = await screen.findByText("修复登录");
 		expect(title.closest(".lework-card")?.textContent).toContain("演示");
 	});
+
+	it("最近会话可以加载更多", async () => {
+		mockClient.listSessions.mockResolvedValue(
+			Array.from({ length: 10 }, (_, index) => ({
+				id: `s${index + 1}`,
+				title: `会话${index + 1}`,
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: `2026-11-${String(30 - index).padStart(2, "0")}T10:00:00Z`,
+			})),
+		);
+		render(<NewTaskView onOpenSession={vi.fn()} />);
+		await screen.findByText("会话1");
+		expect(screen.queryByText("会话9")).toBeNull();
+		fireEvent.click(screen.getByText("加载更多"));
+		expect(await screen.findByText("会话9")).toBeTruthy();
+		expect(screen.getByText("会话10")).toBeTruthy();
+		expect(screen.queryByText("加载更多")).toBeNull();
+	});
 });
