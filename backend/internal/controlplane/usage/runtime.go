@@ -173,11 +173,3 @@ func subtractIntervals(base, cut []interval) []interval {
 	}
 	return out
 }
-
-func unionDuration(intervals []interval) int64 {
-	var total int64
-	for _, in := range mergeIntervals(intervals) {
-		total += in.end.Sub(in.start).Milliseconds()
-	}
-	return total
-}

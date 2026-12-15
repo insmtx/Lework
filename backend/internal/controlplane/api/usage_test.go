@@ -300,6 +300,170 @@ func TestUsageIncludesSubagentsDedupedByDefault(t *testing.T) {
 	}
 }
 
+func TestUsageSessionsSkipTurnsStartedBeforeWindow(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	seedUsageSession(t, env, nodeRec.ID, "s1")
+	// 轮次 23:50 开始，跨过 from=00:00；运行时长裁剪计入，但轮次数应为 0。
+	seedUsageTurn(t, env, nodeRec.ID, "s1", "cross", time.Date(2026, 12, 11, 23, 50, 0, 0, time.UTC), 20*60*1000)
+
+	rec := env.do(http.MethodGet, "/api/usage/summary?group_by=day&"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var summary struct {
+		Totals struct {
+			Turns     int64 `json:"turns"`
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatalf("decode summary: %v", err)
+	}
+	if summary.Totals.Turns != 0 || summary.Totals.RuntimeMS != 10*60*1000 {
+		t.Fatalf("summary totals = %+v, want 0 turns / 10m clipped", summary.Totals)
+	}
+
+	listRec := env.do(http.MethodGet, "/api/usage/sessions?"+usageRange(), "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("sessions status = %d: %s", listRec.Code, listRec.Body.String())
+	}
+	var list struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if list.Total != 0 {
+		t.Fatalf("session list total = %d, want 0 for out-of-window started turns", list.Total)
+	}
+}
+
+func TestUsageSessionDetailReconciliationStaysParentOnly(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	ctx := context.Background()
+	parentCost := int64(100)
+	if err := env.store.UpsertUsageSession(ctx, store.UsageSession{
+		NodeID: nodeRec.ID, SessionID: "parent", ProjectKey: "p1", Engine: "opencode",
+		ReportedCostMicros: &parentCost, ReportedCostCurrency: "USD",
+		LastSeenAt: time.Now(), SyncedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed parent session: %v", err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if err := env.store.UpsertUsageSession(ctx, store.UsageSession{
+			NodeID: nodeRec.ID, SessionID: id, ParentID: "parent", ProjectKey: "p1", Engine: "opencode",
+			LastSeenAt: time.Now(), SyncedAt: time.Now(),
+		}); err != nil {
+			t.Fatalf("seed child session %s: %v", id, err)
+		}
+	}
+	base := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	parentTurnCost, childCost := int64(100), int64(200)
+	turns := []store.UsageTurn{
+		{NodeID: nodeRec.ID, SessionID: "parent", TurnID: "p1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base, CompletedAt: base.Add(20 * time.Minute), DurationMS: 20 * 60 * 1000,
+			CostMicros: &parentTurnCost, CostCurrency: "USD"},
+		{NodeID: nodeRec.ID, SessionID: "a", ParentID: "parent", TurnID: "a1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base.Add(5 * time.Minute), CompletedAt: base.Add(15 * time.Minute), DurationMS: 10 * 60 * 1000,
+			CostMicros: &childCost, CostCurrency: "USD"},
+		{NodeID: nodeRec.ID, SessionID: "b", ParentID: "parent", TurnID: "b1", ProjectKey: "p1", Engine: "opencode",
+			StartedAt: base.Add(5 * time.Minute), CompletedAt: base.Add(15 * time.Minute), DurationMS: 10 * 60 * 1000,
+			CostMicros: &childCost, CostCurrency: "USD"},
+	}
+	if err := env.store.UpsertUsageTurns(ctx, turns); err != nil {
+		t.Fatalf("seed turns: %v", err)
+	}
+
+	detail := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/parent", "")
+	if detail.Code != http.StatusOK {
+		t.Fatalf("detail status = %d: %s", detail.Code, detail.Body.String())
+	}
+	var body struct {
+		Session struct {
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"session"`
+		Totals struct {
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+		Computed struct {
+			CostMicros int64 `json:"cost_micros"`
+		} `json:"computed"`
+		Diff struct {
+			CostMicros int64 `json:"cost_micros"`
+		} `json:"diff"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if body.Totals.RuntimeMS != 30*60*1000 || body.Session.RuntimeMS != 30*60*1000 {
+		t.Fatalf("detail runtime = %+v, want 30m tree total", body)
+	}
+	if body.Computed.CostMicros != 100 || body.Diff.CostMicros != 0 {
+		t.Fatalf("reconciliation computed=%+v diff=%+v, want parent-only cost with zero diff", body.Computed, body.Diff)
+	}
+
+	legacy := env.do(http.MethodGet, "/api/usage/sessions/"+nodeRec.ID+"/parent?include_children=false", "")
+	if legacy.Code != http.StatusOK {
+		t.Fatalf("legacy detail status = %d: %s", legacy.Code, legacy.Body.String())
+	}
+	var legacyBody struct {
+		Totals struct {
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(legacy.Body.Bytes(), &legacyBody); err != nil {
+		t.Fatalf("decode legacy detail: %v", err)
+	}
+	if legacyBody.Totals.RuntimeMS != 20*60*1000 {
+		t.Fatalf("legacy detail runtime = %d, want 20m parent-only", legacyBody.Totals.RuntimeMS)
+	}
+}
+
+func TestUsageModelFilterStillSuppressesParentRuntime(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	nodeRec, _, _ := env.addNode("dev-box")
+	ctx := context.Background()
+	for _, sess := range []store.UsageSession{
+		{NodeID: nodeRec.ID, SessionID: "parent", ProjectKey: "p1", Engine: "opencode", ModelID: "model-a",
+			LastSeenAt: time.Now(), SyncedAt: time.Now()},
+		{NodeID: nodeRec.ID, SessionID: "child", ParentID: "parent", ProjectKey: "p1", Engine: "opencode", ModelID: "model-b",
+			LastSeenAt: time.Now(), SyncedAt: time.Now()},
+	} {
+		if err := env.store.UpsertUsageSession(ctx, sess); err != nil {
+			t.Fatalf("seed session: %v", err)
+		}
+	}
+	base := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	turns := []store.UsageTurn{
+		{NodeID: nodeRec.ID, SessionID: "parent", TurnID: "p1", ProjectKey: "p1", Engine: "opencode", ModelID: "model-a",
+			StartedAt: base, CompletedAt: base.Add(20 * time.Minute), DurationMS: 20 * 60 * 1000},
+		{NodeID: nodeRec.ID, SessionID: "child", ParentID: "parent", TurnID: "c1", ProjectKey: "p1", Engine: "opencode", ModelID: "model-b",
+			StartedAt: base.Add(5 * time.Minute), CompletedAt: base.Add(15 * time.Minute), DurationMS: 10 * 60 * 1000},
+	}
+	if err := env.store.UpsertUsageTurns(ctx, turns); err != nil {
+		t.Fatalf("seed turns: %v", err)
+	}
+
+	rec := env.do(http.MethodGet, "/api/usage/summary?group_by=day&model=model-a&"+usageRange(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Totals struct {
+			Turns     int64 `json:"turns"`
+			RuntimeMS int64 `json:"runtime_ms"`
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode summary: %v", err)
+	}
+	if body.Totals.Turns != 1 || body.Totals.RuntimeMS != 10*60*1000 {
+		t.Fatalf("filtered totals = %+v, want parent uncovered 10m", body.Totals)
+	}
+}
+
 func TestUsageStatusReportsLeaderAndNodes(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	nodeRec, _, _ := env.addNode("dev-box")

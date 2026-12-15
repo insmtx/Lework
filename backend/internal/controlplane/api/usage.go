@@ -232,6 +232,38 @@ func (a *API) parseUsageQuery(w http.ResponseWriter, r *http.Request) (usageQuer
 	return out, true
 }
 
+// usageContextFilter 去掉维度筛选但保留时间窗、节点可见性、子会话与 copied 条件，
+// 让父子抑制在完整会话树上计算，再由 usageDimensionMatch 筛出目标维度。
+func usageContextFilter(filter store.UsageFilter) store.UsageFilter {
+	filter.ProjectKey = ""
+	filter.Engine = ""
+	filter.ModelProvider = ""
+	filter.ModelID = ""
+	return filter
+}
+
+// usageDimensionMatch 与 applyUsageFilter 的维度过滤语义保持一致。
+func usageDimensionMatch(filter store.UsageFilter) func(store.UsageTurn) bool {
+	if filter.ProjectKey == "" && filter.Engine == "" && filter.ModelProvider == "" && filter.ModelID == "" {
+		return nil
+	}
+	return func(row store.UsageTurn) bool {
+		if filter.ProjectKey != "" && row.ProjectKey != filter.ProjectKey {
+			return false
+		}
+		if filter.Engine != "" && row.Engine != filter.Engine {
+			return false
+		}
+		if filter.ModelProvider != "" && row.ModelProvider != filter.ModelProvider {
+			return false
+		}
+		if filter.ModelID != "" && filter.ModelProvider == "" && row.ModelID != filter.ModelID {
+			return false
+		}
+		return true
+	}
+}
+
 // fixedZone 解析设备上报的固定偏移时区，如 GMT+8、UTC+08:00、+0800。
 // 这类值不是 IANA 名称，但偏移足以让用量按用户本地日期分桶。
 func fixedZone(tz string) (*time.Location, error) {
@@ -295,13 +327,14 @@ func (a *API) handleUsageSummary(w http.ResponseWriter, r *http.Request) {
 		Buckets: []usage.Bucket{},
 	}
 	if !query.empty {
-		rows, err := a.store.ListUsageTurnsRange(r.Context(), query.filter)
+		rows, err := a.store.ListUsageTurnsRange(r.Context(), usageContextFilter(query.filter))
 		if err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 			return
 		}
 		response.Totals, response.Buckets, response.Known = usage.Summary(
 			rows, groupBy, query.loc, usage.Window{From: query.from, To: query.to},
+			usageDimensionMatch(query.filter),
 		)
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -327,12 +360,14 @@ func (a *API) handleUsageSessions(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
-	rows, err := a.store.ListUsageTurnsRange(r.Context(), query.filter)
+	rows, err := a.store.ListUsageTurnsRange(r.Context(), usageContextFilter(query.filter))
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
-	aggregates := usage.AggregateSessions(rows, usage.Window{From: query.from, To: query.to})
+	aggregates := usage.AggregateSessions(
+		rows, usage.Window{From: query.from, To: query.to}, usageDimensionMatch(query.filter),
+	)
 
 	views := make([]usageSessionRow, 0, len(sessions))
 	for _, session := range sessions {
@@ -508,17 +543,22 @@ func (a *API) handleUsageSessionDetail(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_bool", "include_copied must be a boolean")
 		return
 	}
-	filtered := rows[:0]
+	filtered := make([]store.UsageTurn, 0, len(rows))
+	parentRows := make([]store.UsageTurn, 0)
 	for _, row := range rows {
 		if row.Copied && !includeCopied {
 			continue
 		}
 		filtered = append(filtered, row)
+		if row.SessionID == sessionID {
+			parentRows = append(parentRows, row)
+		}
 	}
-	totals, _, _ := usage.Summary(filtered, "", time.UTC, usage.Window{})
-	aggregates := usage.AggregateSessions(filtered, usage.Window{})
+	totals, _, _ := usage.Summary(filtered, "", time.UTC, usage.Window{}, nil)
+	aggregates := usage.AggregateSessions(filtered, usage.Window{}, nil)
 	agg := aggregates[usage.Key{NodeID: nodeID, SessionID: sessionID}]
-	computed := usage.SumTurns(filtered)
+	// 引擎自报与核对都按当前会话自身轮次比较，子树统计只用于展示。
+	computed := usage.SumTurns(parentRows)
 	reported := usage.ReportedUsage(stored)
 
 	writeJSON(w, http.StatusOK, usageSessionDetailResponse{

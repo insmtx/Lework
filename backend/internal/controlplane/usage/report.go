@@ -71,9 +71,16 @@ type SessionAggregate struct {
 
 // Summary 汇总范围内的轮次，并按 groupBy 分桶。
 //
-// 运行时长取父子去重后的贡献段并按时间桶切分；轮次数、token、成本与
-// 会话数仍按开始时间落在窗口内的原始轮次统计。
-func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location, window Window) (Totals, []Bucket, Known) {
+// rows 需包含完整父子树；match 只决定哪些轮次计入筛选结果，父子抑制仍在完整
+// 树上计算。运行时长取贡献段并按时间桶切分；轮次数、token、成本与会话数按
+// 开始时间落在窗口内且匹配筛选的原始轮次统计。
+func Summary(
+	rows []store.UsageTurn,
+	groupBy string,
+	loc *time.Location,
+	window Window,
+	match func(store.UsageTurn) bool,
+) (Totals, []Bucket, Known) {
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -95,7 +102,7 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location, window 
 	}
 
 	for _, row := range rows {
-		if !inWindow(row.StartedAt, window) {
+		if !inWindow(row.StartedAt, window) || (match != nil && !match(row)) {
 			continue
 		}
 		if row.InputTokens != nil || row.OutputTokens != nil || row.ReasoningTokens != nil ||
@@ -124,6 +131,9 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location, window 
 		ensureBucket(key).RuntimeMS += ms
 	}
 	for _, seg := range runtimeSegments(rows, window) {
+		if match != nil && !match(seg.Row) {
+			continue
+		}
 		addSegmentRuntime(seg, groupBy, loc, addRuntime)
 	}
 
@@ -263,9 +273,14 @@ func singleCost(costs []Cost) (int64, string) {
 
 // AggregateSessions 按会话累计轮次读数，供会话列表与详情复用。
 //
-// RuntimeMS 是该会话所在子树的去重总运行时间；轮次数、token、成本只汇总
-// 该会话自身的轮次。
-func AggregateSessions(rows []store.UsageTurn, window Window) map[Key]SessionAggregate {
+// rows 需包含完整父子树；match 只决定哪些轮次计入筛选结果。RuntimeMS 是该
+// 会话所在子树的去重总运行时间；轮次数、token、成本只汇总该会话自身开始于
+// 窗口内且匹配筛选的轮次。
+func AggregateSessions(
+	rows []store.UsageTurn,
+	window Window,
+	match func(store.UsageTurn) bool,
+) map[Key]SessionAggregate {
 	out := make(map[Key]SessionAggregate)
 	children := make(map[Key][]Key)
 	parentOf := make(map[Key]Key)
@@ -275,6 +290,9 @@ func AggregateSessions(rows []store.UsageTurn, window Window) map[Key]SessionAgg
 			if _, ok := parentOf[key]; !ok {
 				parentOf[key] = Key{NodeID: row.NodeID, SessionID: row.ParentID}
 			}
+		}
+		if !inWindow(row.StartedAt, window) || (match != nil && !match(row)) {
+			continue
 		}
 		acc := out[key]
 		if acc.Costs == nil {
