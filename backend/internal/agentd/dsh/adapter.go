@@ -19,22 +19,46 @@ type pageRecord struct {
 type wireEvent struct {
 	Type string          `json:"type"`
 	Seq  int             `json:"seq"`
+	Time int64           `json:"time"`
 	Data json.RawMessage `json:"data"`
 }
 
 // messageEventData 兼容两种消息载荷：assistant/message 把消息包在 message 里，
 // 真实 DSH 的 user/message 直接把消息放在 data 上。
 type messageEventData struct {
-	Turn    int            `json:"turn"`
-	Step    int            `json:"step"`
-	Message messageBody    `json:"message"`
-	ID      string         `json:"id"`
-	Content []contentBlock `json:"content"`
+	Turn        int             `json:"turn"`
+	Step        int             `json:"step"`
+	Message     messageBody     `json:"message"`
+	ID          string          `json:"id"`
+	Content     []contentBlock  `json:"content"`
+	Usage       *assistantUsage `json:"usage"`
+	Stream      []streamRecord  `json:"stream"`
+	Interrupted bool            `json:"interrupted"`
 }
 
 type messageBody struct {
 	ID      string         `json:"id"`
 	Content []contentBlock `json:"content"`
+	Source  messageSource  `json:"source"`
+}
+
+type messageSource struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type assistantUsage struct {
+	InputTokens  int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
+	Reasoning    int64 `json:"reasoningTokens"`
+	CacheRead    int64 `json:"cacheReadTokens"`
+	CacheWrite   int64 `json:"cacheWriteTokens"`
+}
+
+type streamRecord struct {
+	Type  string `json:"type"`
+	Time  int64  `json:"time"`
+	Time0 int64  `json:"time0"`
 }
 
 // body 返回实际消息体；有 wrapped 的 message 时以它为准。
@@ -112,6 +136,7 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 	calls := make([]pendingCall, 0)
 	results := make(map[string]toolResultData)
 	lastAssistant := -1
+	stepStart := int64(0)
 
 	for _, raw := range records {
 		var rec pageRecord
@@ -122,6 +147,10 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			continue
 		}
 		switch rec.Event.Type {
+		case "turn/start", "step/start":
+			if rec.Event.Time > 0 {
+				stepStart = rec.Event.Time
+			}
 		case "user/message", "assistant/message":
 			var data messageEventData
 			if err := json.Unmarshal(rec.Event.Data, &data); err != nil {
@@ -138,6 +167,34 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 				message.Parts = textParts(body.Content)
 				lastAssistant = len(messages)
 				assistantIndex[turnStep{turn: data.Turn, step: data.Step}] = lastAssistant
+				if rec.Event.Time > 0 && !data.Interrupted {
+					created := earliestStreamTime(data.Stream)
+					if created <= 0 {
+						created = stepStart
+					}
+					if created <= 0 || created > rec.Event.Time {
+						created = rec.Event.Time
+					}
+					message.Time = &opencode.MessageTime{Created: created, Completed: rec.Event.Time}
+					if data.Usage != nil {
+						message.Tokens = &opencode.TokenUsage{
+							Input:      data.Usage.InputTokens,
+							Output:     data.Usage.OutputTokens,
+							Reasoning:  data.Usage.Reasoning,
+							CacheRead:  data.Usage.CacheRead,
+							CacheWrite: data.Usage.CacheWrite,
+						}
+					}
+					if body.Source.Model != "" {
+						message.Model = &opencode.ModelRef{
+							ProviderID: body.Source.Provider,
+							ID:         body.Source.Model,
+						}
+					}
+				}
+				stepStart = 0
+			} else if rec.Event.Time > 0 {
+				message.Time = &opencode.MessageTime{Created: rec.Event.Time}
 			}
 			messages = append(messages, message)
 
@@ -198,6 +255,21 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 		messages = messages[len(messages)-limit:]
 	}
 	return opencode.MessagePage{Messages: messages}, nil
+}
+
+// earliestStreamTime 取助手流里最早的块时间；没有流记录时返回 0。
+func earliestStreamTime(records []streamRecord) int64 {
+	var earliest int64
+	for _, record := range records {
+		at := record.Time
+		if at <= 0 {
+			at = record.Time0
+		}
+		if at > 0 && (earliest == 0 || at < earliest) {
+			earliest = at
+		}
+	}
+	return earliest
 }
 
 // imagePlaceholder 是 DSH 图片块的文本占位：首版不渲染图片，但不能静默丢弃。

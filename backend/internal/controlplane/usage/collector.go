@@ -585,8 +585,8 @@ func reachesWatermark(page []messageInfo, watermark time.Time) bool {
 // prompt 只能按时间顺序配对：消息模型没有 parent 字段，页首 assistant 先
 // 用库里保存的 last_prompt_* 兜底；该 prompt 晚于本轮开始时说明它属于后
 // 一轮对话，不能拿来配对，此时留空交给 upsert 保留旧值。
-// shortcut: watermark 只认消息时间。从不报时间的引擎（如 DSH）在会话更新时
-// 每次都要翻到页数上限；DSH 正式启用时改成按消息数/ID 记 watermark。
+// shortcut: watermark 只认消息时间。从不报时间的引擎在会话更新时每次都要
+// 翻到页数上限；需要支持时改成按消息数/ID 记 watermark。
 func buildTurns(
 	nodeID string,
 	s sessionInfo,

@@ -8,6 +8,70 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
 
+func TestPageRecordsMapsTimesUsageAndModel(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"turn/start","seq":1,"time":900,"data":{"turn":1}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":2,"time":1000,"data":{"id":"u1","content":[{"type":"text","text":"hi"}]}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":3,"time":5000,"data":{` +
+			`"turn":1,"step":1,"message":{"id":"a1","source":{"kind":"model","provider":"p","model":"m"},"content":[{"type":"text","text":"ok"}]},` +
+			`"stream":[{"type":"chunk","time":2000},{"type":"reasoning-chunks","time0":2100,"dt":[0]}],` +
+			`"usage":{"inputTokens":12,"outputTokens":3,"reasoningTokens":2,"cacheReadTokens":4,"cacheWriteTokens":5}}}}`),
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil || len(page.Messages) != 2 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	user := page.Messages[0]
+	if user.Time == nil || user.Time.Created != 1000 {
+		t.Fatalf("user time = %+v", user.Time)
+	}
+	assistant := page.Messages[1]
+	if assistant.Time == nil || assistant.Time.Created != 2000 || assistant.Time.Completed != 5000 {
+		t.Fatalf("assistant time = %+v", assistant.Time)
+	}
+	if assistant.Tokens == nil || assistant.Tokens.Input != 12 || assistant.Tokens.Output != 3 ||
+		assistant.Tokens.Reasoning != 2 || assistant.Tokens.CacheRead != 4 || assistant.Tokens.CacheWrite != 5 {
+		t.Fatalf("assistant tokens = %+v", assistant.Tokens)
+	}
+	if assistant.Model == nil || assistant.Model.ProviderID != "p" || assistant.Model.ID != "m" {
+		t.Fatalf("assistant model = %+v", assistant.Model)
+	}
+}
+
+func TestPageRecordsFallsBackToStepStartAndLeavesTokensUnknown(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"step/start","seq":1,"time":1500,"data":{"turn":1,"step":1}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":2,"time":4000,"data":{` +
+			`"turn":1,"step":1,"message":{"id":"a1","content":[{"type":"text","text":"ok"}]}}}}`),
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil || len(page.Messages) != 1 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	msg := page.Messages[0]
+	if msg.Time == nil || msg.Time.Created != 1500 || msg.Time.Completed != 4000 {
+		t.Fatalf("time = %+v", msg.Time)
+	}
+	if msg.Tokens != nil {
+		t.Fatalf("tokens = %+v, want nil", msg.Tokens)
+	}
+}
+
+func TestPageRecordsSkipsUsageForInterruptedAssistant(t *testing.T) {
+	records := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"assistant/message","seq":1,"time":4000,"data":{` +
+			`"turn":1,"step":1,"interrupted":true,"message":{"id":"a1","content":[{"type":"text","text":"partial"}]},` +
+			`"usage":{"inputTokens":10,"outputTokens":2}}}}`),
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil || len(page.Messages) != 1 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+	if page.Messages[0].Time != nil {
+		t.Fatalf("time = %+v, want nil for interrupted turn", page.Messages[0].Time)
+	}
+}
+
 func TestPageRecordsMapsUserAndAssistant(t *testing.T) {
 	records := []json.RawMessage{
 		json.RawMessage(`{"type":"event","event":{"type":"user/message","seq":1,"data":{"message":{"id":"m1","content":[{"type":"text","text":"hi"}]}}}}`),
