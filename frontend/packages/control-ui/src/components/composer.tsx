@@ -88,6 +88,7 @@ export function Composer({
 	const [text, setText] = useState("");
 	const [files, setFiles] = useState<File[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	const [dragActive, setDragActive] = useState(false);
 	const [sendingMode, setSendingMode] = useState<"send" | "queue" | null>(null);
 	const sending = sendingMode !== null;
 	const [menuTrigger, setMenuTrigger] = useState<SlashMenuTrigger | null>(null);
@@ -140,6 +141,7 @@ export function Composer({
 	// 顺带聚焦输入框：进入页面或换会话后可以直接打字，不用先点一下。
 	useEffect(() => {
 		setFiles([]);
+		setDragActive(false);
 		setText(readDraft(resetKey));
 		setMenuTrigger(null);
 		setMenuIndex(0);
@@ -212,6 +214,32 @@ export function Composer({
 		requestAnimationFrame(() => textareaRef.current?.focus());
 	};
 
+	const hasFileDrag = (event: React.DragEvent) =>
+		Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+	const dropFiles = (dropped: File[]) => {
+		if (dropped.length) setFiles((current) => [...current, ...dropped]);
+	};
+
+	const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+		if (!hasFileDrag(event) || blocked) return;
+		event.preventDefault();
+		setDragActive(true);
+	};
+
+	const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+		if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+		setDragActive(false);
+	};
+
+	const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+		if (!hasFileDrag(event)) return;
+		event.preventDefault();
+		setDragActive(false);
+		if (blocked) return;
+		dropFiles(Array.from(event.dataTransfer.files ?? []));
+	};
+
 	return (
 		<>
 			{error ? (
@@ -219,7 +247,22 @@ export function Composer({
 					{error}
 				</div>
 			) : null}
-			<div className="rounded-xl border bg-card p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: 输入框卡片需要承接文件拖拽，内部含输入框与按钮，不能整体作为交互元素。 */}
+			<div
+				data-testid="composer-dropzone"
+				onDragOver={handleDragOver}
+				onDragLeave={handleDragLeave}
+				onDrop={handleDrop}
+				className={cn(
+					"relative rounded-xl border bg-card p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/40",
+					dragActive && "border-primary",
+				)}
+			>
+				{dragActive ? (
+					<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary">
+						松开添加附件
+					</div>
+				) : null}
 				<input
 					ref={fileInputRef}
 					type="file"

@@ -80,6 +80,46 @@ describe("Composer", () => {
 		await screen.findByText("boom");
 		expect(screen.getByRole("textbox")).toHaveValue("x");
 	});
+
+	describe("拖入附件", () => {
+		const dragEvent = (types: string[], files: File[]) => ({
+			dataTransfer: { types, files },
+		});
+
+		it("拖入文件时显示提示，松手后加入附件列表", () => {
+			render(<Composer onSend={async () => undefined} nodeConnected streamConnected />);
+			const zone = screen.getByTestId("composer-dropzone");
+			const file = new File(["abc"], "a.txt");
+
+			expect(fireEvent.dragOver(zone, dragEvent(["Files"], [file]))).toBe(false);
+			expect(screen.getByText("松开添加附件")).toBeTruthy();
+			fireEvent.drop(zone, dragEvent(["Files"], [file]));
+			expect(screen.queryByText("松开添加附件")).toBeNull();
+			expect(screen.getByText("a.txt")).toBeTruthy();
+		});
+
+		it("非文件拖拽不显示提示也不添加附件", () => {
+			render(<Composer onSend={async () => undefined} nodeConnected streamConnected />);
+			const zone = screen.getByTestId("composer-dropzone");
+			const file = new File(["abc"], "a.txt");
+
+			fireEvent.dragOver(zone, dragEvent(["text/plain"], [file]));
+			expect(screen.queryByText("松开添加附件")).toBeNull();
+			fireEvent.drop(zone, dragEvent(["text/plain"], [file]));
+			expect(screen.queryByText("a.txt")).toBeNull();
+		});
+
+		it("节点离线时忽略拖入", () => {
+			render(<Composer onSend={async () => undefined} nodeConnected={false} />);
+			const zone = screen.getByTestId("composer-dropzone");
+			const file = new File(["abc"], "a.txt");
+
+			fireEvent.dragOver(zone, dragEvent(["Files"], [file]));
+			expect(screen.queryByText("松开添加附件")).toBeNull();
+			expect(fireEvent.drop(zone, dragEvent(["Files"], [file]))).toBe(false);
+			expect(screen.queryByText("a.txt")).toBeNull();
+		});
+	});
 });
 
 describe("Composer 技能与命令", () => {
