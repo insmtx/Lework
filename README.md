@@ -9,48 +9,84 @@
 
 # Lework
 
-开源、可自托管、企业级品质的 AI 工作平台。
+**一个窗口，管好你的所有 AI 编码节点。**
 
-> **当前阶段只服务个人用户：单用户、多节点的 OpenCode 控制面。**
+开源、可自托管、企业级品质的个人 AI 工作平台。
+
+> 当前阶段聚焦个人用户：**单用户、多节点的 OpenCode 控制面**。
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
 ![Go](./docs/images/badges/go.svg)
 ![Web](./docs/images/badges/web.svg)
 [![Website](./docs/images/badges/website.svg)](https://lework.ai/)
 
-**目录** · [当前阶段](#当前阶段) · [企业级愿景](#企业级愿景) · [一分钟理解](#一分钟理解) · [核心能力](#核心能力) · [系统架构](#系统架构) · [下载](#下载) · [快速开始](#快速开始) · [开发指南](#开发指南) · [相关文档](#相关文档) · [贡献指南](#贡献指南) · [社区与支持](#社区与支持) · [许可证](#许可证)
+**目录** · [为什么是 Lework](#为什么是-lework) · [它解决什么问题](#它解决什么问题) · [核心特色](#核心特色) · [今天就能用](#今天就能用) · [一分钟理解](#一分钟理解) · [系统架构](#系统架构) · [下载安装](#下载安装) · [快速开始](#快速开始) · [开发指南](#开发指南) · [相关文档](#相关文档) · [许可证](#许可证)
 
 </div>
 
 ---
 
-## 当前阶段
+## 为什么是 Lework
 
-用现代 GUI 管理多台机器上的 `lework agent`，由 agent 管理本机 OpenCode：
+写代码的机器不止一台：笔记本、工作站、服务器、DGX Spark 上各自跑着 OpenCode。机器一多，问题就来了：
 
-- 统一查看节点、项目目录、Session、工具调用与权限审批；
-- 手机 App 与浏览器控制台都能完成日常操作，移动端是一等公民；
-- 账号登录后，节点通过扫码或配对码归属到账号；
-- 查看 Diff、浏览文件、打开 Session 级终端；
-- 节点主动出站连接控制面，不暴露任何入站端口，也不需要 SSH；
-- 执行与会话状态以对应执行引擎（OpenCode / Codex）为准，Lework 不实现自己的 Agent Runtime。
+- **每台机器一个终端窗口**，切换、查看、审批、恢复全靠人记；
+- **项目在 A，算力在 B**，想让任务跨机执行，没有统一入口；
+- **离开电脑就失控**，审批卡住、任务跑完或失败，人都不知道；
+- **配置散落各处**，插件、MCP、模型、Action 藏在 JSON、CLI 和目录里；
+- **状态不可对账**，断线、重启、切机后，不知道哪些 Session 还在跑。
 
-**目标用户**：拥有 2 台以上机器（笔记本、工作站、服务器、DGX Spark）的独立开发者 / 个人研究者。
+Lework 把多台机器上的 OpenCode 收进一个控制面：浏览器和手机都能看、能批、能继续，节点不需要公网 IP，也不需要 SSH。执行和会话状态仍以 OpenCode 为准——**Lework 不造新的 Agent Runtime，只把你已有的能力管起来。**
+
+## 它解决什么问题
+
+| 你的痛点 | Lework 的做法 |
+|---|---|
+| 多台机器要开多个 TUI | 一个控制面统一查看节点、项目、Session、工具调用与审批 |
+| 手机不在电脑旁就干等 | Android App 与浏览器体验一致，支持审批、文件、计划任务与推送 |
+| 节点没有公网 IP / 不想开端口 | `lework agent` 主动出站 WSS 连接控制面，断线自动重连 |
+| 想让远程机器干活却要配 SSH | 扫码或配对码把节点绑定到账号，凭证本机保存，节点不暴露入站端口 |
+| 任务状态和 OpenCode 不同步 | 会话、消息、Diff、权限、文件都以 OpenCode 为准，不复制第二套状态 |
+| 想区分临时查看和历史记录 | 跨节点项目聚合、项目定时执行、会话逻辑归档 |
+| 关键操作只看不改 | 在界面里看 Diff、浏览/下载文件、直接打开 Session 级终端 |
+
+**目标用户**：拥有 2 台以上机器（笔记本、工作站、服务器、DGX Spark）的独立开发者、个人研究者，以及已经在用 OpenCode、不想再开一堆 TUI 的重度个人用户。
 
 - 今天可用：[当前能力边界](docs/product/current-limitations.md)
 - 路线图：[I0–I5](docs/product/roadmap.md)
 - 产品定位：[产品概览](docs/product/overview.md)
 
-## 企业级愿景
+## 核心特色
 
-「企业级」描述的是工程质量、私有化与可自托管能力，它属于品牌与宣传层，**不代表当前已提供服务**。
+- **移动端是一等公民**：不是网页端的缩小版。登录、审批、文件、计划任务、推送与 App 内升级都能在 Android App 完成。
+- **零入站端口**：节点主动出站连接控制面，不要求 SSH，不暴露 OpenCode，也不依赖公网可达。
+- **一个窗口管多机**：注册、心跳、在线状态、项目目录、Session、Diff、文件与终端集中呈现。
+- **共享同一份 OpenCode**：`lework opencode` 连接 agent 管理的 OpenCode service，TUI 里创建的 Session 也能在控制面看到并操作。
+- **轻量但不简陋**：单文件二进制同时包含 `lework serve` 与 `lework agent`，控制面界面已内嵌；支持 PostgreSQL 多实例与 NATS 事件扇出。
+- **企业级品质，个人级形态**：工程质量与私有化可自托管是我们的标准；当前不提供组织、RBAC、多租户与计费。
 
-组织、部门、RBAC、多租户、计费、内置知识库不在当前阶段范围，也不作为现成能力宣传。旧企业版产品线已在 2026-12 移除，历史见 `CHANGELOG.md`。
+## 今天就能用
+
+| 能力 | 说明 | 状态 |
+|---|---|---|
+| 多节点注册与心跳 | agent 主动出站 WSS；断线重连；节点无入站端口 | 已实现 |
+| 账号与节点配对 | 邮箱密码登录；二维码 / 配对码确认节点归属，凭证 0600 保存 | 已实现 |
+| OpenCode / Codex 进程管理 | agent 启动并监控本机执行引擎，仅绑定回环 | 已实现 |
+| 统一 Session | 按目录创建、继续、中断、重命名、删除；查看消息、工具、子会话与审批 | 已实现 |
+| Diff / 文件 / 终端 | 按本轮消息读 Diff；目录内文件浏览、上传与下载；Session 级持久 PTY | 已实现 |
+| 移动端 | Android App：登录、会话、审批、文件、计划任务、推送与升级 | 已实现 |
+| 项目与计划任务 | 跨节点项目聚合、主节点选择、默认项目、按项目定时执行 | 已实现 |
+| 会话归档 | 逻辑归档与取消归档，不改动 OpenCode 数据 | 已实现 |
+| 自动跨节点调度 | 按规则自动选择执行节点 | 路线图 I2 |
+| Git 任务上下文 | A 项目、B 执行、结果回 A | 路线图 I3 |
+| 配置与 Action 控制面 | 插件、MCP、模型、Action 的读取、写入、回滚 | 路线图 I4 |
+
+尚未实现的能力、已知限制与边界见 [当前能力边界](docs/product/current-limitations.md)。
 
 ## 一分钟理解
 
 ```text
-控制面（本机浏览器）
+控制面（浏览器 / 手机）
   ├── 节点 A：lework agent → opencode serve
   ├── 节点 B：lework agent → opencode serve
   └── 节点 C（DGX Spark）：lework agent → opencode serve
@@ -59,22 +95,7 @@
   → 实时看消息 / 工具 / 审批 → 看 Diff / 文件 / 终端
 ```
 
-一个窗口管理多台机器，不需要为每台机器开一个 TUI。
-
-## 核心能力
-
-| 能力 | 说明 | 阶段 |
-|---|---|---|
-| 多节点注册与心跳 | agent 主动出站 WSS；断线重连；节点无入站端口 | 已实现 |
-| 账号与节点配对 | 邮箱密码登录；节点出码后由账号确认归属 | 已实现 |
-| OpenCode / Codex 进程管理 | agent 启动并监控本机执行引擎，只绑定回环 | 已实现 |
-| 统一 Session | 按目录创建 / 继续 / 中断 Session，查看消息、工具、审批 | 已实现 |
-| Diff / 文件 / 终端 | 按本轮消息读 diff；目录内文件浏览与下载；Session 级 PTY | 已实现 |
-| 移动端 | Expo Android App：会话、审批、文件、计划任务与推送 | 已实现 |
-| 项目、计划与归档 | 跨节点项目聚合、定时执行、逻辑归档 | 已实现 |
-| 自动跨节点调度 | 按规则自动选择执行节点 | I2 |
-| Git 任务上下文 | A 项目、B 执行、结果回 A | I3 |
-| 配置与 Action 控制面 | 插件、MCP、模型、Action 的读取、写入、回滚 | I4 |
+一个窗口管理多台机器，不必为每台机器开一个 TUI。
 
 ## 系统架构
 
@@ -88,13 +109,15 @@ Lework Control Plane (Go + PostgreSQL + NATS, `lework serve`)
 lework agent (`lework agent`) ──► opencode serve / codex app-server (127.0.0.1)
 ```
 
-- 控制面：节点注册表、事件中心、浏览器 API、agent 网关、PostgreSQL 存储与 NATS 事件扇出；
-- 节点侧：`lework agent` 负责注册、心跳、执行引擎监管、PTY 与本地代理（Git/配置能力见 I3/I4）；
-- 数据真相：Session、消息、diff、权限、文件均以对应执行引擎为准。
+- **控制面**：节点注册表、事件中心、浏览器 API、agent 网关、PostgreSQL 存储与 NATS 事件扇出；
+- **节点侧**：`lework agent` 负责注册、心跳、执行引擎监管、PTY 与本地代理；
+- **数据真相**：Session、消息、Diff、权限、文件均以对应执行引擎（OpenCode / Codex）为准。
+
+「企业级」描述的是工程质量、私有化与可自托管能力，不代表当前已提供服务。组织、部门、RBAC、多租户、计费、内置知识库不在当前阶段范围，也不作为现成能力宣传。旧企业版产品线已在 2026-12 移除，历史见 `CHANGELOG.md`。
 
 详见 [架构概览](docs/architecture/overview.md) 与 [当前实现基线](docs/architecture/as-built.md)。
 
-## 下载
+## 下载安装
 
 预构建产物发布在 COS，当前稳定版为 **v0.18.4**（最新版本号以
 [LATEST.txt](https://leros-1395325824.cos.ap-beijing.myqcloud.com/application/LATEST.txt) 为准）。
@@ -178,6 +201,12 @@ go build -o ./bundles/lework ./backend/cmd/lework/
 （`0600`），默认目录不可写时用 `--credential-file` 指定可写位置；二维码被日志
 刷走时用 `lework agent claim` 重印。
 
+在节点本机想继续用 TUI 时，用 `lework opencode [directory]` 连接到 agent 管理的同一个 OpenCode service：
+
+```bash
+./bundles/lework opencode /path/to/project
+```
+
 需要固定节点名或工作目录时再写配置（`/etc/lework/agent.yaml`，也可以直接用
 `lework agent --config` 指向统一的 `lework.yaml`）：
 
@@ -245,7 +274,7 @@ go vet ./...
 |---|---|
 | [docs/product/overview.md](docs/product/overview.md) | 产品定位与核心概念 |
 | [docs/product/roadmap.md](docs/product/roadmap.md) | I0–I5 路线与退出标准 |
-| [docs/product/current-limitations.md](docs/product/current-limitations.md) | 当前能力边界（I1-B） |
+| [docs/product/current-limitations.md](docs/product/current-limitations.md) | 当前能力边界 |
 | [docs/architecture/overview.md](docs/architecture/overview.md) | 目标架构 |
 | [docs/architecture/as-built.md](docs/architecture/as-built.md) | 当前实现基线 |
 | [docs/architecture/agent-runtime.md](docs/architecture/agent-runtime.md) | lework agent 与 OpenCode 边界 |
