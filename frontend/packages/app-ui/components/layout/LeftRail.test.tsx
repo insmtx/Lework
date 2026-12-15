@@ -36,32 +36,48 @@ function renderRail(currentPath = "/chat") {
 }
 
 describe("LeftRail", () => {
-	it("renders the primary entry points", () => {
+	it("默认只显示主要入口，其余入口收在可展开分组里", () => {
 		renderRail();
 
-		for (const label of [
-			"新任务",
-			"会话",
-			"项目",
-			"使用量",
-			"定时任务",
-			"我的电脑",
-			"待处理",
-			"设置",
-		]) {
+		for (const label of ["新任务", "项目", "使用量", "设置"]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
+		}
+		for (const label of ["会话", "定时任务", "我的电脑", "待处理"]) {
+			expect(screen.queryByText(label)).not.toBeInTheDocument();
 		}
 	});
 
-	it("puts usage right after sessions, new task and projects", () => {
+	it("点击展开后按顺序显示次级入口，点击分组不导航", () => {
 		renderRail();
 
+		fireEvent.click(screen.getByRole("button", { name: "展开" }));
+
+		expect(goToRoute).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
 		const labels = screen
 			.getAllByRole("button")
 			.map((button) => button.textContent?.trim() ?? "")
-			.filter((label) => ["新任务", "会话", "项目", "使用量", "定时任务"].includes(label));
+			.filter((label) =>
+				["新任务", "项目", "使用量", "会话", "定时任务", "我的电脑", "待处理"].includes(label),
+			);
 
-		expect(labels).toEqual(["新任务", "会话", "项目", "使用量", "定时任务"]);
+		expect(labels).toEqual(["新任务", "项目", "使用量", "会话", "定时任务", "我的电脑", "待处理"]);
+	});
+
+	it("当前路由属于次级入口时自动展开", () => {
+		renderRail("/pending");
+
+		expect(screen.getByText("待处理")).toBeInTheDocument();
+		expect(screen.getByText("待处理").closest("button")).toHaveAttribute("aria-current", "page");
+	});
+
+	it("展开后点击次级入口仍会导航", () => {
+		renderRail();
+
+		fireEvent.click(screen.getByRole("button", { name: "展开" }));
+		fireEvent.click(screen.getByText("会话"));
+
+		expect(goToRoute).toHaveBeenCalledWith("console");
 	});
 
 	it("keeps model management inside the nodes entry", () => {

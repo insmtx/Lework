@@ -10,6 +10,8 @@ import { Button } from "@lework/ui/components/ui/button";
 import {
 	CalendarClock,
 	ChartColumn,
+	ChevronDown,
+	ChevronRight,
 	FolderGit2,
 	MessageSquare,
 	MessagesSquare,
@@ -39,16 +41,20 @@ export type AppNavigation = {
 	replacePath?: (path: string) => void;
 };
 
-const primaryNav: Array<{ route: Exclude<AppRoute, "settings">; label: string; icon: ReactNode }> =
-	[
-		{ route: "chat", label: "新任务", icon: <MessageSquare className="size-5" /> },
-		{ route: "console", label: "会话", icon: <MessagesSquare className="size-5" /> },
-		{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
-		{ route: "usage", label: "使用量", icon: <ChartColumn className="size-5" /> },
-		{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
-		{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
-		{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
-	];
+type NavItem = { route: Exclude<AppRoute, "settings">; label: string; icon: ReactNode };
+
+const primaryNav: NavItem[] = [
+	{ route: "chat", label: "新任务", icon: <MessageSquare className="size-5" /> },
+	{ route: "workspaces", label: "项目", icon: <FolderGit2 className="size-5" /> },
+	{ route: "usage", label: "使用量", icon: <ChartColumn className="size-5" /> },
+];
+
+const secondaryNav: NavItem[] = [
+	{ route: "console", label: "会话", icon: <MessagesSquare className="size-5" /> },
+	{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
+	{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
+	{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
+];
 
 type PublicEnv = {
 	readonly VITE_LEWORK_APP_VERSION?: string;
@@ -71,6 +77,14 @@ export function LeftRail({
 }) {
 	const { logo: customBrandLogo, name: brandName } = useBrandIdentity();
 	const { leftRailCollapsed, leftRailWidth, setLeftRailWidth } = useLayoutStore((s) => s);
+	const secondaryActive = secondaryNav.some((item) =>
+		isRouteActive(navigation?.currentPath, item.route),
+	);
+	const [secondaryOpen, setSecondaryOpen] = useState(false);
+
+	useEffect(() => {
+		if (secondaryActive) setSecondaryOpen(true);
+	}, [secondaryActive]);
 
 	/* ── Desktop update notifier ── */
 	const [promptOpen, setPromptOpen] = useState(false);
@@ -302,6 +316,43 @@ export function LeftRail({
 								<span className="flex-1 truncate font-medium">{item.label}</span>
 							</button>
 						))}
+					</div>
+					<div className="mt-2 space-y-1 border-t border-[var(--lework-sidebar-border)] pt-2">
+						<button
+							type="button"
+							onClick={() => setSecondaryOpen((open) => !open)}
+							aria-expanded={secondaryOpen}
+							aria-controls="left-rail-secondary-nav"
+							className="lework-nav-item"
+						>
+							<span className="lework-nav-icon">
+								{secondaryOpen ? (
+									<ChevronDown className="size-5" />
+								) : (
+									<ChevronRight className="size-5" />
+								)}
+							</span>
+							<span className="flex-1 truncate font-medium">{secondaryOpen ? "收起" : "展开"}</span>
+						</button>
+						{secondaryOpen ? (
+							<div id="left-rail-secondary-nav" className="space-y-1">
+								{secondaryNav.map((item) => (
+									<button
+										key={item.route}
+										type="button"
+										onClick={() => navigation?.goToRoute(item.route)}
+										data-active={isRouteActive(navigation?.currentPath, item.route)}
+										aria-current={
+											isRouteActive(navigation?.currentPath, item.route) ? "page" : undefined
+										}
+										className="lework-nav-item"
+									>
+										<span className="lework-nav-icon">{item.icon}</span>
+										<span className="flex-1 truncate font-medium">{item.label}</span>
+									</button>
+								))}
+							</div>
+						) : null}
 					</div>
 				</nav>
 				<div ref={slotRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />
