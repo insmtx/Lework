@@ -313,7 +313,7 @@ func (d *Dispatcher) reconcileSession(ctx context.Context, nodeID, sessionID str
 		d.dispatchArmed(ctx, head)
 		return
 	}
-	state, found, err := d.sessionState(ctx, nodeID, sessionID, head.Directory)
+	state, found, err := d.sessionState(ctx, nodeID, sessionID)
 	if err != nil {
 		logs.Warnf("sessionqueue: check session %s/%s: %v", nodeID, sessionID, err)
 		return
@@ -350,7 +350,7 @@ func (d *Dispatcher) dispatchArmed(ctx context.Context, head store.SessionQueued
 	if head.Status != store.QueuedPromptPending || !head.Armed {
 		return
 	}
-	state, found, err := d.sessionState(ctx, head.NodeID, head.SessionID, head.Directory)
+	state, found, err := d.sessionState(ctx, head.NodeID, head.SessionID)
 	if err != nil {
 		logs.Warnf("sessionqueue: check session %s/%s: %v", head.NodeID, head.SessionID, err)
 		return
@@ -392,7 +392,7 @@ func (d *Dispatcher) SendNow(ctx context.Context, nodeID, sessionID, id string) 
 	default:
 		return store.SessionQueuedPrompt{}, ErrConflict
 	}
-	state, found, err := d.sessionState(ctx, nodeID, sessionID, head.Directory)
+	state, found, err := d.sessionState(ctx, nodeID, sessionID)
 	if err != nil {
 		return store.SessionQueuedPrompt{}, err
 	}
@@ -483,10 +483,11 @@ type sessionState struct {
 	Outcome    string
 }
 
-func (d *Dispatcher) sessionState(ctx context.Context, nodeID, sessionID, directory string) (sessionState, bool, error) {
+func (d *Dispatcher) sessionState(ctx context.Context, nodeID, sessionID string) (sessionState, bool, error) {
+	// 按会话 ID 查找不能带目录过滤：会话可能位于 worktree，记录里的目录与引擎实际位置不一致。
 	raw, err := d.call(ctx, nodeID, "session.list", struct {
 		Directory string `json:"directory"`
-	}{Directory: directory})
+	}{})
 	if err != nil {
 		return sessionState{}, false, err
 	}

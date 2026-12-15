@@ -17,13 +17,14 @@ type recordedCall struct {
 }
 
 type fakeRouter struct {
-	mu        sync.Mutex
-	calls     []recordedCall
-	running   bool
-	known     bool
-	outcome   string
-	missing   bool
-	promptErr error
+	mu              sync.Mutex
+	calls           []recordedCall
+	running         bool
+	known           bool
+	outcome         string
+	missing         bool
+	strictDirectory bool
+	promptErr       error
 }
 
 func (f *fakeRouter) Request(_ context.Context, _ string, method string, params json.RawMessage) (json.RawMessage, error) {
@@ -34,7 +35,7 @@ func (f *fakeRouter) Request(_ context.Context, _ string, method string, params 
 	f.calls = append(f.calls, recordedCall{method: method, params: decoded})
 	switch method {
 	case "session.list":
-		if f.missing {
+		if f.missing || (f.strictDirectory && decoded["directory"] != "") {
 			return []byte(`[]`), nil
 		}
 		row := map[string]any{
@@ -196,6 +197,26 @@ func TestFailurePausesAndManualSendResumesQueue(t *testing.T) {
 	rawSkills, _ := json.Marshal(calls[1].params["skills"])
 	if string(rawSkills) != `[{"id":"go"}]` {
 		t.Fatalf("skills = %s", rawSkills)
+	}
+}
+
+func TestSessionLookupIgnoresMismatchedStoredDirectory(t *testing.T) {
+	ctx := context.Background()
+	// 会话实际位于 worktree 时，本地记录的目录可能仍是主仓库路径；
+	// 按目录过滤会查不到会话，不能因此把排队消息判成失败。
+	router := &fakeRouter{known: true, outcome: "succeeded", strictDirectory: true}
+	d, _ := newTestDispatcher(t, router)
+	item, err := d.Enqueue(ctx, store.SessionQueuedPrompt{
+		NodeID: "n1", SessionID: "s1", Directory: "/root/go/src/repo", Text: "queued",
+	})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if _, err := d.SendNow(ctx, "n1", "s1", item.ID); err != nil {
+		t.Fatalf("send now: %v", err)
+	}
+	if got := router.sentCalls(); len(got) != 1 || got[0].params["text"] != "queued" {
+		t.Fatalf("sent calls = %+v", got)
 	}
 }
 
