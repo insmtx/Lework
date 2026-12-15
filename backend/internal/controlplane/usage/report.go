@@ -70,7 +70,10 @@ type SessionAggregate struct {
 }
 
 // Summary 汇总范围内的轮次，并按 groupBy 分桶。
-func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location) (Totals, []Bucket, Known) {
+//
+// 运行时长取父子去重后的贡献段并按时间桶切分；轮次数、token、成本与
+// 会话数仍按开始时间落在窗口内的原始轮次统计。
+func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location, window Window) (Totals, []Bucket, Known) {
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -81,13 +84,25 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location) (Totals
 	buckets := make(map[string]*bucketAcc)
 	bucketSessions := make(map[string]map[string]struct{})
 
+	ensureBucket := func(key string) *bucketAcc {
+		acc, ok := buckets[key]
+		if !ok {
+			acc = &bucketAcc{Costs: make(map[string]int64)}
+			buckets[key] = acc
+			bucketSessions[key] = make(map[string]struct{})
+		}
+		return acc
+	}
+
 	for _, row := range rows {
+		if !inWindow(row.StartedAt, window) {
+			continue
+		}
 		if row.InputTokens != nil || row.OutputTokens != nil || row.ReasoningTokens != nil ||
 			row.CacheReadTokens != nil || row.CacheWriteTokens != nil {
 			known.Tokens = true
 		}
 		totals.Turns++
-		totals.RuntimeMS += row.DurationMS
 		addTokens(&totals, row)
 		if row.CostMicros != nil {
 			known.Cost = true
@@ -96,19 +111,22 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location) (Totals
 		sessions[row.NodeID+"/"+row.SessionID] = struct{}{}
 
 		key := bucketKey(row, groupBy, loc)
-		acc, ok := buckets[key]
-		if !ok {
-			acc = &bucketAcc{Costs: make(map[string]int64)}
-			buckets[key] = acc
-			bucketSessions[key] = make(map[string]struct{})
-		}
+		acc := ensureBucket(key)
 		acc.Turns++
-		acc.RuntimeMS += row.DurationMS
 		if row.CostMicros != nil {
 			acc.Costs[row.CostCurrency] += *row.CostMicros
 		}
 		bucketSessions[key][row.NodeID+"/"+row.SessionID] = struct{}{}
 	}
+
+	addRuntime := func(key string, ms int64) {
+		totals.RuntimeMS += ms
+		ensureBucket(key).RuntimeMS += ms
+	}
+	for _, seg := range runtimeSegments(rows, window) {
+		addSegmentRuntime(seg, groupBy, loc, addRuntime)
+	}
+
 	totals.Sessions = int64(len(sessions))
 	totals.Costs = costList(costs)
 	totals.CostMicros, totals.CostCurrency = singleCost(totals.Costs)
@@ -135,6 +153,47 @@ func Summary(rows []store.UsageTurn, groupBy string, loc *time.Location) (Totals
 		return out[i].Key < out[j].Key
 	})
 	return totals, out, known
+}
+
+func inWindow(at time.Time, window Window) bool {
+	if !window.From.IsZero() && at.Before(window.From) {
+		return false
+	}
+	if !window.To.IsZero() && !at.Before(window.To) {
+		return false
+	}
+	return true
+}
+
+// addSegmentRuntime 把运行时段计入汇总桶；日/小时分组按本地边界切开，
+// 跨桶的时段不会全部算在开始时刻所在桶。
+func addSegmentRuntime(seg runtimeSegment, groupBy string, loc *time.Location, add func(string, int64)) {
+	if groupBy != "day" && groupBy != "hour" {
+		add(bucketKey(seg.Row, groupBy, loc), seg.End.Sub(seg.Start).Milliseconds())
+		return
+	}
+	cur := seg.Start.In(loc)
+	end := seg.End
+	for cur.Before(end) {
+		var next time.Time
+		if groupBy == "hour" {
+			next = time.Date(cur.Year(), cur.Month(), cur.Day(), cur.Hour()+1, 0, 0, 0, loc)
+		} else {
+			next = time.Date(cur.Year(), cur.Month(), cur.Day()+1, 0, 0, 0, 0, loc)
+		}
+		pieceEnd := end
+		if next.Before(pieceEnd) {
+			pieceEnd = next
+		}
+		if ms := pieceEnd.Sub(cur).Milliseconds(); ms > 0 {
+			if groupBy == "hour" {
+				add(cur.Format("2006-01-02T15:00"), ms)
+			} else {
+				add(cur.Format("2006-01-02"), ms)
+			}
+		}
+		cur = pieceEnd.In(loc)
+	}
 }
 
 func bucketKey(row store.UsageTurn, groupBy string, loc *time.Location) string {
@@ -203,16 +262,25 @@ func singleCost(costs []Cost) (int64, string) {
 }
 
 // AggregateSessions 按会话累计轮次读数，供会话列表与详情复用。
-func AggregateSessions(rows []store.UsageTurn) map[Key]SessionAggregate {
+//
+// RuntimeMS 是该会话所在子树的去重总运行时间；轮次数、token、成本只汇总
+// 该会话自身的轮次。
+func AggregateSessions(rows []store.UsageTurn, window Window) map[Key]SessionAggregate {
 	out := make(map[Key]SessionAggregate)
+	children := make(map[Key][]Key)
+	parentOf := make(map[Key]Key)
 	for _, row := range rows {
 		key := Key{NodeID: row.NodeID, SessionID: row.SessionID}
+		if row.ParentID != "" {
+			if _, ok := parentOf[key]; !ok {
+				parentOf[key] = Key{NodeID: row.NodeID, SessionID: row.ParentID}
+			}
+		}
 		acc := out[key]
 		if acc.Costs == nil {
 			acc.Costs = []Cost{}
 		}
 		acc.Turns++
-		acc.RuntimeMS += row.DurationMS
 		if row.InputTokens != nil || row.OutputTokens != nil || row.ReasoningTokens != nil ||
 			row.CacheReadTokens != nil || row.CacheWriteTokens != nil {
 			acc.KnownTokens = true
@@ -234,6 +302,37 @@ func AggregateSessions(rows []store.UsageTurn) map[Key]SessionAggregate {
 			at := row.CompletedAt
 			acc.LastTurnAt = &at
 		}
+		out[key] = acc
+	}
+	for child, parent := range parentOf {
+		children[parent] = append(children[parent], child)
+	}
+
+	ownRuntime := make(map[Key]int64)
+	for _, seg := range runtimeSegments(rows, window) {
+		key := Key{NodeID: seg.Row.NodeID, SessionID: seg.Row.SessionID}
+		ownRuntime[key] += seg.End.Sub(seg.Start).Milliseconds()
+	}
+	subtree := make(map[Key]int64)
+	var subtreeRuntime func(Key, map[Key]bool) int64
+	subtreeRuntime = func(key Key, visiting map[Key]bool) int64 {
+		if total, ok := subtree[key]; ok {
+			return total
+		}
+		if visiting[key] {
+			return 0
+		}
+		visiting[key] = true
+		total := ownRuntime[key]
+		for _, child := range children[key] {
+			total += subtreeRuntime(child, visiting)
+		}
+		delete(visiting, key)
+		subtree[key] = total
+		return total
+	}
+	for key, acc := range out {
+		acc.RuntimeMS = subtreeRuntime(key, make(map[Key]bool))
 		out[key] = acc
 	}
 	return out

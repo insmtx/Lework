@@ -32,7 +32,7 @@ func TestSummaryBucketsByDayAndTotalsCosts(t *testing.T) {
 		turnFixture("n2", "s2", "a3", dayTwo, 4000, "EUR", 300),
 	}
 
-	totals, buckets, known := Summary(rows, "day", loc)
+	totals, buckets, known := Summary(rows, "day", loc, Window{})
 
 	if totals.Turns != 3 || totals.RuntimeMS != 7000 || totals.Sessions != 2 {
 		t.Fatalf("totals = %+v", totals)
@@ -69,7 +69,7 @@ func TestSummaryBucketsByHourRespectsTimezone(t *testing.T) {
 		turnFixture("n1", "s1", "a3", hourTwo, 4000, "USD", 300),
 	}
 
-	_, buckets, _ := Summary(rows, "hour", loc)
+	_, buckets, _ := Summary(rows, "hour", loc, Window{})
 
 	if len(buckets) != 2 {
 		t.Fatalf("buckets = %+v", buckets)
@@ -89,7 +89,7 @@ func TestSummaryBucketByProjectAndSingleCurrency(t *testing.T) {
 	}
 	rows[1].ProjectKey = "p2"
 
-	totals, buckets, _ := Summary(rows, "project", time.UTC)
+	totals, buckets, _ := Summary(rows, "project", time.UTC, Window{})
 	if totals.CostMicros != 300 || totals.CostCurrency != "USD" {
 		t.Fatalf("totals = %+v, want flat single-currency cost", totals)
 	}
@@ -108,7 +108,7 @@ func TestAggregateSessionsGroupsTurns(t *testing.T) {
 		turnFixture("n1", "s1", "a2", 5000, 2000, "USD", 200),
 		turnFixture("n1", "s2", "a3", 9000, 3000, "", 0),
 	}
-	agg := AggregateSessions(rows)
+	agg := AggregateSessions(rows, Window{})
 	first := agg[Key{NodeID: "n1", SessionID: "s1"}]
 	if first.Turns != 2 || first.RuntimeMS != 3000 || len(first.Costs) != 1 || first.Costs[0].Micros != 300 {
 		t.Fatalf("s1 aggregate = %+v", first)
@@ -118,5 +118,51 @@ func TestAggregateSessionsGroupsTurns(t *testing.T) {
 	}
 	if second := agg[Key{NodeID: "n1", SessionID: "s2"}]; second.Turns != 1 || len(second.Costs) != 1 || second.Costs[0].Currency != "" {
 		t.Fatalf("s2 aggregate = %+v", second)
+	}
+}
+
+func TestSummaryDedupsParentChildRuntimeAndSplitsAcrossDays(t *testing.T) {
+	base := time.Date(2026, 12, 15, 23, 30, 0, 0, time.UTC)
+	parent := turnFixture("n1", "parent", "p1", base.UnixMilli(), 60*60*1000, "USD", 100)
+	child := turnFixture("n1", "child", "c1", base.Add(15*time.Minute).UnixMilli(), 30*60*1000, "USD", 200)
+	child.ParentID = "parent"
+	rows := []store.UsageTurn{parent, child}
+
+	totals, buckets, _ := Summary(rows, "day", time.UTC, Window{})
+	if totals.RuntimeMS != 60*60*1000 {
+		t.Fatalf("total runtime = %d, want 3600000", totals.RuntimeMS)
+	}
+	if len(buckets) != 2 {
+		t.Fatalf("buckets = %+v", buckets)
+	}
+	if buckets[0].Key != "2026-12-15" || buckets[0].RuntimeMS != 30*60*1000 {
+		t.Fatalf("day one bucket = %+v", buckets[0])
+	}
+	if buckets[1].Key != "2026-12-16" || buckets[1].RuntimeMS != 30*60*1000 {
+		t.Fatalf("day two bucket = %+v", buckets[1])
+	}
+
+	agg := AggregateSessions(rows, Window{})
+	if got := agg[Key{NodeID: "n1", SessionID: "parent"}].RuntimeMS; got != 60*60*1000 {
+		t.Fatalf("parent runtime = %d, want tree total 3600000", got)
+	}
+	if got := agg[Key{NodeID: "n1", SessionID: "child"}].RuntimeMS; got != 30*60*1000 {
+		t.Fatalf("child runtime = %d, want 1800000", got)
+	}
+}
+
+func TestSummaryClipsWindowRuntimeButKeepsStartedTurns(t *testing.T) {
+	from := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	base := from.Add(-20 * time.Minute)
+	rows := []store.UsageTurn{
+		turnFixture("n1", "s1", "a1", base.UnixMilli(), 40*60*1000, "USD", 100),
+		turnFixture("n1", "s1", "a2", from.Add(10*time.Minute).UnixMilli(), 5*60*1000, "USD", 100),
+	}
+	totals, _, _ := Summary(rows, "day", time.UTC, Window{From: from, To: from.Add(time.Hour)})
+	if totals.RuntimeMS != 25*60*1000 {
+		t.Fatalf("runtime = %d, want clipped 20m + 5m", totals.RuntimeMS)
+	}
+	if totals.Turns != 1 {
+		t.Fatalf("turns = %d, want only the turn started in window", totals.Turns)
 	}
 }
