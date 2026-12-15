@@ -11,9 +11,9 @@
 
 **一个窗口，管好你的所有 AI 编码节点。**
 
-开源、可自托管、企业级品质的个人 AI 工作平台。
+开源、可自托管、企业级品质的 AI 工作平台。
 
-> 当前阶段聚焦个人用户：**单用户、多节点的 OpenCode 控制面**。
+> 把多台机器上的 AI 编码能力收进一个控制面，任务、审批与结果，随时随地掌握。
 
 [![License](./docs/images/badges/license.svg)](./LICENSE)
 ![Go](./docs/images/badges/go.svg)
