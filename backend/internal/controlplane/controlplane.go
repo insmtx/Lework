@@ -28,6 +28,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/overview"
 	"github.com/insmtx/lework/backend/internal/controlplane/push"
 	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
+	"github.com/insmtx/lework/backend/internal/controlplane/sessionqueue"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/internal/controlplane/usage"
 	"github.com/insmtx/lework/backend/internal/controlplane/webui"
@@ -113,6 +114,7 @@ type Server struct {
 	index     *overview.Index
 	notifier  *push.Notifier
 	scheduler *schedule.Executor
+	queue     *sessionqueue.Dispatcher
 	usage     *usage.Collector
 	publisher *event.Publisher
 	bridge    *event.Bridge
@@ -193,6 +195,23 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		RequestTimeout:   cfg.RequestTimeout,
 		Failures:         notifier,
 	})
+	queueDispatcher := sessionqueue.NewDispatcher(st, router, sessionqueue.Config{
+		RequestTimeout: cfg.RequestTimeout,
+		Events:         hubSubscriber{hub: hub},
+	})
+	queueDispatcher.SetOnChange(func(ctx context.Context, nodeID, sessionID string) {
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		ev := event.Event{
+			NodeID:    nodeID,
+			SessionID: sessionID,
+			Type:      event.EventTypeSessionQueueUpdated,
+			Time:      time.Now(),
+		}
+		if err := publisher.PublishEvent(pctx, ev); err != nil {
+			logs.Warnf("controlplane: publish session queue update %s/%s: %v", nodeID, sessionID, err)
+		}
+	})
 	usageCollector := usage.NewCollector(st, router, usage.Config{
 		HeartbeatTimeout: cfg.HeartbeatTimeout,
 		SyncInterval:     cfg.UsageSyncInterval,
@@ -219,6 +238,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		cfg.RequestTimeout,
 		cfg.HeartbeatTimeout,
 		exec,
+		queueDispatcher,
 	)
 	ui := webui.Handler()
 
@@ -236,6 +256,7 @@ func New(cfg config.Config, st *store.Store, deps Deps) (*Server, error) {
 		index:     index,
 		notifier:  notifier,
 		scheduler: exec,
+		queue:     queueDispatcher,
 		usage:     usageCollector,
 		publisher: publisher,
 		bridge:    bridge,
@@ -293,6 +314,8 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.publishSnapshots(runCtx)
 	// 到点的项目计划由调度器选出节点并下发 prompt，随 runCtx 一起停止。
 	go s.scheduler.Run(runCtx)
+	// 会话排队消息监听成功事件并周期对账，队列活过客户端与实例重启。
+	go s.queue.Run(runCtx)
 	// 用量采集按周期读在线会话的消息元数据；节点无数据时是空转。
 	go s.usage.Run(runCtx)
 	// 移除节点可能发生在另一个实例：本实例只负责关掉自己持有的连接。

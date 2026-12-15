@@ -56,6 +56,15 @@ export interface ComposerProps {
 	catalog?: Catalog;
 	catalogLoading?: boolean;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
+	/** busy 表示会话正在执行，提交时显示「立即发送 / 排队发送」双按钮。 */
+	busy?: boolean;
+	/** onQueueSend 接收命令解析后的正文、命令名与技能引用，由调用方上传附件并入队。 */
+	onQueueSend?: (
+		text: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => Promise<void>;
 }
 
 export function Composer({
@@ -73,11 +82,14 @@ export function Composer({
 	catalog,
 	catalogLoading,
 	onSendCommand,
+	busy,
+	onQueueSend,
 }: ComposerProps): React.ReactElement {
 	const [text, setText] = useState("");
 	const [files, setFiles] = useState<File[]>([]);
 	const [error, setError] = useState<string | null>(null);
-	const [sending, setSending] = useState(false);
+	const [sendingMode, setSendingMode] = useState<"send" | "queue" | null>(null);
+	const sending = sendingMode !== null;
 	const [menuTrigger, setMenuTrigger] = useState<SlashMenuTrigger | null>(null);
 	const [menuIndex, setMenuIndex] = useState(0);
 	const dismissedStartRef = useRef<number | null>(null);
@@ -142,18 +154,28 @@ export function Composer({
 		dismissedStartRef.current = null;
 	}, [blocked]);
 
-	const submit = async () => {
+	const submit = async (mode: "send" | "queue" = "send") => {
 		const value = text.trim();
 		if ((!value && files.length === 0) || sending) return;
 		setError(null);
-		setSending(true);
+		setSendingMode(mode);
 		try {
-			const parsed = onSendCommand ? parseCommand(value, catalog?.commands ?? []) : null;
-			if (parsed) await onSendCommand?.(parsed.name, parsed.rest, files);
-			else {
-				const skills = parseSkillMentions(value, catalog?.skills ?? []);
-				if (skills.length) await onSend(value, files, skills);
-				else await onSend(value, files);
+			const parsed =
+				mode === "queue" || onSendCommand ? parseCommand(value, catalog?.commands ?? []) : null;
+			const skills = parsed ? [] : parseSkillMentions(value, catalog?.skills ?? []);
+			if (mode === "queue") {
+				await onQueueSend?.(
+					parsed ? parsed.rest : value,
+					files,
+					skills.length ? skills : undefined,
+					parsed?.name,
+				);
+			} else if (parsed && onSendCommand) {
+				await onSendCommand(parsed.name, parsed.rest, files);
+			} else if (skills.length) {
+				await onSend(value, files, skills);
+			} else {
+				await onSend(value, files);
 			}
 			setText("");
 			setFiles([]);
@@ -163,7 +185,7 @@ export function Composer({
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "无法发送消息");
 		} finally {
-			setSending(false);
+			setSendingMode(null);
 		}
 	};
 
@@ -373,19 +395,43 @@ export function Composer({
 								<span className="hidden md:inline">中断</span>
 							</Button>
 						) : null}
-						<Button
-							size="icon"
-							className="size-8"
-							onClick={() => void submit()}
-							disabled={sending || (!text.trim() && files.length === 0) || blocked}
-							aria-label={sendLabel ?? "发送"}
-						>
-							{sending ? (
-								<Loader2 className="size-4 animate-spin" />
-							) : (
-								<ArrowUp className="size-4" />
-							)}
-						</Button>
+						{busy && onQueueSend ? (
+							<>
+								<Button
+									variant="outline"
+									size="sm"
+									className="h-8 px-2.5 text-xs"
+									onClick={() => void submit("queue")}
+									disabled={sending || (!text.trim() && files.length === 0) || blocked}
+								>
+									{sendingMode === "queue" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+									排队发送
+								</Button>
+								<Button
+									size="sm"
+									className="h-8 px-2.5 text-xs"
+									onClick={() => void submit("send")}
+									disabled={sending || (!text.trim() && files.length === 0) || blocked}
+								>
+									{sendingMode === "send" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+									立即发送
+								</Button>
+							</>
+						) : (
+							<Button
+								size="icon"
+								className="size-8"
+								onClick={() => void submit("send")}
+								disabled={sending || (!text.trim() && files.length === 0) || blocked}
+								aria-label={sendLabel ?? "发送"}
+							>
+								{sending ? (
+									<Loader2 className="size-4 animate-spin" />
+								) : (
+									<ArrowUp className="size-4" />
+								)}
+							</Button>
+						)}
 					</div>
 				</div>
 			</div>

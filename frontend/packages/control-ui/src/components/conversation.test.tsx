@@ -329,3 +329,51 @@ describe("Conversation tool display", () => {
 		expect(screen.getByText("思考过程")).toBeTruthy();
 	});
 });
+
+describe("Conversation queue", () => {
+	it("展示排队消息，队首暂停时可手动发送，其余可取消", async () => {
+		const onCancel = vi.fn(async () => undefined);
+		const onSendNow = vi.fn(async () => undefined);
+		render(
+			<Conversation
+				sessionID="s1"
+				nodeID="n"
+				messages={[]}
+				permissions={[]}
+				forms={[]}
+				onSend={noop}
+				queuedPrompts={[
+					{
+						id: "q1",
+						text: "第一条",
+						status: "paused",
+						error: "上一轮失败",
+						created_at: "2026-12-15T00:00:00Z",
+					},
+					{ id: "q2", text: "第二条", status: "pending", created_at: "2026-12-15T00:00:01Z" },
+				]}
+				onCancelQueued={onCancel}
+				onSendQueuedNow={onSendNow}
+				onInterrupt={noop}
+				onSubmitForm={noop}
+				onCancelForm={noop}
+				onResolvePermission={noop}
+				interrupting={false}
+				loading={false}
+				streamConnected
+				nodeConnected
+				hasOlder={false}
+				loadingOlder={false}
+				onLoadOlder={noop}
+			/>,
+		);
+
+		expect(screen.getByText(/排队消息 · 2/)).toBeTruthy();
+		expect(screen.getByText(/第一条/)).toBeTruthy();
+		fireEvent.click(screen.getAllByRole("button", { name: "发送" })[0] as HTMLElement);
+		await waitFor(() => expect(onSendNow).toHaveBeenCalledWith("q1"));
+		const cancelButtons = screen.getAllByRole("button", { name: "取消" });
+		fireEvent.click(cancelButtons[1] as HTMLElement);
+		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("q2"));
+	});
+});

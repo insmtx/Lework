@@ -30,6 +30,7 @@ func migrateControlPlane(db *gorm.DB) error {
 	models := []any{
 		&Node{}, &NodeMember{}, &Device{}, &ProjectIndex{}, &ProjectPreference{}, &Preference{},
 		&User{}, &UserSession{}, &NodeClaim{}, &Schedule{}, &ScheduleRun{},
+		&SessionQueuedPrompt{},
 		&UsageSession{}, &UsageTurn{}, &UsageSyncState{}, &UsageLease{},
 	}
 	if err := db.AutoMigrate(models...); err != nil {

@@ -283,6 +283,10 @@ export default function SessionScreen() {
 		replyForm,
 		cancelForm,
 		send,
+		queue,
+		enqueue,
+		cancelQueued,
+		sendQueuedNow,
 		interrupt,
 		sending,
 		notFound,
@@ -575,17 +579,18 @@ export default function SessionScreen() {
 		resetFollow();
 	}, [nodeID, sessionID, resetFollow]);
 
-	const submit = async () => {
+	const submit = async (mode: "send" | "queue" = "send") => {
 		const text = draft.trim();
 		if ((text === "" && attachments.length === 0) || sendingRef.current) return;
 		const command = parseCommand(text, catalog?.commands ?? []);
 		const body = command ? command.rest : text;
+		const skills = command ? [] : parseSkillMentions(body, catalog?.skills ?? []);
 		setActionError(null);
 		// 上传期间同步锁住发送按钮，避免重复点击把同一份附件传两遍。
 		sendingRef.current = true;
 		setUploading(true);
-		// 主动发言后回到最新一条，即使刚才正在往上翻历史。
-		followLatest();
+		// 立即发送后回到最新一条，即使刚才正在往上翻历史；排队消息等发送时再跟随。
+		if (mode === "send") followLatest();
 		try {
 			let outgoing = body;
 			if (attachments.length > 0) {
@@ -600,12 +605,18 @@ export default function SessionScreen() {
 				outgoing = body + attachmentNote(paths);
 			}
 			await runSend(
-				() =>
-					send(
-						outgoing,
-						command?.name,
-						command ? [] : parseSkillMentions(body, catalog?.skills ?? []),
-					),
+				async () => {
+					if (mode === "queue") {
+						await enqueue({
+							text: outgoing,
+							...(command ? { command_name: command.name } : {}),
+							...(command || skills.length === 0 ? {} : { skills }),
+							...(messageDirectory ? { directory: messageDirectory } : {}),
+						});
+						return;
+					}
+					await send(outgoing, command?.name, skills);
+				},
 				() => {
 					setDraft("");
 					setAttachments([]);
@@ -620,6 +631,25 @@ export default function SessionScreen() {
 		} finally {
 			sendingRef.current = false;
 			setUploading(false);
+		}
+	};
+
+	const cancelQueuedItem = async (id: string) => {
+		setActionError(null);
+		try {
+			await cancelQueued(id);
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "取消失败");
+		}
+	};
+
+	const sendQueuedItem = async (id: string) => {
+		setActionError(null);
+		try {
+			await sendQueuedNow(id);
+			followLatest();
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "发送失败");
 		}
 	};
 
@@ -830,6 +860,59 @@ export default function SessionScreen() {
 				</View>
 			) : null}
 
+			{queue.length > 0 ? (
+				<View style={styles.queueWrap}>
+					<Text style={styles.queueTitle}>排队消息 · {queue.length}</Text>
+					{queue.map((item, index) => {
+						const statusLabel =
+							item.status === "sending"
+								? "发送中"
+								: item.status === "paused"
+									? "已暂停"
+									: item.status === "failed"
+										? "发送失败"
+										: item.status === "pending"
+											? "等待上一轮结束"
+											: item.status;
+						const canSendNow =
+							index === 0 && (item.status === "paused" || item.status === "failed");
+						const canCancel = item.status !== "sending";
+						return (
+							<View key={item.id} style={styles.queueItem}>
+								<View style={styles.queueBody}>
+									<Text style={styles.queueText} numberOfLines={2}>
+										{item.command_name ? `/${item.command_name} ` : ""}
+										{item.text}
+									</Text>
+									<Text style={styles.queueMeta}>
+										{statusLabel}
+										{item.error ? ` · ${item.error}` : ""}
+									</Text>
+								</View>
+								{canSendNow ? (
+									<Pressable
+										style={styles.queueAction}
+										onPress={() => void sendQueuedItem(item.id)}
+										accessibilityLabel="发送排队消息"
+									>
+										<Text style={styles.queueActionText}>发送</Text>
+									</Pressable>
+								) : null}
+								{canCancel ? (
+									<Pressable
+										style={styles.queueAction}
+										onPress={() => void cancelQueuedItem(item.id)}
+										accessibilityLabel="取消排队消息"
+									>
+										<Text style={styles.queueCancelText}>取消</Text>
+									</Pressable>
+								) : null}
+							</View>
+						);
+					})}
+				</View>
+			) : null}
+
 			<GlobalComposer
 				inputRef={composerRef}
 				target={{
@@ -841,7 +924,9 @@ export default function SessionScreen() {
 				showChip={false}
 				value={draft}
 				onChangeText={setDraft}
-				onSend={submit}
+				onSend={() => submit("send")}
+				onQueueSend={() => submit("queue")}
+				busy={status === "running" || status === "waiting_permission"}
 				sending={sending || uploading}
 				attachments={attachments}
 				onPickAttachments={() => void pickFiles()}
@@ -937,6 +1022,22 @@ function createStyles(theme: Theme) {
 		newContentText: { fontSize: 12, fontWeight: "600", color: colors.actionText },
 		approvals: { gap: 10, marginTop: 12, marginBottom: 12 },
 		pendingWrap: { alignItems: "center", paddingBottom: 8 },
+		queueWrap: {
+			borderTopWidth: 1,
+			borderTopColor: colors.border,
+			backgroundColor: colors.surface,
+			paddingHorizontal: 12,
+			paddingTop: 8,
+			gap: 6,
+		},
+		queueTitle: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+		queueItem: { flexDirection: "row", alignItems: "center", gap: 8 },
+		queueBody: { flex: 1, minWidth: 0 },
+		queueText: { fontSize: 13, color: colors.text },
+		queueMeta: { fontSize: 11, color: colors.textMuted },
+		queueAction: { paddingHorizontal: 8, paddingVertical: 6 },
+		queueActionText: { fontSize: 12, color: colors.action, fontWeight: "600" },
+		queueCancelText: { fontSize: 12, color: colors.textSecondary },
 		pendingBarText: {
 			borderRadius: 14,
 			paddingHorizontal: 12,

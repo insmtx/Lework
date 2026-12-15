@@ -37,6 +37,9 @@ type Session struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	Outcome   string    `json:"outcome,omitempty"`
+	// StateKnown 表示引擎上报的 Running/Outcome 可信；DSH 列表接口不提供
+	// 执行态，留空让控制面对账保守跳过，避免把运行中会话当成空闲。
+	StateKnown bool `json:"stateKnown,omitempty"`
 	// Running 表示会话当前有一次执行尚未结束。OpenCode 的 time.busy 是
 	// 最近一次执行的开始时间，time.idle 是最近一次回到空闲的时间，因此
 	// busy > idle 就是「在跑」。手机端子代理页用它区分正在执行的子会话，
@@ -352,6 +355,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	s.Model = wire.Model
 	s.Outcome = wire.Outcome
 	s.Engine = wire.Engine
+	s.StateKnown = true
 	s.Fork = wire.Fork
 	s.Cost = wire.Cost
 	s.Tokens = wire.Tokens

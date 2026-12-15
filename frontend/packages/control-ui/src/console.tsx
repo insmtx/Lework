@@ -1,9 +1,9 @@
 "use client";
 
-import type { PromptSkill, UsageSessionDetail } from "@lework/api";
+import type { PromptSkill, QueuedPrompt, UsageSessionDetail } from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
 import { useEffect, useRef, useState } from "react";
-import { sendWithAttachments } from "./attachments";
+import { enqueueWithAttachments, sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { useCatalog } from "./catalog/use-catalog";
 import { isCompletionEvent, playCompletionSound } from "./completion-sound";
@@ -84,6 +84,9 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	const [permissionsRefresh, setPermissionsRefresh] = useState(0);
 	const [forms, setForms] = useState<PendingForm[]>([]);
 	const [formsRefresh, setFormsRefresh] = useState(0);
+	const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>([]);
+	const [queueRefresh, setQueueRefresh] = useState(0);
+	const [queueError, setQueueError] = useState<string | null>(null);
 	const [interrupting, setInterrupting] = useState(false);
 	const [usage, setUsage] = useState<UsageSessionDetail | null>(null);
 	// 手机端单栏：先在节点/会话列表，选中会话后切到会话面板；桌面端忽略该状态。
@@ -174,11 +177,33 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		};
 	}, [selectedNodeID, selectedSessionID, formsRefresh]);
 
+	// 事件没有重放：选中会话先拉一次服务端队列快照，之后按 queue.updated 刷新。
+	useEffect(() => {
+		if (!selectedNodeID || !selectedSessionID) {
+			setQueuedPrompts([]);
+			return;
+		}
+		let cancelled = false;
+		client
+			.listSessionQueue(selectedNodeID, selectedSessionID)
+			.then((snapshot) => {
+				if (!cancelled) setQueuedPrompts(snapshot);
+			})
+			.catch(() => {
+				// 老控制面没有队列端点时按空队列降级，不阻塞会话。
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [client, selectedNodeID, selectedSessionID, queueRefresh]);
+
 	// 切换会话时清空旧消息与旧审批；审批必须跟着它原来的节点/会话走。
 	useEffect(() => {
 		setMessages([]);
 		setPermissions([]);
 		setForms([]);
+		setQueuedPrompts([]);
+		setQueueError(null);
 		setNextCursor(null);
 		setLoadingOlder(false);
 		setUsage(null);
@@ -327,6 +352,11 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		// 任意节点的会话增改由 Provider 负责刷新侧栏列表；面板只关心当前会话。
 		if (!selectedSessionID || event.session_id !== selectedSessionID) return;
 
+		if (event.type === "session.queue.updated") {
+			setQueueRefresh((value) => value + 1);
+			return;
+		}
+
 		if (messagesTimer.current) clearTimeout(messagesTimer.current);
 		messagesTimer.current = setTimeout(() => setMessagesRefresh((value) => value + 1), 250);
 	};
@@ -338,6 +368,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
+		setQueueRefresh((value) => value + 1);
 	};
 
 	useEffect(() => {
@@ -514,12 +545,72 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setMessagesRefresh((value) => value + 1);
 	};
 
+	const queueSend = async (
+		body: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => {
+		if (!selectedNodeID || !selectedSessionID) throw new Error("没有选择会话");
+		const directory = selectedSession?.directory;
+		if (!directory) throw new Error("会话没有工作目录");
+		setQueueError(null);
+		await enqueueWithAttachments(
+			client,
+			selectedNodeID,
+			selectedSessionID,
+			directory,
+			body,
+			files,
+			commandName,
+			skills,
+		);
+		if (workspace.markedArchivedOf(selectedNodeID, selectedSessionID)) {
+			workspace.toggleArchived(selectedNodeID, selectedSessionID);
+		}
+		setQueueRefresh((value) => value + 1);
+	};
+
+	const cancelQueuedItem = async (id: string) => {
+		if (!selectedNodeID || !selectedSessionID) return;
+		setQueueError(null);
+		try {
+			await client.cancelQueuedPrompt(selectedNodeID, selectedSessionID, id);
+		} catch (caught) {
+			setQueueError(errorMessage(caught, "无法取消排队消息"));
+		} finally {
+			setQueueRefresh((value) => value + 1);
+		}
+	};
+
+	const sendQueuedItem = async (id: string) => {
+		if (!selectedNodeID || !selectedSessionID) return;
+		setQueueError(null);
+		try {
+			await client.sendQueuedPromptNow(selectedNodeID, selectedSessionID, id);
+			setMessagesRefresh((value) => value + 1);
+		} catch (caught) {
+			setQueueError(errorMessage(caught, "无法发送排队消息"));
+		} finally {
+			setQueueRefresh((value) => value + 1);
+		}
+	};
+
 	const refresh = () => {
 		workspace.refresh();
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
+		setQueueRefresh((value) => value + 1);
 	};
+
+	const selectedState =
+		selectedNodeID && selectedSessionID
+			? workspace.stateOf(selectedNodeID, selectedSessionID)
+			: undefined;
+	const sessionBusy = selectedState
+		? selectedState === "running" || selectedState === "waiting_permission"
+		: Boolean(selectedSession?.running);
 
 	const panel = (
 		<SessionPanel
@@ -533,6 +624,12 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			interrupting={interrupting}
 			onSend={send}
 			onSendCommand={sendCommand}
+			onQueueSend={queueSend}
+			queuedPrompts={queuedPrompts}
+			queueError={queueError}
+			onCancelQueued={cancelQueuedItem}
+			onSendQueuedNow={sendQueuedItem}
+			running={sessionBusy}
 			catalog={catalog}
 			catalogLoading={catalogLoading}
 			onInterrupt={interrupt}

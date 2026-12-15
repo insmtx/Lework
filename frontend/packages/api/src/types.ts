@@ -513,6 +513,29 @@ export interface PromptSkill {
 	id: string;
 }
 
+/** QueuedPromptStatus 是服务端会话队列里的消息状态。 */
+export type QueuedPromptStatus = "pending" | "sending" | "sent" | "paused" | "failed" | "canceled";
+
+/** QueuedPrompt 是执行中排队、等待上一轮成功结束后自动发送的消息。 */
+export interface QueuedPrompt {
+	id: string;
+	text: string;
+	command_name?: string;
+	skills?: PromptSkill[];
+	status: QueuedPromptStatus;
+	error?: string;
+	created_at: string;
+	sent_at?: string;
+}
+
+/** QueuePromptInput 是入队请求；附件已先上传并拼进 text。 */
+export interface QueuePromptInput {
+	text: string;
+	command_name?: string;
+	directory?: string;
+	skills?: PromptSkill[];
+}
+
 /** UsageCost 是单一币种的金额，单位是 1e-6；多币种并列不换汇。 */
 export interface UsageCost {
 	currency: string;

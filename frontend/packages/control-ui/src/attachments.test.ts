@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ApiClient } from "@lework/api";
 import { describe, expect, it, vi } from "vitest";
-import { sendWithAttachments } from "./attachments";
+import { enqueueWithAttachments, sendWithAttachments } from "./attachments";
 
 const file = new File(["abc"], "a.txt", { type: "text/plain" });
 
@@ -66,5 +66,48 @@ describe("sendWithAttachments 命令", () => {
 			"HEAD~1\n\n已上传到项目根目录：a.txt",
 		);
 		expect(client.sendPrompt).not.toHaveBeenCalled();
+	});
+});
+
+describe("enqueueWithAttachments", () => {
+	it("先上传附件再入队并保留命令名", async () => {
+		const calls: string[] = [];
+		const client = {
+			uploadFile: vi.fn(async () => {
+				calls.push("upload");
+				return { path: "a.txt", size: 3 };
+			}),
+			enqueueSessionPrompt: vi.fn(async (_node: string, _session: string, input) => {
+				calls.push("enqueue");
+				expect(input).toEqual({
+					text: "HEAD~1\n\n已上传到项目根目录：a.txt",
+					directory: "/w",
+					command_name: "review",
+				});
+				return { id: "sq_1" };
+			}),
+			sendPrompt: vi.fn(),
+			sendCommand: vi.fn(),
+		} as unknown as ApiClient;
+
+		await enqueueWithAttachments(client, "n1", "s1", "/w", "HEAD~1", [file], "review");
+
+		expect(calls).toEqual(["upload", "enqueue"]);
+		expect(client.sendPrompt).not.toHaveBeenCalled();
+		expect(client.sendCommand).not.toHaveBeenCalled();
+	});
+
+	it("上传失败时不入队", async () => {
+		const client = {
+			uploadFile: vi.fn(async () => {
+				throw new Error("offline");
+			}),
+			enqueueSessionPrompt: vi.fn(),
+		} as unknown as ApiClient;
+
+		await expect(enqueueWithAttachments(client, "n1", "s1", "/w", "hi", [file])).rejects.toThrow(
+			"offline",
+		);
+		expect(client.enqueueSessionPrompt).not.toHaveBeenCalled();
 	});
 });

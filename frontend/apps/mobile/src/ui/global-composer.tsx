@@ -46,6 +46,10 @@ export interface GlobalComposerProps {
 	value: string;
 	onChangeText: (text: string) => void;
 	onSend: () => Promise<void>;
+	/** 会话执行中时提供，渲染「立即发送 / 排队发送」双按钮。 */
+	onQueueSend?: () => Promise<void>;
+	/** busy 表示会话正在执行，提交时需要让用户选择立即或排队。 */
+	busy?: boolean;
 	sending: boolean;
 	/** 待上传附件；发送成功前一直保留，失败时不清空。 */
 	attachments: PickedAttachment[];
@@ -319,17 +323,38 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					placeholderTextColor={theme.colors.placeholder}
 					selectionColor={theme.colors.accent}
 				/>
-				<Pressable
-					disabled={!canSend}
-					onPress={() => void props.onSend()}
-					style={[styles.send, !canSend && styles.sendDisabled]}
-				>
-					{props.sending ? (
-						<BrandSpinner color={theme.colors.actionText} />
-					) : (
-						<Text style={styles.sendText}>发送</Text>
-					)}
-				</Pressable>
+				{props.busy && props.onQueueSend ? (
+					<>
+						<Pressable
+							disabled={!canSend}
+							onPress={() => void props.onQueueSend?.()}
+							style={[styles.queueSend, !canSend && styles.sendDisabled]}
+							accessibilityLabel="排队发送"
+						>
+							<Text style={styles.queueSendText}>排队发送</Text>
+						</Pressable>
+						<Pressable
+							disabled={!canSend}
+							onPress={() => void props.onSend()}
+							style={[styles.send, !canSend && styles.sendDisabled]}
+							accessibilityLabel="立即发送"
+						>
+							<Text style={styles.sendText}>立即发送</Text>
+						</Pressable>
+					</>
+				) : (
+					<Pressable
+						disabled={!canSend}
+						onPress={() => void props.onSend()}
+						style={[styles.send, !canSend && styles.sendDisabled]}
+					>
+						{props.sending ? (
+							<BrandSpinner color={theme.colors.actionText} />
+						) : (
+							<Text style={styles.sendText}>发送</Text>
+						)}
+					</Pressable>
+				)}
 			</View>
 			<SkillCommandSheet
 				visible={skillOpen}
@@ -429,5 +454,14 @@ function createStyles(theme: Theme) {
 		},
 		sendDisabled: { opacity: 0.4 },
 		sendText: { color: colors.actionText, fontWeight: "600" },
+		queueSend: {
+			height: 40,
+			paddingHorizontal: 10,
+			borderRadius: 20,
+			backgroundColor: colors.surfaceMuted,
+			alignItems: "center",
+			justifyContent: "center",
+		},
+		queueSendText: { fontSize: 12, color: colors.textSecondary, fontWeight: "600" },
 	});
 }

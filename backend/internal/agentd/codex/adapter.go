@@ -60,12 +60,14 @@ type sessionTitleData struct {
 // toSession projects a Codex thread onto the control-plane session shape.
 func toSession(thread Thread) opencode.Session {
 	session := opencode.Session{
-		ID:        thread.ID,
-		Directory: thread.Cwd,
-		ProjectID: thread.ProjectID,
-		ParentID:  thread.ParentThreadID,
-		Engine:    engine.Codex,
-		Running:   thread.Status.Type == "active",
+		ID:         thread.ID,
+		Directory:  thread.Cwd,
+		ProjectID:  thread.ProjectID,
+		ParentID:   thread.ParentThreadID,
+		Engine:     engine.Codex,
+		Running:    thread.Status.Type == "active",
+		Outcome:    lastTurnOutcome(thread.Turns),
+		StateKnown: true,
 	}
 	session.Title = thread.Name
 	if session.Title == "" {
@@ -79,6 +81,23 @@ func toSession(thread Thread) opencode.Session {
 		session.Model = &opencode.ModelRef{ID: thread.Model}
 	}
 	return session
+}
+
+// lastTurnOutcome 把 Codex 最近一轮状态映射成控制面的 outcome 口径。
+func lastTurnOutcome(turns []Turn) string {
+	if len(turns) == 0 {
+		return ""
+	}
+	switch turns[len(turns)-1].Status {
+	case "completed":
+		return "succeeded"
+	case "failed":
+		return "failed"
+	case "interrupted":
+		return "interrupted"
+	default:
+		return ""
+	}
 }
 
 // toMessages flattens the P0 Codex item set into control-plane messages.

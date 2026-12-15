@@ -1,6 +1,6 @@
 "use client";
 
-import type { Catalog, PromptSkill, UsageSessionDetail } from "@lework/api";
+import type { Catalog, PromptSkill, QueuedPrompt, UsageSessionDetail } from "@lework/api";
 import { runningTurnStartedAt } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
@@ -67,6 +67,17 @@ interface SessionPanelProps {
 	interrupting: boolean;
 	onSend: (text: string, files: File[], skills?: PromptSkill[]) => Promise<void>;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
+	onQueueSend?: (
+		text: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => Promise<void>;
+	queuedPrompts?: QueuedPrompt[];
+	queueError?: string | null;
+	onCancelQueued?: (id: string) => Promise<void>;
+	onSendQueuedNow?: (id: string) => Promise<void>;
+	running?: boolean;
 	catalog?: Catalog;
 	catalogLoading?: boolean;
 	onInterrupt: () => Promise<void>;
@@ -112,6 +123,12 @@ export function SessionPanel({
 	interrupting,
 	onSend,
 	onSendCommand,
+	onQueueSend,
+	queuedPrompts,
+	queueError,
+	onCancelQueued,
+	onSendQueuedNow,
+	running,
 	catalog,
 	catalogLoading,
 	onInterrupt,
@@ -473,6 +490,12 @@ export function SessionPanel({
 					forms={forms}
 					onSend={onSend}
 					onSendCommand={onSendCommand}
+					onQueueSend={onQueueSend}
+					queuedPrompts={queuedPrompts}
+					queueError={queueError}
+					onCancelQueued={onCancelQueued}
+					onSendQueuedNow={onSendQueuedNow}
+					running={running}
 					catalog={catalog}
 					catalogLoading={catalogLoading}
 					onInterrupt={onInterrupt}

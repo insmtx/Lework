@@ -159,7 +159,7 @@ func (i *Index) Apply(ev event.Event) {
 		delete(i.globalFormCounts, ev.NodeID)
 		return
 	}
-	if ev.SessionID == "" {
+	if ev.SessionID == "" || ev.Type == event.EventTypeSessionQueueUpdated {
 		return
 	}
 	if ev.SessionID == "global" && strings.HasPrefix(ev.Type, "form.") {

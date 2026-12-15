@@ -31,6 +31,8 @@ import type {
 	ProjectCreateResult,
 	ProjectSummary,
 	PromptSkill,
+	QueuedPrompt,
+	QueuePromptInput,
 	Schedule,
 	ScheduleInput,
 	SchedulePatch,
@@ -136,6 +138,14 @@ export interface ApiClient {
 		skills?: PromptSkill[],
 	): Promise<string>;
 	sendCommand(node: string, session: string, name: string, text: string): Promise<unknown>;
+	listSessionQueue(node: string, session: string): Promise<QueuedPrompt[]>;
+	enqueueSessionPrompt(
+		node: string,
+		session: string,
+		input: QueuePromptInput,
+	): Promise<QueuedPrompt>;
+	cancelQueuedPrompt(node: string, session: string, queueID: string): Promise<unknown>;
+	sendQueuedPromptNow(node: string, session: string, queueID: string): Promise<QueuedPrompt>;
 	listCatalog(node: string, directory: string): Promise<Catalog>;
 	listNodeModels(
 		node: string,
@@ -509,6 +519,29 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			request<unknown>(
 				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/command`,
 				{ method: "POST", body: JSON.stringify({ name, text }) },
+			),
+
+		listSessionQueue: (node, session) =>
+			request<QueuedPrompt[]>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/queue`,
+			),
+
+		enqueueSessionPrompt: (node, session, input) =>
+			request<QueuedPrompt>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/queue`,
+				{ method: "POST", body: JSON.stringify(input) },
+			),
+
+		cancelQueuedPrompt: (node, session, queueID) =>
+			request<unknown>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/queue/${encodeURIComponent(queueID)}`,
+				{ method: "DELETE" },
+			),
+
+		sendQueuedPromptNow: (node, session, queueID) =>
+			request<QueuedPrompt>(
+				`/api/sessions/${encodeURIComponent(node)}/${encodeURIComponent(session)}/queue/${encodeURIComponent(queueID)}/send`,
+				{ method: "POST" },
 			),
 
 		listCatalog: (node, directory) =>

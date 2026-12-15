@@ -310,3 +310,55 @@ describe("Composer 内联技能与命令", () => {
 		expect(onSend).not.toHaveBeenCalled();
 	});
 });
+
+describe("Composer 执行中提交", () => {
+	const catalog = {
+		skills: [{ id: "brainstorming", name: "Brainstorming", description: "" }],
+		commands: [{ name: "review", description: "" }],
+	};
+
+	it("busy 时显示立即发送与排队发送，排队发送走 onQueueSend 并清空草稿", async () => {
+		const onSend = vi.fn(async () => undefined);
+		const onQueueSend = vi.fn(async () => undefined);
+		render(
+			<Composer
+				onSend={onSend}
+				onQueueSend={onQueueSend}
+				busy
+				catalog={catalog}
+				resetKey="s1"
+				nodeConnected
+				streamConnected
+			/>,
+		);
+		expect(screen.getByRole("button", { name: "立即发送" })).toBeTruthy();
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "/review HEAD~1" } });
+		fireEvent.click(screen.getByRole("button", { name: "排队发送" }));
+		await waitFor(() =>
+			expect(onQueueSend).toHaveBeenCalledWith("HEAD~1", [], undefined, "review"),
+		);
+		expect(onSend).not.toHaveBeenCalled();
+		await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue(""));
+	});
+
+	it("busy 时立即发送仍走 onSend 并保留技能引用", async () => {
+		const onSend = vi.fn(async () => undefined);
+		const onQueueSend = vi.fn(async () => undefined);
+		render(
+			<Composer
+				onSend={onSend}
+				onQueueSend={onQueueSend}
+				busy
+				catalog={catalog}
+				nodeConnected
+				streamConnected
+			/>,
+		);
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "hi @brainstorming" } });
+		fireEvent.click(screen.getByRole("button", { name: "立即发送" }));
+		await waitFor(() =>
+			expect(onSend).toHaveBeenCalledWith("hi @brainstorming", [], [{ id: "brainstorming" }]),
+		);
+		expect(onQueueSend).not.toHaveBeenCalled();
+	});
+});

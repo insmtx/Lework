@@ -851,3 +851,33 @@ describe("usage endpoints", () => {
 		});
 	});
 });
+
+describe("session queue", () => {
+	it("队列接口使用会话路径并携带入队参数", async () => {
+		stubFetch(
+			() =>
+				new Response(JSON.stringify({ id: "q1", text: "hi", status: "pending" }), { status: 200 }),
+		);
+		const api = createApiClient();
+		await api.listSessionQueue("n 1", "s/2");
+		await api.enqueueSessionPrompt("n 1", "s/2", {
+			text: "hi",
+			directory: "/w",
+			command_name: "review",
+		});
+		await api.cancelQueuedPrompt("n 1", "s/2", "q/1");
+		await api.sendQueuedPromptNow("n 1", "s/2", "q/1");
+		expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+			"/api/sessions/n%201/s%2F2/queue",
+			"/api/sessions/n%201/s%2F2/queue",
+			"/api/sessions/n%201/s%2F2/queue/q%2F1",
+			"/api/sessions/n%201/s%2F2/queue/q%2F1/send",
+		]);
+		const enqueueInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
+		expect(JSON.parse(String(enqueueInit.body))).toEqual({
+			text: "hi",
+			directory: "/w",
+			command_name: "review",
+		});
+	});
+});

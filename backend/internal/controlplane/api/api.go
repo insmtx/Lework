@@ -87,6 +87,8 @@ type API struct {
 	eventsRefresh time.Duration
 	// schedules 是手动触发定时计划的执行器；为 nil 时 RUN 端点回 503。
 	schedules ScheduleRunner
+	// queue 是会话排队消息服务；为 nil 时队列端点回 503。
+	queue SessionQueue
 }
 
 // New 组装浏览器 API；requestTimeout 与 heartbeatTimeout 非正时使用默认值。
@@ -106,6 +108,7 @@ func New(
 	claimCfg ClaimConfig,
 	requestTimeout, heartbeatTimeout time.Duration,
 	schedules ScheduleRunner,
+	queue SessionQueue,
 ) *API {
 	if requestTimeout <= 0 {
 		requestTimeout = defaultRequestTimeout
@@ -133,6 +136,7 @@ func New(
 		heartbeatTimeout: heartbeatTimeout,
 		eventsRefresh:    defaultEventsRefresh,
 		schedules:        schedules,
+		queue:            queue,
 	}
 }
 
@@ -197,6 +201,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/children", a.handleListSessionChildren)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/prompt", a.handleSessionPrompt)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/command", a.handleSessionCommand)
+	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/queue", a.handleListSessionQueue)
+	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/queue", a.handleEnqueueSessionPrompt)
+	a.nodeRoute(mux, "DELETE /api/sessions/{nodeID}/{sessionID}/queue/{queueID}", a.handleCancelSessionPrompt)
+	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/queue/{queueID}/send", a.handleSendSessionPromptNow)
 	a.nodeRoute(mux, "GET /api/sessions/{nodeID}/{sessionID}/diff", a.handleSessionDiff)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/interrupt", a.handleSessionInterrupt)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/pty", a.handlePTYCreate)

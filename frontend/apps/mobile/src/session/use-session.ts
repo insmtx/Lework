@@ -4,6 +4,8 @@ import type {
 	PendingForm,
 	PendingPermission,
 	PromptSkill,
+	QueuedPrompt,
+	QueuePromptInput,
 	SessionState,
 } from "@lework/api";
 import { ApiError, mergeForm } from "@lework/api";
@@ -76,6 +78,11 @@ export function useSession(
 	replyForm: (formID: string, answer: Record<string, FormAnswerValue>) => Promise<void>;
 	cancelForm: (formID: string, message?: string) => Promise<void>;
 	send: (text: string, commandName?: string, skills?: PromptSkill[]) => Promise<void>;
+	/** queue 是服务端尚未结束的排队消息；老控制面没有该端点时保持为空。 */
+	queue: QueuedPrompt[];
+	enqueue: (input: QueuePromptInput) => Promise<QueuedPrompt>;
+	cancelQueued: (id: string) => Promise<void>;
+	sendQueuedNow: (id: string) => Promise<void>;
 	interrupt: () => Promise<void>;
 	connected: boolean;
 	/** sending 表示 prompt 正在提交，避免重复点击。 */
@@ -101,6 +108,7 @@ export function useSession(
 	const [buffer, setBuffer] = useState<LiveBuffer>(createLiveBuffer);
 	const [permissions, setPermissionsState] = useState<PendingPermission[]>([]);
 	const [forms, setFormsState] = useState<PendingForm[]>([]);
+	const [queue, setQueue] = useState<QueuedPrompt[]>([]);
 	// 事件回调读不到最新的 React 状态，用 ref 保留一份同步镜像：
 	// 判断「是否还有待审批」依赖它，旧值会让状态点在回复后卡住。
 	const permissionsRef = useRef<PendingPermission[]>([]);
@@ -157,12 +165,21 @@ export function useSession(
 		}
 	}, [client, nodeID, sessionID, setForms]);
 
+	const loadQueue = useCallback(async () => {
+		if (!client || !sessionID) return;
+		try {
+			setQueue(await client.listSessionQueue(nodeID, sessionID));
+		} catch {
+			// 老控制面没有队列端点：降级成没有排队消息，不阻塞会话页。
+		}
+	}, [client, nodeID, sessionID]);
+
 	const refresh = useCallback(() => {
 		if (!client) return;
 		setLoading(true);
 		setError(null);
 		setNotFound(false);
-		void Promise.all([loadMessages(), loadPermissions(), loadForms()])
+		void Promise.all([loadMessages(), loadPermissions(), loadForms(), loadQueue()])
 			.catch((caught: unknown) => {
 				// 会话被删除或深链过期时，整页没有可展示内容；单独标记出来，
 				// 让页面给出「去待审批/回我的」出口而不是空消息流。
@@ -175,7 +192,7 @@ export function useSession(
 				setError(caught instanceof Error ? caught.message : "failed to load session");
 			})
 			.finally(() => setLoading(false));
-	}, [client, loadMessages, loadPermissions, loadForms]);
+	}, [client, loadMessages, loadPermissions, loadForms, loadQueue]);
 
 	useEffect(() => {
 		refresh();
@@ -197,11 +214,16 @@ export function useSession(
 				setState(null);
 				setPermissions([]);
 				setForms([]);
+				setQueue([]);
 				refresh();
 				return;
 			}
 			// session 过滤会保留节点级事件（如 resync），其余会话的事件仍在上面拦掉。
 			if (event.node_id !== nodeID || event.session_id !== sessionID) return;
+			if (event.type === "session.queue.updated") {
+				void loadQueue();
+				return;
+			}
 
 			const permissionEvent =
 				event.type === "permission.asked" ||
@@ -260,6 +282,7 @@ export function useSession(
 			void loadMessages().catch(ignoreRefreshError);
 			void loadPermissions().catch(ignoreRefreshError);
 			void loadForms();
+			void loadQueue();
 		},
 		// live=1 才收增量事件；session 过滤把这条流收窄到当前会话（节点级事件保留）。
 		// 子代理页在还没找到子会话时 sessionID 为空，此时不能订阅整节点的
@@ -356,6 +379,34 @@ export function useSession(
 		[client, nodeID, sessionID, loadMessages],
 	);
 
+	const enqueue = useCallback(
+		async (input: QueuePromptInput) => {
+			if (!client) throw new Error("not connected");
+			const created = await client.enqueueSessionPrompt(nodeID, sessionID, input);
+			await loadQueue();
+			return created;
+		},
+		[client, nodeID, sessionID, loadQueue],
+	);
+
+	const cancelQueued = useCallback(
+		async (id: string) => {
+			if (!client) throw new Error("not connected");
+			await client.cancelQueuedPrompt(nodeID, sessionID, id);
+			await loadQueue();
+		},
+		[client, nodeID, sessionID, loadQueue],
+	);
+
+	const sendQueuedNow = useCallback(
+		async (id: string) => {
+			if (!client) throw new Error("not connected");
+			await client.sendQueuedPromptNow(nodeID, sessionID, id);
+			await Promise.all([loadQueue(), loadMessages()]);
+		},
+		[client, nodeID, sessionID, loadQueue, loadMessages],
+	);
+
 	const interrupt = useCallback(async () => {
 		if (!client) throw new Error("not connected");
 		await client.interruptSession(nodeID, sessionID);
@@ -373,6 +424,10 @@ export function useSession(
 		replyForm,
 		cancelForm,
 		send,
+		queue,
+		enqueue,
+		cancelQueued,
+		sendQueuedNow,
 		interrupt,
 		connected,
 		sending,

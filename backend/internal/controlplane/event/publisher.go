@@ -22,6 +22,9 @@ const (
 	EventTypeSessionReasoningDelta = "session.reasoning.delta"
 	EventTypeSessionToolInputDelta = "session.tool.input.delta"
 	EventTypeSessionToolProgress   = "session.tool.progress"
+
+	// EventTypeSessionQueueUpdated 通知客户端会话排队列表发生变化。
+	EventTypeSessionQueueUpdated = "session.queue.updated"
 )
 
 // IsLiveEvent 判断事件是否为 token 级增量。

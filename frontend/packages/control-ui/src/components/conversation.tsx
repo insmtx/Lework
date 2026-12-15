@@ -5,6 +5,7 @@ import {
 	forkBeforeAt,
 	isTurnFinal,
 	type PromptSkill,
+	type QueuedPrompt,
 	reasoningText,
 } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
@@ -41,6 +42,18 @@ interface ConversationProps {
 	forms: PendingForm[];
 	onSend: (text: string, files: File[], skills?: PromptSkill[]) => Promise<void>;
 	onSendCommand?: (name: string, text: string, files: File[]) => Promise<void>;
+	onQueueSend?: (
+		text: string,
+		files: File[],
+		skills?: PromptSkill[],
+		commandName?: string,
+	) => Promise<void>;
+	queuedPrompts?: QueuedPrompt[];
+	queueError?: string | null;
+	onCancelQueued?: (id: string) => Promise<void>;
+	onSendQueuedNow?: (id: string) => Promise<void>;
+	/** 会话是否正在执行；决定是否显示「立即发送 / 排队发送」双按钮。 */
+	running?: boolean;
 	catalog?: Catalog;
 	catalogLoading?: boolean;
 	onInterrupt: () => Promise<void>;
@@ -71,6 +84,21 @@ interface ConversationProps {
 
 // 内容列随窗口变宽：全屏/大屏上不再缩成居中的一小块，同时保留行宽上限。
 const CONTENT_COLUMN = "mx-auto w-full max-w-3xl lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl";
+
+function queueStatusLabel(status: QueuedPrompt["status"]): string {
+	switch (status) {
+		case "pending":
+			return "等待上一轮结束";
+		case "sending":
+			return "发送中";
+		case "paused":
+			return "已暂停";
+		case "failed":
+			return "发送失败";
+		default:
+			return status;
+	}
+}
 
 function roleLabel(role: string): string {
 	if (role === "user") return "你";
@@ -269,6 +297,12 @@ export function Conversation({
 	forms,
 	onSend,
 	onSendCommand,
+	onQueueSend,
+	queuedPrompts = [],
+	queueError,
+	onCancelQueued,
+	onSendQueuedNow,
+	running,
 	catalog,
 	catalogLoading,
 	onInterrupt,
@@ -447,9 +481,68 @@ export function Conversation({
 							))}
 						</div>
 					) : null}
+					{queueError ? (
+						<div
+							role="alert"
+							className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+						>
+							{queueError}
+						</div>
+					) : null}
+					{queuedPrompts.length > 0 ? (
+						<div className="rounded-lg border bg-muted/30 p-2">
+							<p className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
+								排队消息 · {queuedPrompts.length}
+							</p>
+							<div className="space-y-1">
+								{queuedPrompts.map((item, index) => {
+									const canSendNow =
+										index === 0 && (item.status === "paused" || item.status === "failed");
+									const canCancel = item.status !== "sending";
+									return (
+										<div key={item.id} className="flex items-start gap-2 px-1.5 py-1 text-xs">
+											<div className="min-w-0 flex-1">
+												<div className="break-words text-foreground">
+													{item.command_name ? `/${item.command_name} ` : ""}
+													{item.text}
+												</div>
+												<div className="text-[11px] text-muted-foreground">
+													{queueStatusLabel(item.status)}
+													{item.error ? ` · ${item.error}` : ""}
+												</div>
+											</div>
+											{canSendNow && onSendQueuedNow ? (
+												<Button
+													variant="ghost"
+													size="sm"
+													className="h-6 px-2 text-[11px]"
+													disabled={!nodeConnected}
+													onClick={() => void onSendQueuedNow(item.id)}
+												>
+													发送
+												</Button>
+											) : null}
+											{canCancel && onCancelQueued ? (
+												<Button
+													variant="ghost"
+													size="sm"
+													className="h-6 px-2 text-[11px]"
+													onClick={() => void onCancelQueued(item.id)}
+												>
+													取消
+												</Button>
+											) : null}
+										</div>
+									);
+								})}
+							</div>
+						</div>
+					) : null}
 					<Composer
 						onSend={onSend}
 						onSendCommand={onSendCommand}
+						onQueueSend={onQueueSend}
+						busy={running}
 						catalog={catalog}
 						catalogLoading={catalogLoading}
 						resetKey={sessionID}
