@@ -745,10 +745,8 @@ export default function HomeScreen() {
 
 	return (
 		<View style={styles.screen}>
-			<View style={[styles.menu, { top: insets.top + 4 }]}>
+			<View style={[styles.header, { paddingTop: insets.top + 4 }]}>
 				<DrawerButton />
-			</View>
-			<View style={[styles.usageShortcut, { top: insets.top + 4 }]}>
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel="使用量"
@@ -1126,8 +1124,16 @@ function createStyles(theme: Theme) {
 	const { colors } = theme;
 	return StyleSheet.create({
 		screen: { flex: 1, backgroundColor: colors.background },
-		menu: { position: "absolute", left: 8, zIndex: 1 },
-		usageShortcut: { position: "absolute", right: 8, zIndex: 1 },
+		header: {
+			flexDirection: "row",
+			alignItems: "center",
+			justifyContent: "space-between",
+			paddingHorizontal: 8,
+			paddingBottom: 8,
+			backgroundColor: colors.surface,
+			borderBottomWidth: 1,
+			borderBottomColor: colors.borderSubtle,
+		},
 		usageButton: {
 			height: 36,
 			flexDirection: "row",

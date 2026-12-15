@@ -265,7 +265,42 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					)}
 				</View>
 			) : null}
-			<View style={styles.row}>
+			<TextInput
+				ref={assignInputRef}
+				style={styles.input}
+				value={props.value}
+				onChangeText={(next) => {
+					draftRef.current = next;
+					props.onChangeText(next);
+					syncMenu(next, next.length);
+				}}
+				onSelectionChange={(event) => syncMenu(draftRef.current, event.nativeEvent.selection.start)}
+				onKeyPress={(event) => {
+					if (!menuTrigger || menuItems.length === 0) return;
+					const key = event.nativeEvent.key;
+					if (key === "ArrowDown" || key === "ArrowUp") {
+						event.preventDefault();
+						const direction = key === "ArrowDown" ? 1 : -1;
+						setMenuIndex((current) => (current + direction + menuItems.length) % menuItems.length);
+						return;
+					}
+					if (key === "Enter") {
+						const item = menuItems[menuIndex];
+						if (item) {
+							event.preventDefault();
+							pickMenuItem(item);
+						}
+					}
+				}}
+				onFocus={syncKeyboardInset}
+				editable={!disabled}
+				multiline
+				placeholder={disabled ? "暂不可发送" : "说点什么…"}
+				// 16px 起步：iOS 上更小的字号会在聚焦时自动放大页面。
+				placeholderTextColor={theme.colors.placeholder}
+				selectionColor={theme.colors.accent}
+			/>
+			<View style={styles.footer}>
 				<Pressable
 					disabled={disabled}
 					onPress={props.onPickAttachments}
@@ -284,45 +319,7 @@ export function GlobalComposer(props: GlobalComposerProps) {
 						<Text style={styles.commandText}>/</Text>
 					</Pressable>
 				) : null}
-				<TextInput
-					ref={assignInputRef}
-					style={styles.input}
-					value={props.value}
-					onChangeText={(next) => {
-						draftRef.current = next;
-						props.onChangeText(next);
-						syncMenu(next, next.length);
-					}}
-					onSelectionChange={(event) =>
-						syncMenu(draftRef.current, event.nativeEvent.selection.start)
-					}
-					onKeyPress={(event) => {
-						if (!menuTrigger || menuItems.length === 0) return;
-						const key = event.nativeEvent.key;
-						if (key === "ArrowDown" || key === "ArrowUp") {
-							event.preventDefault();
-							const direction = key === "ArrowDown" ? 1 : -1;
-							setMenuIndex(
-								(current) => (current + direction + menuItems.length) % menuItems.length,
-							);
-							return;
-						}
-						if (key === "Enter") {
-							const item = menuItems[menuIndex];
-							if (item) {
-								event.preventDefault();
-								pickMenuItem(item);
-							}
-						}
-					}}
-					onFocus={syncKeyboardInset}
-					editable={!disabled}
-					multiline
-					placeholder={disabled ? "暂不可发送" : "说点什么…"}
-					// 16px 起步：iOS 上更小的字号会在聚焦时自动放大页面。
-					placeholderTextColor={theme.colors.placeholder}
-					selectionColor={theme.colors.accent}
-				/>
+				<View style={styles.spacer} />
 				{props.busy && props.onQueueSend ? (
 					<>
 						<Pressable
@@ -347,6 +344,7 @@ export function GlobalComposer(props: GlobalComposerProps) {
 						disabled={!canSend}
 						onPress={() => void props.onSend()}
 						style={[styles.send, !canSend && styles.sendDisabled]}
+						accessibilityLabel="发送"
 					>
 						{props.sending ? (
 							<BrandSpinner color={theme.colors.actionText} />
@@ -384,7 +382,8 @@ function createStyles(theme: Theme) {
 		chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
 		chip: { paddingVertical: 2 },
 		chipText: { fontSize: 12, color: colors.textSecondary, maxWidth: 280 },
-		row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+		footer: { flexDirection: "row", alignItems: "center", gap: 8 },
+		spacer: { flex: 1 },
 		attachments: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 		attachment: {
 			flexDirection: "row",
@@ -432,13 +431,12 @@ function createStyles(theme: Theme) {
 		attachText: { fontSize: 20, lineHeight: 22, color: colors.textSecondary },
 		commandText: { fontSize: 18, lineHeight: 22, color: colors.textSecondary },
 		input: {
-			flex: 1,
-			minHeight: 40,
+			minHeight: 44,
 			maxHeight: 120,
 			borderWidth: 1,
 			borderColor: colors.inputBorder,
-			borderRadius: 20,
-			paddingHorizontal: 14,
+			borderRadius: 22,
+			paddingHorizontal: 16,
 			paddingVertical: 10,
 			fontSize: 16,
 			backgroundColor: colors.inputBackground,
@@ -446,6 +444,7 @@ function createStyles(theme: Theme) {
 		},
 		send: {
 			height: 40,
+			minWidth: 64,
 			paddingHorizontal: 16,
 			borderRadius: 20,
 			backgroundColor: colors.action,
@@ -456,12 +455,12 @@ function createStyles(theme: Theme) {
 		sendText: { color: colors.actionText, fontWeight: "600" },
 		queueSend: {
 			height: 40,
-			paddingHorizontal: 10,
+			paddingHorizontal: 12,
 			borderRadius: 20,
 			backgroundColor: colors.surfaceMuted,
 			alignItems: "center",
 			justifyContent: "center",
 		},
-		queueSendText: { fontSize: 12, color: colors.textSecondary, fontWeight: "600" },
+		queueSendText: { fontSize: 13, color: colors.textSecondary, fontWeight: "600" },
 	});
 }
