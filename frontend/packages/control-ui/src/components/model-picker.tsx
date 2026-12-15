@@ -131,7 +131,7 @@ export function ModelPicker({
 						))
 					)}
 				</div>
-				{engine === "codex" ? (
+				{engine === "codex" || engine === "pi" ? (
 					<p className="border-t px-3 py-2 text-[11px] text-muted-foreground">下一轮生效</p>
 				) : null}
 			</PopoverContent>

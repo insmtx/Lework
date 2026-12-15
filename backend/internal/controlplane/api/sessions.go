@@ -274,9 +274,9 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Engine = strings.TrimSpace(req.Engine)
 	switch req.Engine {
-	case "", "opencode", "dsh", "codex":
+	case "", "opencode", "dsh", "pi", "codex":
 	default:
-		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh or codex")
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh, pi or codex")
 		return
 	}
 	if !a.allowNode(w, r, req.NodeID) {
@@ -331,9 +331,9 @@ func (a *API) handleNodeModels(w http.ResponseWriter, r *http.Request) {
 	switch engine {
 	case "":
 		engine = "opencode"
-	case "opencode", "dsh", "codex":
+	case "opencode", "dsh", "pi", "codex":
 	default:
-		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh or codex")
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "engine must be opencode, dsh, pi or codex")
 		return
 	}
 	directory := strings.TrimSpace(r.URL.Query().Get("directory"))

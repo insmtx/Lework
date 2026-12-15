@@ -25,7 +25,7 @@ export async function sendToProject(
 	text: string,
 	idempotencyKey: string,
 	files: PickedAttachment[] = [],
-	engine?: "opencode" | "dsh" | "codex",
+	engine?: "opencode" | "dsh" | "pi" | "codex",
 	commandName?: string,
 	model?: ModelRef | null,
 	skills?: PromptSkill[],

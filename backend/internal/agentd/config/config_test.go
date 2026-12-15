@@ -313,3 +313,46 @@ func TestValidateRejectsBadCodexPort(t *testing.T) {
 		}
 	}
 }
+
+func TestPiConfigDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	cfg := Default()
+	if cfg.Pi.Binary != "pi" {
+		t.Fatalf("pi binary = %q, want pi", cfg.Pi.Binary)
+	}
+	if cfg.Pi.SessionDir != filepath.Join(home, ".pi", "agent", "sessions") {
+		t.Fatalf("pi session_dir = %q, want ~/.pi/agent/sessions expanded", cfg.Pi.SessionDir)
+	}
+	if cfg.Pi.Enabled != nil {
+		t.Fatalf("pi enabled must default to nil (binary discovery)")
+	}
+
+	t.Setenv("PI_CODING_AGENT_DIR", "/custom/pi-agent")
+	if got := Default().Pi.SessionDir; got != filepath.Join("/custom/pi-agent", "sessions") {
+		t.Fatalf("pi session_dir = %q, want PI_CODING_AGENT_DIR/sessions", got)
+	}
+}
+
+func TestPiEnabledFollowsConfigAndDiscovery(t *testing.T) {
+	off := false
+	cfg := Default()
+	cfg.Pi.Enabled = &off
+	if cfg.PiEnabled() {
+		t.Fatal("explicit false must disable pi")
+	}
+
+	dir := t.TempDir()
+	present := filepath.Join(dir, "pi-present")
+	if err := os.WriteFile(present, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absent := filepath.Join(dir, "pi-absent")
+	if cfg := (Config{Pi: PiConfig{Binary: present}}); !cfg.PiEnabled() {
+		t.Fatalf("PiEnabled() = false, want true for %s", present)
+	}
+	if cfg := (Config{Pi: PiConfig{Binary: absent}}); cfg.PiEnabled() {
+		t.Fatalf("PiEnabled() = true, want false for %s", absent)
+	}
+}

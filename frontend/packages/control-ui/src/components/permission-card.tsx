@@ -12,7 +12,7 @@ interface PermissionCardProps {
 	permission: PermissionRequest;
 	/** 节点离线时按钮不可点，避免把必然失败的请求发出去。 */
 	disabled?: boolean;
-	/** dsh 只接受 accept/decline，不提供 always 选项。 */
+	/** dsh/pi 不提供 always 选项。 */
 	allowAlways?: boolean;
 	onResolve: (
 		permission: PermissionRequest,

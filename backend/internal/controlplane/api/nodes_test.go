@@ -192,7 +192,7 @@ func TestEngineRoutes(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, agent, conn := env.addNodeWithCapabilities("dev-box", []string{
 		"engine.list", "engine.start", "engine.restart", "engine.stop",
-		"engine.opencode", "engine.dsh", "engine.codex", "opencode.start",
+		"engine.opencode", "engine.dsh", "engine.pi", "engine.codex", "opencode.start",
 	})
 
 	t.Run("list", func(t *testing.T) {
@@ -216,6 +216,7 @@ func TestEngineRoutes(t *testing.T) {
 	}{
 		{"codex", "start", "engine.start", `{"running":true}`},
 		{"dsh", "start", "engine.start", `{"running":true}`},
+		{"pi", "start", "engine.start", `{"running":true}`},
 		{"opencode", "restart", "engine.restart", `null`},
 		{"opencode", "stop", "engine.stop", `null`},
 	} {
@@ -250,8 +251,8 @@ func TestEngineRoutes(t *testing.T) {
 
 	t.Run("invalid engine and action", func(t *testing.T) {
 		for _, tc := range []struct{ engine, action, wantMessage string }{
-			{"other", "start", "engine must be opencode, codex or dsh"},
-			{"bash", "start", "engine must be opencode, codex or dsh"},
+			{"other", "start", "engine must be opencode, codex, dsh or pi"},
+			{"bash", "start", "engine must be opencode, codex, dsh or pi"},
 			{"codex", "launch", "action must be start, restart or stop"},
 		} {
 			httpRec := env.do(http.MethodPost,

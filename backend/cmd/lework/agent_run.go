@@ -122,6 +122,8 @@ type agentRuntime struct {
 	dsh        *dshRuntime
 	dshClient  *dsh.Client
 	dshBackend *dsh.Backend
+	// PI 同样是可选引擎；后端按需为每个会话拉起子进程。
+	pi *piRuntime
 	// events 是实际传给 runner 的事件源：Codex 起来时是合并器，否则是 OpenCode。
 	events engine.EventSource
 	// serviceURL 是 client 实际使用的端点。附着用户共享服务时它不等于
@@ -296,6 +298,14 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 		runtime.dsh = dshRT
 	}
 
+	// PI 同样只降级，不影响 OpenCode 主路径。
+	piRT, err := buildPiRuntime(ctx, cfg, exec.LookPath)
+	if err != nil {
+		logs.Warnf("lework-agent: pi disabled: %s", redact(err, cfg.EnrollmentToken))
+	} else if piRT != nil {
+		runtime.pi = piRT
+	}
+
 	return runtime, nil
 }
 
@@ -330,6 +340,10 @@ func (a *agentRuntime) Run(ctx context.Context) error {
 	}
 	if a.dsh != nil {
 		a.startDsh(ctx)
+	}
+	if a.pi != nil {
+		a.handler.AddEngine(engine.PI, a.pi.backend, a.pi.supervisor)
+		logs.Infof("lework-agent: pi engine ready")
 	}
 
 	// 引擎列表决定 hello 上报的 capabilities：只有真正起来的引擎才上报。
@@ -389,7 +403,7 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 	logs.Infof("lework-agent: codex app-server ready")
 }
 
-// mergeEngines 按 OpenCode → DSH → Codex 的顺序汇总已就绪的引擎与事件源。
+// mergeEngines 按 OpenCode → DSH → PI → Codex 的顺序汇总已就绪的引擎与事件源。
 // 只有主事件源（OpenCode）始终存在；其余只在实际起来后加入。
 // 它假定 a.client 是 OpenCode 源，Run 的初始化检查已保证这一点。
 func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
@@ -398,6 +412,10 @@ func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
 	if a.dshBackend != nil {
 		engines = append(engines, engine.DSH)
 		sources = append(sources, a.dshBackend)
+	}
+	if a.pi != nil && a.pi.backend != nil {
+		engines = append(engines, engine.PI)
+		sources = append(sources, a.pi.backend)
 	}
 	if a.codexBackend != nil {
 		engines = append(engines, engine.Codex)
@@ -421,6 +439,7 @@ func (a *agentRuntime) Close() error {
 		a.unpublishService()
 	}
 	a.stopDsh()
+	a.stopPi()
 	a.stopCodex()
 	return nil
 }

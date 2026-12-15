@@ -812,6 +812,25 @@ func TestCreateSessionEngine(t *testing.T) {
 		}
 	})
 
+	t.Run("pi passed through", func(t *testing.T) {
+		env := newTestEnv(t, time.Second)
+		rec, agent, conn := env.addNode("dev-box")
+
+		got := replyOK(t, agent, conn, `{"id":"ses_new"}`)
+		httpRec := env.do(http.MethodPost, "/api/sessions",
+			`{"node_id":"`+rec.ID+`","directory":"/work","engine":"pi"}`)
+		requireStatus(t, httpRec, http.StatusOK)
+
+		frame := waitFrame(t, got)
+		if frame.Method != "session.create" {
+			t.Fatalf("method = %q, want session.create", frame.Method)
+		}
+		params := decodeParams(t, frame)
+		if params["directory"] != "/work" || params["engine"] != "pi" {
+			t.Fatalf("params = %v, want directory /work engine pi", params)
+		}
+	})
+
 	t.Run("omitted engine stays absent", func(t *testing.T) {
 		env := newTestEnv(t, time.Second)
 		rec, agent, conn := env.addNode("dev-box")

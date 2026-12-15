@@ -307,7 +307,7 @@ export default function SessionScreen() {
 		() => nodeSessions.find((session) => session.id === sessionID) ?? null,
 		[nodeSessions, sessionID],
 	);
-	// dsh 审批只接受 accept/decline，不提供 always；按会话引擎裁剪按钮。
+	// dsh/pi 审批不提供 always；按会话引擎裁剪按钮。
 	const allowAlways = hasAlwaysApproval(sessionEngine(current ?? {}));
 	const project = useMemo(
 		() => (current ? findProjectForSession(current, projects.projects, nodeID) : null),
@@ -943,8 +943,8 @@ export default function SessionScreen() {
 					modelLoading
 						? "正在读取模型列表…"
 						: (modelError ??
-							(sessionEngine(current ?? {}) === "codex"
-								? "Codex · 下一轮生效"
+							(["codex", "pi"].includes(sessionEngine(current ?? {}))
+								? `${engineLabel(sessionEngine(current ?? {}))} · 下一轮生效`
 								: `${engineLabel(sessionEngine(current ?? {}))} · 实时读取节点配置`))
 				}
 				items={modelItems}
