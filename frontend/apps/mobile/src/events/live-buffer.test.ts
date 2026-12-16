@@ -22,6 +22,10 @@ function ended(id: string, ordinal: number, text: string): ControlEvent {
 	return event("session.text.ended", { assistantMessageID: id, ordinal, text });
 }
 
+function timed(type: string, data: unknown, timing: ControlEvent["timing"]): ControlEvent {
+	return { ...event(type, data), timing };
+}
+
 function textOf(messages: Message[], id: string): string | undefined {
 	return messages.find((message) => message.id === id)?.text;
 }
@@ -205,5 +209,206 @@ describe("applyLiveEvent / mergeSnapshot", () => {
 		const buffer = applyLiveEvent(createLiveBuffer(), delta("msg_1", 0, "你"));
 		expect(mergeSnapshot([], clearBuffer()).messages).toEqual([]);
 		expect(mergeSnapshot([], buffer).messages).toHaveLength(1);
+	});
+
+	it("带 timing 的工具事件更新 timings，且不影响正文", () => {
+		let buffer = applyLiveEvent(createLiveBuffer(), delta("msg_1", 0, "正文"));
+		const textParts = buffer.parts;
+		const derived: ControlEvent["timing"] = {
+			kind: "tool",
+			id: "call_1",
+			status: "running",
+			started_at: 1000,
+			source: "derived",
+		};
+		buffer = applyLiveEvent(buffer, timed("session.tool.called", { callID: "call_1" }, derived));
+		expect(buffer.timings.get("tool:call_1")).toEqual(derived);
+		expect(buffer.parts).toBe(textParts);
+		expect(textOf(mergeSnapshot([], buffer).messages, "msg_1")).toBe("正文");
+
+		const completed: ControlEvent["timing"] = {
+			...derived,
+			status: "completed",
+			completed_at: 2500,
+			duration_ms: 1500,
+		};
+		buffer = applyLiveEvent(buffer, timed("session.tool.success", { callID: "call_1" }, completed));
+		expect(buffer.timings.get("tool:call_1")).toEqual(completed);
+		expect(buffer.timings.size).toBe(1);
+	});
+
+	it("无 timing 的旧工具事件返回原缓冲", () => {
+		let buffer = applyLiveEvent(createLiveBuffer(), delta("msg_1", 0, "正文"));
+		const before = buffer;
+		buffer = applyLiveEvent(buffer, event("session.tool.called", { id: "tool_1" }));
+		expect(buffer).toBe(before);
+	});
+
+	it("快照 part 无 timing 时用实时 derived timing 补齐", () => {
+		const derived = {
+			kind: "tool" as const,
+			id: "call_1",
+			status: "completed" as const,
+			duration_ms: 1500,
+			source: "derived" as const,
+		};
+		const snapshot: Message[] = [
+			{
+				id: "msg_1",
+				role: "assistant",
+				parts: [{ type: "tool", tool: "bash", callID: "call_1" }],
+			},
+		];
+		const buffer = applyLiveEvent(
+			createLiveBuffer(),
+			timed("session.tool.success", { callID: "call_1" }, derived),
+		);
+
+		const merged = mergeSnapshot(snapshot, buffer);
+
+		expect(merged.messages[0]?.parts?.[0]?.timing).toEqual(derived);
+	});
+
+	it("快照 part 已有 engine timing 时保留权威值，不被旧 derived 覆盖", () => {
+		const engine = {
+			kind: "tool" as const,
+			id: "call_1",
+			status: "completed" as const,
+			started_at: 1000,
+			completed_at: 2000,
+			duration_ms: 1000,
+			source: "engine" as const,
+		};
+		const staleDerived = {
+			kind: "tool" as const,
+			id: "call_1",
+			status: "running" as const,
+			started_at: 900,
+			source: "derived" as const,
+		};
+		const snapshot: Message[] = [
+			{
+				id: "msg_1",
+				role: "assistant",
+				parts: [{ type: "tool", tool: "bash", callID: "call_1", timing: engine }],
+			},
+		];
+		const buffer = applyLiveEvent(
+			createLiveBuffer(),
+			timed("session.tool.called", { callID: "call_1" }, staleDerived),
+		);
+
+		const merged = mergeSnapshot(snapshot, buffer);
+		const timing = merged.messages[0]?.parts?.[0]?.timing;
+
+		expect(timing).toEqual(engine);
+		expect(timing?.started_at).toBe(1000);
+		expect(timing?.completed_at).toBe(2000);
+	});
+
+	it("快照已有 reasoning timing 时合并保留", () => {
+		const timing = {
+			kind: "reasoning" as const,
+			id: "r1",
+			status: "completed" as const,
+			duration_ms: 1500,
+			source: "engine" as const,
+		};
+		const snapshot: Message[] = [
+			{
+				id: "msg_1",
+				role: "assistant",
+				parts: [{ type: "reasoning", text: "思考", timing }],
+			},
+		];
+		const buffer = applyLiveEvent(
+			createLiveBuffer(),
+			timed(
+				"session.reasoning.delta",
+				{ assistantMessageID: "msg_1", ordinal: 0, delta: "思考" },
+				{
+					kind: "reasoning",
+					id: "msg_1:reasoning:0",
+					status: "running",
+					started_at: 500,
+					source: "derived",
+				},
+			),
+		);
+
+		const merged = mergeSnapshot(snapshot, buffer);
+
+		expect(merged.messages[0]?.parts?.[0]?.timing).toEqual(timing);
+	});
+
+	it("无匹配 timing 的快照消息保持原对象引用", () => {
+		const untouched: Message = { id: "msg_1", role: "assistant", text: "你好" };
+		const withEngine: Message = {
+			id: "msg_2",
+			role: "assistant",
+			parts: [
+				{
+					type: "tool",
+					tool: "bash",
+					callID: "call_1",
+					timing: {
+						kind: "tool",
+						id: "call_1",
+						status: "completed",
+						duration_ms: 1000,
+						source: "engine",
+					},
+				},
+			],
+		};
+		const buffer = applyLiveEvent(
+			createLiveBuffer(),
+			timed(
+				"session.tool.called",
+				{ callID: "other" },
+				{
+					kind: "tool",
+					id: "other",
+					status: "running",
+					started_at: 100,
+					source: "derived",
+				},
+			),
+		);
+
+		const merged = mergeSnapshot([untouched, withEngine], buffer);
+
+		expect(merged.messages[0]).toBe(untouched);
+		expect(merged.messages[1]).toBe(withEngine);
+	});
+
+	it("clearBuffer 同时清空实时 timing 叠加", () => {
+		const snapshot: Message[] = [
+			{
+				id: "msg_1",
+				role: "assistant",
+				parts: [{ type: "tool", tool: "bash", callID: "call_1" }],
+			},
+		];
+		const buffer = applyLiveEvent(
+			createLiveBuffer(),
+			timed(
+				"session.tool.called",
+				{ callID: "call_1" },
+				{
+					kind: "tool",
+					id: "call_1",
+					status: "running",
+					started_at: 1000,
+					source: "derived",
+				},
+			),
+		);
+		expect(mergeSnapshot(snapshot, buffer).messages[0]?.parts?.[0]?.timing).toBeDefined();
+
+		const cleared = clearBuffer();
+
+		expect(cleared.timings.size).toBe(0);
+		expect(mergeSnapshot(snapshot, cleared).messages[0]).toBe(snapshot[0]);
 	});
 });

@@ -1,4 +1,10 @@
-import type { ControlEvent, Message } from "@lework/api";
+import {
+	applyTimingEvent,
+	type ControlEvent,
+	type EventTiming,
+	type Message,
+	overlayTimings,
+} from "@lework/api";
 
 import { messageText } from "../session/messages";
 
@@ -22,11 +28,13 @@ interface LivePart {
  */
 export interface LiveBuffer {
 	readonly parts: ReadonlyMap<string, ReadonlyMap<number, LivePart>>;
+	/** 实时派生 timing；快照缺失 part timing 时用于补齐。 */
+	readonly timings: ReadonlyMap<string, EventTiming>;
 }
 
 /** createLiveBuffer 返回空缓冲。 */
 export function createLiveBuffer(): LiveBuffer {
-	return { parts: new Map() };
+	return { parts: new Map(), timings: new Map() };
 }
 
 /** clearBuffer 丢弃全部增量；重连或 resync 后必须从快照重建。 */
@@ -67,37 +75,46 @@ function writePart(
 	parts.set(ordinal, write(parts.get(ordinal) ?? { text: "", ended: false }));
 	const next = new Map(buffer.parts);
 	next.set(id, parts);
-	return { parts: next };
+	return { ...buffer, parts: next };
 }
 
 /**
  * applyLiveEvent 把一条增量并入缓冲。
  *
- * 只处理正文相关事件：delta 追加，ended 用完整文本覆盖该 ordinal（权威）；
- * reasoning 属于执行过程，不进正文。其它事件返回原对象，调用方可以据此
- * 跳过重绘。ended 之后同 ordinal 的迟到 delta 直接丢弃，避免把完整文本
- * 又追加一遍。
+ * 正文相关事件：delta 追加，ended 用完整文本覆盖该 ordinal（权威）；
+ * reasoning 属于执行过程，不进正文。任意事件只要携带 timing 也并入 timings，
+ * 供 mergeSnapshot 补齐快照缺失的 part timing。无变化时返回原对象，调用方
+ * 可以据此跳过重绘。ended 之后同 ordinal 的迟到 delta 直接丢弃，避免把完整
+ * 文本又追加一遍。
  */
 export function applyLiveEvent(buffer: LiveBuffer, event: ControlEvent): LiveBuffer {
+	let next = buffer;
 	switch (event.type) {
 		case "session.text.delta": {
 			const chunk = readChunk(event, "delta");
-			if (!chunk) return buffer;
-			return writePart(buffer, chunk.id, chunk.ordinal, (previous) =>
-				previous.ended ? previous : { text: previous.text + chunk.chunk, ended: false },
-			);
+			if (chunk) {
+				next = writePart(next, chunk.id, chunk.ordinal, (previous) =>
+					previous.ended ? previous : { text: previous.text + chunk.chunk, ended: false },
+				);
+			}
+			break;
 		}
 		case "session.text.ended": {
 			const chunk = readChunk(event, "text");
-			if (!chunk) return buffer;
-			return writePart(buffer, chunk.id, chunk.ordinal, () => ({
-				text: chunk.chunk,
-				ended: true,
-			}));
+			if (chunk) {
+				next = writePart(next, chunk.id, chunk.ordinal, () => ({
+					text: chunk.chunk,
+					ended: true,
+				}));
+			}
+			break;
 		}
 		default:
-			return buffer;
+			break;
 	}
+	const timings = applyTimingEvent(next.timings, event.timing);
+	if (timings !== next.timings) next = { ...next, timings };
+	return next;
 }
 
 /** bufferText 按 ordinal 升序拼接某个助手消息的正文。 */
@@ -224,5 +241,8 @@ export function mergeSnapshot(
 		messages.push({ id, role: "assistant", text });
 	}
 
-	return { messages, buffer: { parts: remaining } };
+	return {
+		messages: overlayTimings(messages, buffer.timings),
+		buffer: { parts: remaining, timings: buffer.timings },
+	};
 }

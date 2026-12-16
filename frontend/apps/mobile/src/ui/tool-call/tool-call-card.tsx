@@ -1,5 +1,5 @@
-import type { ContentPart } from "@lework/api";
-import { toolState, toolView } from "@lework/tool-view";
+import { type ContentPart, formatTimingDuration } from "@lework/api";
+import { toolView } from "@lework/tool-view";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -41,8 +41,12 @@ export function ToolCallCard({
 	const styles = useToolStyles();
 	const view = useMemo(() => toolView(part), [part]);
 	const running = view?.tone === "running";
-	// 运行中的工具自带开始时间；跑完后由结果块自己的时长接管。
-	const startedAt = running ? (toolState(part).time?.start ?? 0) : 0;
+	const timing = part.timing;
+	// 只有运行中且带 started_at 才走实时增长；其余情况展示统一格式化的耗时。
+	const startedAt =
+		running && typeof timing?.started_at === "number" && timing.started_at > 0
+			? timing.started_at
+			: 0;
 	const [expanded, setExpanded] = useState(defaultExpanded || running);
 	const [sheetOpen, setSheetOpen] = useState(false);
 	// 手动开合优先于自动行为：用户收起后不该被流式更新重新弹开。
@@ -109,7 +113,11 @@ export function ToolCallCard({
 					<Text style={[styles.status, running && styles.statusRunning, { color: toneColor }]}>
 						{view.status}
 					</Text>
-					{startedAt > 0 ? <LiveDuration startedAt={startedAt} style={styles.elapsed} /> : null}
+					{startedAt > 0 ? (
+						<LiveDuration startedAt={startedAt} style={styles.elapsed} />
+					) : timing ? (
+						<Text style={styles.elapsed}>{formatTimingDuration(timing)}</Text>
+					) : null}
 					{running ? (
 						<BrandSpinner size={14} color={theme.colors.accent} style={styles.spinner} />
 					) : null}

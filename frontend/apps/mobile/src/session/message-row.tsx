@@ -1,5 +1,5 @@
 import type { Message } from "@lework/api";
-import { reasoningText, visibleReasoning } from "@lework/api";
+import { reasoningText, summarizeTimings, visibleReasoning } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { Check, Copy, GitFork, Square, Volume2 } from "lucide-react-native";
 import { memo, useState } from "react";
@@ -9,6 +9,7 @@ import { useSpeech } from "../speech/use-speech";
 import type { Theme } from "../theme/theme";
 import { useThemePreference } from "../theme/theme-context";
 import { useTheme, useThemedStyles } from "../theme/use-theme";
+import { LiveDuration } from "../ui/live-duration";
 import { ToolCallCard } from "../ui/tool-call/tool-call-card";
 import { MarkdownBody } from "./markdown";
 import { messageText, rendersMarkdown, visibleToolParts } from "./messages";
@@ -23,6 +24,11 @@ export function ReasoningCard({ message, mode }: { message: Message; mode: "brie
 	const [expanded, setExpanded] = useState(mode === "full");
 	const text = reasoningText(message);
 	const preview = visibleReasoning(message, "brief");
+	const timing = summarizeTimings(
+		(message.parts ?? []).flatMap((part) =>
+			part.type === "reasoning" && part.timing ? [part.timing] : [],
+		),
+	);
 
 	if (!text) return null;
 
@@ -35,6 +41,15 @@ export function ReasoningCard({ message, mode }: { message: Message; mode: "brie
 			>
 				<Text style={styles.reasoningChevron}>{expanded ? "▾" : "▸"}</Text>
 				<Text style={styles.reasoningLabel}>思考过程</Text>
+				{timing.startedAt !== undefined || timing.label ? (
+					<Text style={styles.reasoningTiming}>
+						{timing.startedAt !== undefined ? (
+							<LiveDuration startedAt={timing.startedAt} />
+						) : (
+							timing.label
+						)}
+					</Text>
+				) : null}
 			</Pressable>
 			<Text selectable style={styles.reasoningBody} numberOfLines={expanded ? undefined : 2}>
 				{expanded ? text : preview}
@@ -227,6 +242,12 @@ function createStyles(theme: Theme) {
 		reasoningHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
 		reasoningChevron: { width: 12, fontSize: 12, color: colors.textMuted },
 		reasoningLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+		reasoningTiming: {
+			marginLeft: "auto",
+			fontSize: 11,
+			color: colors.textMuted,
+			fontVariant: ["tabular-nums"],
+		},
 		reasoningBody: { fontSize: 12, lineHeight: 18, color: colors.textSecondary },
 		tools: { width: "100%", gap: 6 },
 		noticeRow: { alignItems: "flex-start", paddingHorizontal: 4 },

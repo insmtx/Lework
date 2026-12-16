@@ -172,6 +172,13 @@ describe("sessionRows", () => {
 		]);
 	});
 
+	it("无 timing 的工具仍按类别计数，不标耗时未知", () => {
+		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
+		expect(sessionRows(messages, hidden)).toEqual([
+			{ kind: "process", id: "process:m1", label: "1 个工具" },
+		]);
+	});
+
 	it("工具调用可见时逐条保留工具消息", () => {
 		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
 		expect(ids(sessionRows(messages, options))).toEqual(["m1"]);
