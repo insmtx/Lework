@@ -12,4 +12,5 @@ export * from "./read-state";
 export * from "./reasoning";
 export * from "./slash";
 export * from "./speech";
+export * from "./timing";
 export * from "./types";

@@ -202,12 +202,38 @@ export interface MessageError {
 	status?: number;
 }
 
+export type TimingKind =
+	| "execution"
+	| "turn"
+	| "step"
+	| "tool"
+	| "reasoning"
+	| "text"
+	| "approval"
+	| "question";
+
+export type TimingSource = "engine" | "derived";
+
+/** EventTiming 是引擎、控制面与前端共用的统一耗时区间契约。 */
+export interface EventTiming {
+	kind: TimingKind;
+	id?: string;
+	parent_id?: string;
+	category?: string;
+	started_at?: number;
+	completed_at?: number;
+	duration_ms?: number;
+	status?: "running" | "completed" | "failed" | "interrupted" | "unknown";
+	source?: TimingSource;
+}
+
 export interface ContentPart {
 	type: string;
 	text?: string;
 	tool?: string;
 	callID?: string;
 	state?: unknown;
+	timing?: EventTiming;
 }
 
 export interface Message {
@@ -300,6 +326,7 @@ export interface ControlEvent {
 	type: string;
 	data?: unknown;
 	time: string;
+	timing?: EventTiming;
 }
 
 export type SessionState = "running" | "waiting_permission" | "idle" | "error" | "offline";
