@@ -1,8 +1,14 @@
 "use client";
 
-import type { PromptSkill, QueuedPrompt, UsageSessionDetail } from "@lework/api";
+import {
+	applyTimingEvent,
+	overlayTimings,
+	type PromptSkill,
+	type QueuedPrompt,
+	type UsageSessionDetail,
+} from "@lework/api";
 import { useIsMobile } from "@lework/ui/hooks/use-mobile";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { enqueueWithAttachments, sendWithAttachments } from "./attachments";
 import { useCacheStatus } from "./cache/use-cache-status";
 import { useCatalog } from "./catalog/use-catalog";
@@ -15,6 +21,7 @@ import { hasSessionFork, sessionEngine } from "./engines";
 import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import type {
 	ControlEvent,
+	EventTiming,
 	FormAnswerValue,
 	Message,
 	PendingForm,
@@ -75,6 +82,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	const selectedSession = workspace.selectedSession;
 
 	const [messages, setMessages] = useState<Message[]>([]);
+	const [liveTimings, setLiveTimings] = useState<ReadonlyMap<string, EventTiming>>(() => new Map());
 	const [messagesLoading, setMessagesLoading] = useState(false);
 	const [messagesError, setMessagesError] = useState<string | null>(null);
 	const [messagesRefresh, setMessagesRefresh] = useState(0);
@@ -200,6 +208,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	// 切换会话时清空旧消息与旧审批；审批必须跟着它原来的节点/会话走。
 	useEffect(() => {
 		setMessages([]);
+		setLiveTimings(new Map());
 		setPermissions([]);
 		setForms([]);
 		setQueuedPrompts([]);
@@ -304,6 +313,10 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 				);
 			}
 		}
+		const timing = event.timing;
+		if (timing && event.session_id === selectedSessionID) {
+			setLiveTimings((current) => applyTimingEvent(current, timing));
+		}
 		if (event.type.startsWith("form.")) {
 			if (event.type === "form.created") {
 				const form = parseForm(event);
@@ -365,6 +378,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	handleEventRef.current = handleEvent;
 
 	const resyncPanel = () => {
+		setLiveTimings(new Map());
 		setMessagesRefresh((value) => value + 1);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
@@ -399,6 +413,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	const wasConnected = useRef(false);
 	useEffect(() => {
 		if (connected && !wasConnected.current) resyncPanel();
+		if (!connected) setLiveTimings(new Map());
 		wasConnected.current = connected;
 	}, [connected]);
 
@@ -612,11 +627,16 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		? selectedState === "running" || selectedState === "waiting_permission"
 		: Boolean(selectedSession?.running);
 
+	const displayMessages = useMemo(
+		() => overlayTimings(messages, liveTimings),
+		[messages, liveTimings],
+	);
+
 	const panel = (
 		<SessionPanel
 			node={selectedNode}
 			session={selectedSession}
-			messages={messages}
+			messages={displayMessages}
 			permissions={permissions}
 			forms={forms}
 			streamConnected={connected}

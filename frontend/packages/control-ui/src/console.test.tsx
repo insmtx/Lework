@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import type { AppNavigation } from "@lework/app-ui";
 import { SidebarSlotProvider } from "@lework/app-ui/sidebar-slot";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlConsole, type ControlConsoleProps } from "./console";
 import { ConsoleSidebarBridge } from "./console-app/console-sidebar";
 import { ConsoleWorkspaceProvider } from "./console-app/workspace-provider";
+import type { ContentPart, ControlEvent, Message } from "./types";
 
-const { mockClient } = vi.hoisted(() => ({
+const { mockClient, eventEmitter } = vi.hoisted(() => ({
 	mockClient: {
 		listNodes: vi.fn(),
 		listProjects: vi.fn(),
@@ -23,10 +24,21 @@ const { mockClient } = vi.hoisted(() => ({
 		setPreference: vi.fn(),
 		sendPrompt: vi.fn(),
 	},
+	eventEmitter: {
+		onEvent: null as ((event: ControlEvent) => void) | null,
+		onResync: null as (() => void) | null,
+		connected: true,
+	},
 }));
 
 vi.mock("./context", () => ({ useControlApi: () => ({ client: mockClient }) }));
-vi.mock("./use-control-events", () => ({ useControlEvents: () => ({ connected: true }) }));
+vi.mock("./use-control-events", () => ({
+	useControlEvents: (onEvent: (event: ControlEvent) => void, onResync: () => void) => {
+		eventEmitter.onEvent = onEvent;
+		eventEmitter.onResync = onResync;
+		return { connected: eventEmitter.connected };
+	},
+}));
 
 // jsdom 没有 matchMedia，useIsMobile 需要它。
 Object.defineProperty(window, "matchMedia", {
@@ -73,8 +85,50 @@ function renderConsole(props: ControlConsoleProps = {}, nav = makeNav()) {
 	return render(consoleTree(props, nav));
 }
 
+function toolMessage(command: string, timing?: ContentPart["timing"]): Message {
+	return {
+		id: "m1",
+		role: "assistant",
+		parts: [
+			{
+				type: "tool",
+				tool: "bash",
+				callID: "c1",
+				state: { status: "completed", input: { command } },
+				...(timing ? { timing } : {}),
+			},
+		],
+	};
+}
+
+function derivedToolEvent(overrides: Partial<ControlEvent> = {}): ControlEvent {
+	return {
+		node_id: "n1",
+		session_id: "s1",
+		seq: 1,
+		type: "session.tool.called",
+		data: {},
+		time: "2026-11-30T10:00:00Z",
+		timing: {
+			kind: "tool",
+			id: "c1",
+			status: "completed",
+			duration_ms: 1500,
+			source: "derived",
+		},
+		...overrides,
+	};
+}
+
+function emitEvent(event: ControlEvent) {
+	act(() => eventEmitter.onEvent?.(event));
+}
+
 beforeEach(() => {
 	localStorage.clear();
+	eventEmitter.onEvent = null;
+	eventEmitter.onResync = null;
+	eventEmitter.connected = true;
 	mockClient.listNodes.mockResolvedValue([
 		{ id: "n1", name: "本机", connected: true, capabilities: [] },
 	]);
@@ -288,5 +342,103 @@ describe("ControlConsole", () => {
 		const sidebar = screen.getByTestId("sidebar-slot");
 		const toggle = await within(sidebar).findByLabelText("取消归档");
 		expect(toggle.getAttribute("aria-pressed")).toBe("true");
+	});
+});
+
+describe("ControlConsole live timing", () => {
+	it("当前会话事件携带 derived timing 时叠加到无 timing 的消息快照", async () => {
+		const snapshot = [toolMessage("pnpm test")];
+		mockClient.listMessages.mockResolvedValue({ messages: snapshot, next: null });
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+
+		expect(await screen.findByText("pnpm test")).toBeTruthy();
+		expect(screen.queryByText("1.5s")).toBeNull();
+
+		emitEvent(derivedToolEvent());
+		expect(await screen.findByText("1.5s")).toBeTruthy();
+
+		// 事件触发的同会话快照刷新返回的仍是无 timing 消息，derived 耗时要保留。
+		await waitFor(() => expect(mockClient.listMessages.mock.calls.length).toBeGreaterThan(1));
+		expect(screen.getByText("1.5s")).toBeTruthy();
+	});
+
+	it("快照返回的 engine timing 覆盖实时 derived timing", async () => {
+		let snapshot = [toolMessage("pnpm test")];
+		mockClient.listMessages.mockImplementation(async () => ({
+			messages: snapshot,
+			next: null,
+		}));
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+
+		expect(await screen.findByText("pnpm test")).toBeTruthy();
+		emitEvent(derivedToolEvent());
+		expect(await screen.findByText("1.5s")).toBeTruthy();
+
+		snapshot = [
+			toolMessage("pnpm test", {
+				kind: "tool",
+				id: "c1",
+				status: "completed",
+				duration_ms: 2500,
+				source: "engine",
+			}),
+		];
+		fireEvent.click(within(screen.getByRole("main")).getByLabelText("刷新会话"));
+
+		expect(await screen.findByText("2.5s")).toBeTruthy();
+		expect(screen.queryByText("1.5s")).toBeNull();
+	});
+
+	it("切换会话后清空实时 timing", async () => {
+		mockClient.listSessions.mockResolvedValue([
+			{
+				id: "s1",
+				title: "修复登录",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "s2",
+				title: "写文档",
+				projectID: "p1",
+				directory: "/work/demo",
+				updatedAt: "2026-11-29T10:00:00Z",
+			},
+		]);
+		mockClient.listMessages.mockImplementation(async (_node: string, session: string) => ({
+			messages: [toolMessage(session === "s1" ? "pnpm test" : "pnpm build")],
+			next: null,
+		}));
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+
+		expect(await screen.findByText("pnpm test")).toBeTruthy();
+		emitEvent(derivedToolEvent());
+		expect(await screen.findByText("1.5s")).toBeTruthy();
+
+		fireEvent.click(screen.getByText("写文档"));
+		expect(await screen.findByText("pnpm build")).toBeTruthy();
+		await waitFor(() => expect(screen.queryByText("1.5s")).toBeNull());
+	});
+
+	it("resync 后清空实时 timing", async () => {
+		mockClient.listMessages.mockResolvedValue({
+			messages: [toolMessage("pnpm test")],
+			next: null,
+		});
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+
+		expect(await screen.findByText("pnpm test")).toBeTruthy();
+		emitEvent(derivedToolEvent());
+		expect(await screen.findByText("1.5s")).toBeTruthy();
+
+		const callsBefore = mockClient.listMessages.mock.calls.length;
+		act(() => eventEmitter.onResync?.());
+
+		await waitFor(() =>
+			expect(mockClient.listMessages.mock.calls.length).toBeGreaterThan(callsBefore),
+		);
+		await waitFor(() => expect(screen.queryByText("1.5s")).toBeNull());
+		expect(screen.getByText("pnpm test")).toBeTruthy();
 	});
 });
