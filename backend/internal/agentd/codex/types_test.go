@@ -100,6 +100,9 @@ func TestUnmarshalThreadReadResponse(t *testing.T) {
 	if reasoning.Type != "reasoning" || len(reasoning.Summary) != 1 || reasoning.Summary[0] != "thinking about it" {
 		t.Errorf("reasoning item = %+v", reasoning)
 	}
+	if len(reasoning.Reasoning) != 1 || reasoning.Reasoning[0] != "raw chain of thought" {
+		t.Errorf("reasoning content = %+v, want raw chain of thought", reasoning.Reasoning)
+	}
 	// reasoning.content is []string, not []UserInput; it must not leak into Content.
 	if len(reasoning.Content) != 0 {
 		t.Errorf("reasoning Content = %+v, want empty", reasoning.Content)
@@ -123,6 +126,42 @@ func TestUnmarshalThreadReadResponse(t *testing.T) {
 	unknown := turn.Items[5]
 	if unknown.ID != "it_6" || unknown.Type != "webSearch" {
 		t.Errorf("unknown item = %+v", unknown)
+	}
+}
+
+func TestUnmarshalReasoningItemKeepsSummaryAndContent(t *testing.T) {
+	var item ThreadItem
+	raw := `{"id":"it_r","type":"reasoning","summary":["summary one","summary two"],"content":["content one"]}`
+	if err := json.Unmarshal([]byte(raw), &item); err != nil {
+		t.Fatalf("unmarshal reasoning: %v", err)
+	}
+	if item.ID != "it_r" || item.Type != "reasoning" {
+		t.Fatalf("reasoning identity = %+v", item)
+	}
+	if len(item.Summary) != 2 || item.Summary[0] != "summary one" || item.Summary[1] != "summary two" {
+		t.Errorf("Summary = %+v, want both summary entries", item.Summary)
+	}
+	if len(item.Reasoning) != 1 || item.Reasoning[0] != "content one" {
+		t.Errorf("Reasoning = %+v, want content one", item.Reasoning)
+	}
+}
+
+func TestUnmarshalFileChangeKindTaggedAndString(t *testing.T) {
+	var item ThreadItem
+	raw := `{"id":"it_f","type":"fileChange","status":"completed","changes":[` +
+		`{"path":"a.go","kind":{"type":"add"},"diff":"+"},` +
+		`{"path":"b.go","kind":"delete","diff":"-"}]}`
+	if err := json.Unmarshal([]byte(raw), &item); err != nil {
+		t.Fatalf("unmarshal fileChange: %v", err)
+	}
+	if len(item.Changes) != 2 {
+		t.Fatalf("changes = %+v, want 2", item.Changes)
+	}
+	if item.Changes[0].Path != "a.go" || item.Changes[0].Kind != "add" {
+		t.Errorf("tagged change = %+v, want a.go add", item.Changes[0])
+	}
+	if item.Changes[1].Path != "b.go" || item.Changes[1].Kind != "delete" {
+		t.Errorf("string change = %+v, want b.go delete", item.Changes[1])
 	}
 }
 

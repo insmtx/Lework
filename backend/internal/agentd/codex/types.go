@@ -86,6 +86,7 @@ type ThreadItem struct {
 	Status           string       `json:"status,omitempty"`
 	Content          []UserInput  `json:"content,omitempty"`
 	Summary          []string     `json:"summary,omitempty"`
+	Reasoning        []string     `json:"reasoning,omitempty"`
 	Changes          []FileChange `json:"changes,omitempty"`
 }
 
@@ -134,13 +135,19 @@ func (it *ThreadItem) UnmarshalJSON(data []byte) error {
 		it.AggregatedOutput, it.ExitCode, it.DurationMs = v.AggregatedOutput, v.ExitCode, v.DurationMs
 	case "reasoning":
 		var v struct {
-			Summary []string `json:"summary"`
-			Content []string `json:"content"`
+			Summary   []string `json:"summary"`
+			Content   []string `json:"content"`
+			Reasoning []string `json:"reasoning"`
 		}
 		if err := json.Unmarshal(data, &v); err != nil {
 			return fmt.Errorf("decode reasoning item %q: %w", head.ID, err)
 		}
 		it.Summary = v.Summary
+		it.Reasoning = v.Content
+		if len(it.Reasoning) == 0 {
+			// 兼容测试/内部编码使用同一字段名的情况，wire 仍以 content 为准。
+			it.Reasoning = v.Reasoning
+		}
 	case "fileChange":
 		var v struct {
 			Changes []FileChange `json:"changes"`

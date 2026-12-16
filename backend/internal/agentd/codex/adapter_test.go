@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 func mustJSON(t *testing.T, v any) json.RawMessage {
@@ -168,8 +169,8 @@ func TestAdapterToMessages(t *testing.T) {
 	}
 
 	got := toMessages(thread)
-	if len(got) != 3 {
-		t.Fatalf("messages = %d, want 3 (user, agent, command)", len(got))
+	if len(got) != 5 {
+		t.Fatalf("messages = %d, want 5 (user, agent, command, reasoning, fileChange)", len(got))
 	}
 
 	if got[0].ID != "it_1" || got[0].Role != "user" || got[0].Text != "list files" {
@@ -195,6 +196,176 @@ func TestAdapterToMessages(t *testing.T) {
 		`"output":"a.txt\nb.txt\n","exitCode":0,"durationMs":42}`
 	if string(part.State) != wantState {
 		t.Fatalf("tool state = %s, want %s", part.State, wantState)
+	}
+
+	reasoning := got[3]
+	if reasoning.ID != "it_4" || reasoning.Role != "assistant" || len(reasoning.Parts) != 1 {
+		t.Fatalf("reasoning message = %+v, want assistant with one reasoning part", reasoning)
+	}
+	if reasoning.Parts[0].Type != "reasoning" || reasoning.Parts[0].Text != "thinking" {
+		t.Fatalf("reasoning part = %+v, want reasoning text thinking", reasoning.Parts[0])
+	}
+
+	fileChange := got[4]
+	if fileChange.ID != "it_5" || fileChange.Role != "assistant" || len(fileChange.Parts) != 1 {
+		t.Fatalf("fileChange message = %+v, want assistant with one tool part", fileChange)
+	}
+	if fileChange.Parts[0].Type != "tool" || fileChange.Parts[0].Tool != "fileChange" {
+		t.Fatalf("fileChange part = %+v, want tool fileChange", fileChange.Parts[0])
+	}
+}
+
+func TestToMessagesTiming(t *testing.T) {
+	exitZero := 0
+	durationMs := int64(1500)
+	thread := Thread{
+		ID: "th_1",
+		Turns: []Turn{{
+			ID:          "tu_1",
+			StartedAt:   100,
+			CompletedAt: 160,
+			Items: []ThreadItem{
+				{ID: "it_agent", Type: "agentMessage", Text: "hello"},
+				{
+					ID:         "it_cmd",
+					Type:       "commandExecution",
+					Command:    "ls",
+					Status:     "completed",
+					ExitCode:   &exitZero,
+					DurationMs: &durationMs,
+				},
+				{
+					ID:      "it_cmd_nodur",
+					Type:    "commandExecution",
+					Command: "pwd",
+					Status:  "completed",
+				},
+				{
+					ID:        "it_reason",
+					Type:      "reasoning",
+					Summary:   []string{"summary line"},
+					Reasoning: []string{"content line"},
+				},
+				{
+					ID:     "it_file",
+					Type:   "fileChange",
+					Status: "completed",
+					Changes: []FileChange{{
+						Path: "main.go",
+						Kind: "update",
+						Diff: "@@ -1 +1 @@\n-old\n+new\n",
+					}},
+				},
+			},
+		}},
+	}
+
+	got := toMessages(thread)
+	if len(got) != 5 {
+		t.Fatalf("messages = %d, want 5", len(got))
+	}
+	byID := make(map[string]opencode.Message, len(got))
+	for _, msg := range got {
+		byID[msg.ID] = msg
+	}
+
+	agent := byID["it_agent"]
+	if len(agent.Parts) != 1 || agent.Parts[0].Timing == nil {
+		t.Fatalf("agent parts = %+v, want text part with timing", agent.Parts)
+	}
+	textTiming := agent.Parts[0].Timing
+	if textTiming.Kind != messaging.TimingKindText ||
+		textTiming.ID != "it_agent:text:0" ||
+		textTiming.ParentID != "it_agent" ||
+		textTiming.StartedAt != 0 || textTiming.CompletedAt != 0 {
+		t.Fatalf("text timing = %+v, want it_agent:text:0 with no times", textTiming)
+	}
+
+	cmd := byID["it_cmd"]
+	if len(cmd.Parts) != 1 || cmd.Parts[0].Timing == nil {
+		t.Fatalf("command parts = %+v, want tool part with timing", cmd.Parts)
+	}
+	cmdTiming := cmd.Parts[0].Timing
+	if cmdTiming.Kind != messaging.TimingKindTool ||
+		cmdTiming.ID != "it_cmd" ||
+		cmdTiming.ParentID != "it_cmd" ||
+		cmdTiming.Category != "shell" ||
+		cmdTiming.DurationMS != 1500 ||
+		cmdTiming.Status != messaging.TimingStatusCompleted ||
+		cmdTiming.Source != messaging.TimingSourceEngine ||
+		cmdTiming.StartedAt != 0 ||
+		cmdTiming.CompletedAt != 0 {
+		t.Fatalf("command duration-only timing = %+v", cmdTiming)
+	}
+
+	cmdNoDur := byID["it_cmd_nodur"]
+	if len(cmdNoDur.Parts) != 1 || cmdNoDur.Parts[0].Timing == nil {
+		t.Fatalf("command without duration parts = %+v, want skeleton timing", cmdNoDur.Parts)
+	}
+	noDurTiming := cmdNoDur.Parts[0].Timing
+	if noDurTiming.Kind != messaging.TimingKindTool ||
+		noDurTiming.ID != "it_cmd_nodur" ||
+		noDurTiming.Category != "shell" ||
+		noDurTiming.DurationMS != 0 ||
+		noDurTiming.StartedAt != 0 ||
+		noDurTiming.CompletedAt != 0 ||
+		noDurTiming.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("command no-duration timing = %+v", noDurTiming)
+	}
+
+	reason := byID["it_reason"]
+	if reason.Role != "assistant" || len(reason.Parts) != 1 {
+		t.Fatalf("reasoning message = %+v, want assistant with one part", reason)
+	}
+	if reason.Parts[0].Type != "reasoning" || reason.Parts[0].Text != "summary line\ncontent line" {
+		t.Fatalf("reasoning part = %+v, want summary and content text", reason.Parts[0])
+	}
+	reasonTiming := reason.Parts[0].Timing
+	if reasonTiming == nil ||
+		reasonTiming.Kind != messaging.TimingKindReasoning ||
+		reasonTiming.ID != "it_reason:reasoning:0" ||
+		reasonTiming.ParentID != "it_reason" ||
+		reasonTiming.StartedAt != 0 ||
+		reasonTiming.CompletedAt != 0 ||
+		reasonTiming.DurationMS != 0 {
+		t.Fatalf("reasoning timing = %+v", reasonTiming)
+	}
+
+	file := byID["it_file"]
+	if file.Role != "assistant" || len(file.Parts) != 1 {
+		t.Fatalf("fileChange message = %+v, want assistant with one tool part", file)
+	}
+	filePart := file.Parts[0]
+	if filePart.Type != "tool" || filePart.Tool != "fileChange" || filePart.CallID != "it_file" {
+		t.Fatalf("fileChange part = %+v, want tool fileChange callID it_file", filePart)
+	}
+	fileTiming := filePart.Timing
+	if fileTiming == nil ||
+		fileTiming.Kind != messaging.TimingKindTool ||
+		fileTiming.ID != "it_file" ||
+		fileTiming.ParentID != "it_file" ||
+		fileTiming.Category != "edit" ||
+		fileTiming.DurationMS != 0 ||
+		fileTiming.StartedAt != 0 ||
+		fileTiming.CompletedAt != 0 {
+		t.Fatalf("fileChange timing = %+v", fileTiming)
+	}
+	var state struct {
+		Status  string       `json:"status"`
+		Changes []FileChange `json:"changes"`
+	}
+	if err := json.Unmarshal(filePart.State, &state); err != nil {
+		t.Fatalf("decode fileChange state %s: %v", filePart.State, err)
+	}
+	if state.Status != "completed" || len(state.Changes) != 1 || state.Changes[0].Path != "main.go" {
+		t.Fatalf("fileChange state = %+v, want status completed with main.go", state)
+	}
+
+	if agent.Time == nil || agent.TurnID != "tu_1" {
+		t.Fatalf("agent turn = %+v / %q, want tu_1 with Time", agent.Time, agent.TurnID)
+	}
+	if agent.Time.Created != 100000 || agent.Time.Completed != 160000 {
+		t.Fatalf("agent Turn Time = %+v, want seconds converted to milliseconds", agent.Time)
 	}
 }
 
@@ -231,6 +402,7 @@ func TestAdapterToEvent(t *testing.T) {
 		Delta              string  `json:"delta"`
 		Text               string  `json:"text"`
 		ID                 string  `json:"id"`
+		Name               string  `json:"name"`
 		SessionID          string  `json:"sessionID"`
 		Title              *string `json:"title"`
 	}
@@ -275,7 +447,7 @@ func TestAdapterToEvent(t *testing.T) {
 			wantOK:      true,
 			wantType:    "session.tool.called",
 			wantSession: "th_1",
-			wantData:    eventData{ID: "it_3"},
+			wantData:    eventData{ID: "it_3", Name: "commandExecution"},
 		},
 		{
 			name: "command completed",
@@ -284,9 +456,9 @@ func TestAdapterToEvent(t *testing.T) {
 				Item:     ThreadItem{ID: "it_3", Type: "commandExecution", Command: "ls"},
 			}),
 			wantOK:      true,
-			wantType:    "session.tool.progress",
+			wantType:    "session.tool.success",
 			wantSession: "th_1",
-			wantData:    eventData{ID: "it_3"},
+			wantData:    eventData{ID: "it_3", Name: "commandExecution"},
 		},
 		{
 			name:        "turn started",
@@ -398,6 +570,299 @@ func TestAdapterToEvent(t *testing.T) {
 			}
 			if !reflect.DeepEqual(data, tt.wantData) {
 				t.Fatalf("data = %+v, want %+v", data, tt.wantData)
+			}
+		})
+	}
+}
+
+func TestToEventTiming(t *testing.T) {
+	type eventPayload struct {
+		AssistantMessageID string `json:"assistantMessageID"`
+		Ordinal            int    `json:"ordinal"`
+		Delta              string `json:"delta"`
+		Text               string `json:"text"`
+		ID                 string `json:"id"`
+		Name               string `json:"name"`
+	}
+
+	exitZero := 0
+	exitOne := 1
+	tests := []struct {
+		name        string
+		params      Notification
+		wantType    string
+		wantRaw     string
+		wantPayload eventPayload
+		wantTiming  messaging.EventTiming
+	}{
+		{
+			name: "agent started",
+			params: note(t, "item/started", ItemEvent{
+				ThreadID:    "th_1",
+				Item:        ThreadItem{ID: "it_2", Type: "agentMessage"},
+				StartedAtMs: 1733000000123,
+			}),
+			wantType:    "session.text.started",
+			wantPayload: eventPayload{AssistantMessageID: "it_2"},
+			wantTiming: messaging.EventTiming{
+				Kind:      messaging.TimingKindText,
+				ID:        "it_2:text:0",
+				ParentID:  "it_2",
+				StartedAt: 1733000000123,
+				Status:    messaging.TimingStatusRunning,
+				Source:    messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "agent completed",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_2", Type: "agentMessage", Text: "hello"},
+				CompletedAtMs: 1733000001123,
+			}),
+			wantType:    "session.text.ended",
+			wantPayload: eventPayload{AssistantMessageID: "it_2", Text: "hello"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindText,
+				ID:          "it_2:text:0",
+				ParentID:    "it_2",
+				CompletedAt: 1733000001123,
+				Status:      messaging.TimingStatusCompleted,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "command started",
+			params: note(t, "item/started", ItemEvent{
+				ThreadID:    "th_1",
+				Item:        ThreadItem{ID: "it_3", Type: "commandExecution", Command: "ls", Status: "inProgress"},
+				StartedAtMs: 2000,
+			}),
+			wantType:    "session.tool.called",
+			wantPayload: eventPayload{ID: "it_3", Name: "commandExecution"},
+			wantTiming: messaging.EventTiming{
+				Kind:      messaging.TimingKindTool,
+				ID:        "it_3",
+				ParentID:  "it_3",
+				Category:  "shell",
+				StartedAt: 2000,
+				Status:    messaging.TimingStatusRunning,
+				Source:    messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "command completed success",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_3", Type: "commandExecution", Command: "ls", Status: "completed", ExitCode: &exitZero},
+				CompletedAtMs: 3500,
+			}),
+			wantType:    "session.tool.success",
+			wantPayload: eventPayload{ID: "it_3", Name: "commandExecution"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindTool,
+				ID:          "it_3",
+				ParentID:    "it_3",
+				Category:    "shell",
+				CompletedAt: 3500,
+				Status:      messaging.TimingStatusCompleted,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "command completed failed by exit code",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_3", Type: "commandExecution", Command: "false", Status: "completed", ExitCode: &exitOne},
+				CompletedAtMs: 3600,
+			}),
+			wantType:    "session.tool.failed",
+			wantPayload: eventPayload{ID: "it_3", Name: "commandExecution"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindTool,
+				ID:          "it_3",
+				ParentID:    "it_3",
+				Category:    "shell",
+				CompletedAt: 3600,
+				Status:      messaging.TimingStatusFailed,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "command completed failed by status",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_3", Type: "commandExecution", Command: "false", Status: "failed"},
+				CompletedAtMs: 3700,
+			}),
+			wantType:    "session.tool.failed",
+			wantPayload: eventPayload{ID: "it_3", Name: "commandExecution"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindTool,
+				ID:          "it_3",
+				ParentID:    "it_3",
+				Category:    "shell",
+				CompletedAt: 3700,
+				Status:      messaging.TimingStatusFailed,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "reasoning started",
+			params: note(t, "item/started", ItemEvent{
+				ThreadID:    "th_1",
+				Item:        ThreadItem{ID: "it_4", Type: "reasoning"},
+				StartedAtMs: 4000,
+			}),
+			wantType:    "session.reasoning.started",
+			wantPayload: eventPayload{AssistantMessageID: "it_4"},
+			wantTiming: messaging.EventTiming{
+				Kind:      messaging.TimingKindReasoning,
+				ID:        "it_4:reasoning:0",
+				ParentID:  "it_4",
+				StartedAt: 4000,
+				Status:    messaging.TimingStatusRunning,
+				Source:    messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "reasoning completed",
+			params: Notification{
+				Method: "item/completed",
+				Params: json.RawMessage(`{"threadId":"th_1","item":{"id":"it_4","type":"reasoning",` +
+					`"summary":["summary"],"content":["raw"]},"completedAtMs":5000}`),
+			},
+			wantType:    "session.reasoning.ended",
+			wantPayload: eventPayload{AssistantMessageID: "it_4", Text: "summary\nraw"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindReasoning,
+				ID:          "it_4:reasoning:0",
+				ParentID:    "it_4",
+				CompletedAt: 5000,
+				Status:      messaging.TimingStatusCompleted,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "fileChange started",
+			params: note(t, "item/started", ItemEvent{
+				ThreadID:    "th_1",
+				Item:        ThreadItem{ID: "it_5", Type: "fileChange"},
+				StartedAtMs: 6000,
+			}),
+			wantType:    "session.tool.called",
+			wantPayload: eventPayload{ID: "it_5", Name: "fileChange"},
+			wantTiming: messaging.EventTiming{
+				Kind:      messaging.TimingKindTool,
+				ID:        "it_5",
+				ParentID:  "it_5",
+				Category:  "edit",
+				StartedAt: 6000,
+				Status:    messaging.TimingStatusRunning,
+				Source:    messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "fileChange completed success",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_5", Type: "fileChange", Status: "completed"},
+				CompletedAtMs: 7000,
+			}),
+			wantType:    "session.tool.success",
+			wantPayload: eventPayload{ID: "it_5", Name: "fileChange"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindTool,
+				ID:          "it_5",
+				ParentID:    "it_5",
+				Category:    "edit",
+				CompletedAt: 7000,
+				Status:      messaging.TimingStatusCompleted,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "fileChange completed failed",
+			params: note(t, "item/completed", ItemEvent{
+				ThreadID:      "th_1",
+				Item:          ThreadItem{ID: "it_5", Type: "fileChange", Status: "failed"},
+				CompletedAtMs: 7100,
+			}),
+			wantType:    "session.tool.failed",
+			wantPayload: eventPayload{ID: "it_5", Name: "fileChange"},
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindTool,
+				ID:          "it_5",
+				ParentID:    "it_5",
+				Category:    "edit",
+				CompletedAt: 7100,
+				Status:      messaging.TimingStatusFailed,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "turn started uses milliseconds",
+			params: note(t, "turn/started", TurnEvent{
+				ThreadID: "th_1",
+				Turn:     Turn{ID: "tu_1", Status: "inProgress", StartedAt: 100},
+			}),
+			wantType: "session.execution.started",
+			wantRaw:  "{}",
+			wantTiming: messaging.EventTiming{
+				Kind:      messaging.TimingKindExecution,
+				ID:        "th_1",
+				StartedAt: 100000,
+				Status:    messaging.TimingStatusRunning,
+				Source:    messaging.TimingSourceEngine,
+			},
+		},
+		{
+			name: "turn completed uses milliseconds",
+			params: note(t, "turn/completed", TurnEvent{
+				ThreadID: "th_1",
+				Turn:     Turn{ID: "tu_1", Status: "completed", StartedAt: 100, CompletedAt: 160},
+			}),
+			wantType: "session.execution.succeeded",
+			wantRaw:  "{}",
+			wantTiming: messaging.EventTiming{
+				Kind:        messaging.TimingKindExecution,
+				ID:          "th_1",
+				StartedAt:   100000,
+				CompletedAt: 160000,
+				DurationMS:  60000,
+				Status:      messaging.TimingStatusCompleted,
+				Source:      messaging.TimingSourceEngine,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := toEvent(tt.params)
+			if !ok {
+				t.Fatalf("ok = false, want event %s", tt.wantType)
+			}
+			if got.Type != tt.wantType || got.SessionID != "th_1" {
+				t.Fatalf("event = %+v, want %s on th_1", got, tt.wantType)
+			}
+			if tt.wantRaw != "" {
+				if string(got.Data) != tt.wantRaw {
+					t.Fatalf("data = %s, want %s", got.Data, tt.wantRaw)
+				}
+			} else {
+				var payload eventPayload
+				if err := json.Unmarshal(got.Data, &payload); err != nil {
+					t.Fatalf("decode payload %s: %v", got.Data, err)
+				}
+				if payload != tt.wantPayload {
+					t.Fatalf("payload = %+v, want %+v", payload, tt.wantPayload)
+				}
+			}
+			if got.Timing == nil {
+				t.Fatal("Timing = nil, want engine hint")
+			}
+			if *got.Timing != tt.wantTiming {
+				t.Fatalf("Timing = %+v, want %+v", *got.Timing, tt.wantTiming)
 			}
 		})
 	}
