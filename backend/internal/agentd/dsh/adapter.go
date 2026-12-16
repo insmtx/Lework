@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // pageRecord 是 session/page 的一条记录；只有 event 记录承载消息。
@@ -69,10 +70,12 @@ func (d messageEventData) body() messageBody {
 	return messageBody{ID: d.ID, Content: d.Content}
 }
 
-// contentBlock 只取渲染需要的块；reasoning 忽略，image 以占位文本展示。
+// contentBlock 只取渲染需要的块；reasoning/thinking 保留为 reasoning part，
+// image 以占位文本展示。
 type contentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Thinking string `json:"thinking"`
 }
 
 type toolCallData struct {
@@ -108,6 +111,14 @@ func (d toolResultData) callID() string {
 type pendingCall struct {
 	toolCallData
 	fallback int
+	calledAt int64
+}
+
+// pendingResult 记录工具结果及其完成时间与状态，供工具 part 的 Timing 使用。
+type pendingResult struct {
+	result      toolResultData
+	completedAt int64
+	status      string
 }
 
 // turnStep 是工具挂载的归属键：同一 turn/step 的 assistant 消息。
@@ -134,7 +145,7 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 	messages := make([]opencode.Message, 0, len(records))
 	assistantIndex := make(map[turnStep]int)
 	calls := make([]pendingCall, 0)
-	results := make(map[string]toolResultData)
+	results := make(map[string]pendingResult)
 	lastAssistant := -1
 	stepStart := int64(0)
 
@@ -164,18 +175,19 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			message := opencode.Message{ID: id, Role: "user", Text: joinText(body.Content)}
 			if rec.Event.Type == "assistant/message" {
 				message.Role = "assistant"
-				message.Parts = textParts(body.Content)
 				lastAssistant = len(messages)
 				assistantIndex[turnStep{turn: data.Turn, step: data.Step}] = lastAssistant
+				created, completed := int64(0), int64(0)
 				if rec.Event.Time > 0 && !data.Interrupted {
-					created := earliestStreamTime(data.Stream)
+					created = earliestStreamTime(data.Stream)
 					if created <= 0 {
 						created = stepStart
 					}
 					if created <= 0 || created > rec.Event.Time {
 						created = rec.Event.Time
 					}
-					message.Time = &opencode.MessageTime{Created: created, Completed: rec.Event.Time}
+					completed = rec.Event.Time
+					message.Time = &opencode.MessageTime{Created: created, Completed: completed}
 					if data.Usage != nil {
 						message.Tokens = &opencode.TokenUsage{
 							Input:      data.Usage.InputTokens,
@@ -192,6 +204,7 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 						}
 					}
 				}
+				message.Parts = contentParts(body.Content, id, created, completed)
 				stepStart = 0
 			} else if rec.Event.Time > 0 {
 				message.Time = &opencode.MessageTime{Created: rec.Event.Time}
@@ -203,14 +216,22 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			if err := json.Unmarshal(rec.Event.Data, &call); err != nil {
 				return opencode.MessagePage{}, fmt.Errorf("decode dsh tool/call data: %w", err)
 			}
-			calls = append(calls, pendingCall{toolCallData: call, fallback: lastAssistant})
+			calls = append(calls, pendingCall{toolCallData: call, fallback: lastAssistant, calledAt: rec.Event.Time})
 
 		case "tool/result":
 			var result toolResultData
 			if err := json.Unmarshal(rec.Event.Data, &result); err != nil {
 				return opencode.MessagePage{}, fmt.Errorf("decode dsh tool/result data: %w", err)
 			}
-			results[result.callID()] = result
+			status := messaging.TimingStatusCompleted
+			if hasToolError(result.Error) || result.Message.IsError {
+				status = messaging.TimingStatusFailed
+			}
+			results[result.callID()] = pendingResult{
+				result:      result,
+				completedAt: rec.Event.Time,
+				status:      status,
+			}
 		}
 	}
 
@@ -232,10 +253,14 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			CallID: call.CallID,
 		}
 		state := toolState{Status: "running", Input: parseArguments(call.Arguments)}
+		timingStatus := messaging.TimingStatusRunning
+		var completedAt int64
 		if result, ok := results[call.CallID]; ok {
-			state.Output = joinText(result.Message.Content)
-			state.Error = errorText(result.Error)
-			if hasToolError(result.Error) || result.Message.IsError {
+			state.Output = joinText(result.result.Message.Content)
+			state.Error = errorText(result.result.Error)
+			timingStatus = result.status
+			completedAt = result.completedAt
+			if result.status == messaging.TimingStatusFailed {
 				state.Status = "error"
 			} else {
 				state.Status = "completed"
@@ -246,6 +271,14 @@ func PageRecords(sessionID string, records []json.RawMessage, limit int) (openco
 			return opencode.MessagePage{}, fmt.Errorf("encode dsh tool state: %w", err)
 		}
 		part.State = encoded
+		part.Timing = toolTiming(
+			messages[index].ID,
+			call.CallID,
+			call.Name,
+			call.calledAt,
+			completedAt,
+			timingStatus,
+		)
 		messages[index].Parts = append(messages[index].Parts, part)
 	}
 
@@ -275,18 +308,101 @@ func earliestStreamTime(records []streamRecord) int64 {
 // imagePlaceholder 是 DSH 图片块的文本占位：首版不渲染图片，但不能静默丢弃。
 const imagePlaceholder = "[图片]"
 
-// textParts 保留文本块顺序，工具 part 随后由调用方追加。
+// textParts 保留文本块顺序，不附加消息时间；用于无需时间窗的调用方。
 func textParts(blocks []contentBlock) []opencode.ContentPart {
+	return contentParts(blocks, "", 0, 0)
+}
+
+// contentParts 保留文本/思考/图片块顺序并生成 ordinal Timing；工具 part
+// 随后由调用方追加。msgID 为空时不生成 Timing，避免给匿名消息伪造 part ID。
+func contentParts(blocks []contentBlock, msgID string, created, completed int64) []opencode.ContentPart {
 	parts := make([]opencode.ContentPart, 0, len(blocks))
+	reasoningOrdinal, textOrdinal := 0, 0
 	for _, block := range blocks {
 		switch {
 		case block.Type == "text" && block.Text != "":
-			parts = append(parts, opencode.ContentPart{Type: "text", Text: block.Text})
+			part := opencode.ContentPart{Type: "text", Text: block.Text}
+			if msgID != "" {
+				part.Timing = partTiming(msgID, messaging.TimingKindText, textOrdinal, created, completed)
+				textOrdinal++
+			}
+			parts = append(parts, part)
+		case block.Type == "reasoning" || block.Type == "thinking":
+			text := block.Text
+			if text == "" {
+				text = block.Thinking
+			}
+			if text == "" {
+				continue
+			}
+			part := opencode.ContentPart{Type: "reasoning", Text: text}
+			if msgID != "" {
+				part.Timing = partTiming(msgID, messaging.TimingKindReasoning, reasoningOrdinal, created, completed)
+				reasoningOrdinal++
+			}
+			parts = append(parts, part)
 		case block.Type == "image":
-			parts = append(parts, opencode.ContentPart{Type: "text", Text: imagePlaceholder})
+			part := opencode.ContentPart{Type: "text", Text: imagePlaceholder}
+			if msgID != "" {
+				part.Timing = partTiming(msgID, messaging.TimingKindText, textOrdinal, created, completed)
+				textOrdinal++
+			}
+			parts = append(parts, part)
 		}
 	}
 	return parts
+}
+
+// partTiming 生成 assistant 文本/思考 part 的时序；只有消息时间窗存在时才标
+// engine 时间和 completed，否则保持 unknown 不猜时间。
+func partTiming(
+	messageID string,
+	kind messaging.TimingKind,
+	ordinal int,
+	startedAt, completedAt int64,
+) *messaging.EventTiming {
+	timing := messaging.EventTiming{
+		Kind:        kind,
+		ID:          messaging.PartTimingID(messageID, kind, ordinal),
+		ParentID:    messageID,
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+	}
+	switch {
+	case completedAt > 0:
+		timing.Status = messaging.TimingStatusCompleted
+	case startedAt > 0:
+		timing.Status = messaging.TimingStatusRunning
+	default:
+		timing.Status = messaging.TimingStatusUnknown
+	}
+	if startedAt > 0 || completedAt > 0 {
+		timing.Source = messaging.TimingSourceEngine
+	}
+	normalized := messaging.NormalizeTiming(timing)
+	return &normalized
+}
+
+// toolTiming 生成工具 part 的时序；缺少起止时间时保留状态但不补 0 时长。
+func toolTiming(
+	parentID, callID, name string,
+	startedAt, completedAt int64,
+	status string,
+) *messaging.EventTiming {
+	timing := messaging.EventTiming{
+		Kind:        messaging.TimingKindTool,
+		ID:          callID,
+		ParentID:    parentID,
+		Category:    messaging.ToolCategory(name),
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+		Status:      status,
+	}
+	if startedAt > 0 || completedAt > 0 {
+		timing.Source = messaging.TimingSourceEngine
+	}
+	normalized := messaging.NormalizeTiming(timing)
+	return &normalized
 }
 
 // joinText 拼接内容里的 text 块。
@@ -697,20 +813,40 @@ func eventFromFollow(event followEvent) *opencode.Event {
 	case "assistant/message":
 		return newEvent("session.updated", "", nil)
 	case "tool/call":
-		var data struct {
-			CallID string `json:"callId"`
-		}
+		var data toolCallData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			return nil
 		}
-		return newEvent("session.tool.called", "", idEventData{ID: data.CallID})
+		ev := newEvent("session.tool.called", "", toolEventData{ID: data.CallID, Name: data.Name})
+		ev.Timing = engineTimingHint(messaging.EventTiming{
+			Kind:      messaging.TimingKindTool,
+			ID:        data.CallID,
+			Category:  messaging.ToolCategory(data.Name),
+			StartedAt: event.Time,
+			Status:    messaging.TimingStatusRunning,
+		})
+		return ev
 	case "tool/result":
 		// 真实载荷把 callId 放在 message.toolCallId，复用分页侧的兼容读取。
 		var data toolResultData
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			return nil
 		}
-		return newEvent("session.tool.progress", "", idEventData{ID: data.callID()})
+		kind := "session.tool.success"
+		status := messaging.TimingStatusCompleted
+		if hasToolError(data.Error) || data.Message.IsError {
+			kind = "session.tool.failed"
+			status = messaging.TimingStatusFailed
+		}
+		id := data.callID()
+		ev := newEvent(kind, "", toolEventData{ID: id})
+		ev.Timing = engineTimingHint(messaging.EventTiming{
+			Kind:        messaging.TimingKindTool,
+			ID:          id,
+			CompletedAt: event.Time,
+			Status:      status,
+		})
+		return ev
 	case "workspace/changes":
 		var data struct {
 			Turn int `json:"turn"`
@@ -728,7 +864,13 @@ func eventFromFollow(event followEvent) *opencode.Event {
 		}
 		return newEvent("session.updated", "", sessionTitleData{Title: data.Title})
 	case "turn/start":
-		return newEvent("session.execution.started", "", nil)
+		ev := newEvent("session.execution.started", "", nil)
+		ev.Timing = engineTimingHint(messaging.EventTiming{
+			Kind:      messaging.TimingKindExecution,
+			StartedAt: event.Time,
+			Status:    messaging.TimingStatusRunning,
+		})
+		return ev
 	case "turn/end":
 		var data struct {
 			Reason struct {
@@ -742,10 +884,41 @@ func eventFromFollow(event followEvent) *opencode.Event {
 		if kind == "" {
 			return nil
 		}
-		return newEvent(kind, "", nil)
+		ev := newEvent(kind, "", nil)
+		ev.Timing = engineTimingHint(messaging.EventTiming{
+			Kind:        messaging.TimingKindExecution,
+			CompletedAt: event.Time,
+			Status:      executionTimingStatus(kind),
+		})
+		return ev
 	default:
 		// step/* 与 assistant/attempt 是 attempt 内部事件，前端不消费。
 		return nil
+	}
+}
+
+// engineTimingHint 只在事件真的带引擎时间时返回 hint；缺时间时返回 nil，
+// 由归一化器按到达时间派生 derived span。
+func engineTimingHint(timing messaging.EventTiming) *messaging.EventTiming {
+	if timing.StartedAt <= 0 && timing.CompletedAt <= 0 {
+		return nil
+	}
+	timing.Source = messaging.TimingSourceEngine
+	normalized := messaging.NormalizeTiming(timing)
+	return &normalized
+}
+
+// executionTimingStatus 把执行终态事件映射为 Timing 状态。
+func executionTimingStatus(eventType string) string {
+	switch eventType {
+	case "session.execution.succeeded":
+		return messaging.TimingStatusCompleted
+	case "session.execution.interrupted":
+		return messaging.TimingStatusInterrupted
+	case "session.execution.failed":
+		return messaging.TimingStatusFailed
+	default:
+		return messaging.TimingStatusUnknown
 	}
 }
 
@@ -753,6 +926,7 @@ func eventFromFollow(event followEvent) *opencode.Event {
 type followEvent struct {
 	Type string          `json:"type"`
 	Seq  int             `json:"seq"`
+	Time int64           `json:"time"`
 	Data json.RawMessage `json:"data"`
 }
 
@@ -809,8 +983,9 @@ func eventFromAssistantStream(raw json.RawMessage) *opencode.Event {
 }
 
 // 控制面已消费的事件载荷，字段名沿用 OpenCode 的既有约定。
-type idEventData struct {
-	ID string `json:"id"`
+type toolEventData struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 type sessionEventData struct {

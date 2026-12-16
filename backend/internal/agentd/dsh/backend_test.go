@@ -12,6 +12,7 @@ import (
 
 	"github.com/insmtx/lework/backend/internal/agentd/engine"
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // fakeClient 实现完整的 rpcClient；未用到的终端方法留空桩。
@@ -1152,6 +1153,63 @@ func TestGlobalReaderReconnects(t *testing.T) {
 // 确保 Backend 同时实现会话后端与事件源；Task 12 补齐事件源。
 var _ engine.SessionBackend = (*Backend)(nil)
 var _ engine.EventSource = (*Backend)(nil)
+
+func TestApplyFollowFrameBroadcastsToolOutcomeTiming(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	sub := &eventSub{ch: make(chan opencode.Event, 8)}
+	b.mu.Lock()
+	b.subs[1] = sub
+	b.mu.Unlock()
+
+	frames := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"tool/call","seq":1,"time":2100,"data":{"callId":"c1","name":"bash"}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"tool/result","seq":2,"time":2600,"data":{"message":{"toolCallId":"c1","content":[{"type":"text","text":"ok"}],"isError":false}}}}`),
+		json.RawMessage(`{"type":"event","event":{"type":"tool/result","seq":3,"time":2800,"data":{"message":{"toolCallId":"c2","content":[{"type":"text","text":"boom"}],"isError":true}}}}`),
+	}
+	for _, frame := range frames {
+		b.applyFollowFrame("session-1", frame)
+	}
+
+	want := []struct {
+		eventType   string
+		id          string
+		name        string
+		status      string
+		startedAt   int64
+		completedAt int64
+	}{
+		{"session.tool.called", "c1", "bash", messaging.TimingStatusRunning, 2100, 0},
+		{"session.tool.success", "c1", "", messaging.TimingStatusCompleted, 0, 2600},
+		{"session.tool.failed", "c2", "", messaging.TimingStatusFailed, 0, 2800},
+	}
+	for i, w := range want {
+		var ev opencode.Event
+		select {
+		case ev = <-sub.ch:
+		default:
+			t.Fatalf("event %d not broadcast", i)
+		}
+		if ev.Type != w.eventType || ev.SessionID != "session-1" {
+			t.Fatalf("event %d = %+v, want %s", i, ev, w.eventType)
+		}
+		var data toolEventData
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("event %d data: %v", i, err)
+		}
+		if data.ID != w.id || data.Name != w.name {
+			t.Fatalf("event %d data = %+v, want id=%q name=%q", i, data, w.id, w.name)
+		}
+		if ev.Timing == nil ||
+			ev.Timing.Kind != messaging.TimingKindTool ||
+			ev.Timing.ID != w.id ||
+			ev.Timing.Status != w.status ||
+			ev.Timing.StartedAt != w.startedAt ||
+			ev.Timing.CompletedAt != w.completedAt ||
+			ev.Timing.Source != messaging.TimingSourceEngine {
+			t.Fatalf("event %d timing = %+v", i, ev.Timing)
+		}
+	}
+}
 
 func TestBackendListSessionModelsMapsGroupsAndDefault(t *testing.T) {
 	fake := &fakeClient{catalog: ModelCatalog{
