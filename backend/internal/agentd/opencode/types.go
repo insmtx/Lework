@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"time"
+
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // Session is a conversation bound to a working directory.
@@ -263,13 +265,14 @@ type MessageError struct {
 // output, error) so the browser can render a tool card without the agent
 // interpreting provider-specific shapes.
 type ContentPart struct {
-	Type   string          `json:"type"`
-	Text   string          `json:"text,omitempty"`
-	Tool   string          `json:"tool,omitempty"`
-	CallID string          `json:"callID,omitempty"`
-	Name   string          `json:"name,omitempty"`
-	ID     string          `json:"id,omitempty"`
-	State  json.RawMessage `json:"state,omitempty"`
+	Type   string                 `json:"type"`
+	Text   string                 `json:"text,omitempty"`
+	Tool   string                 `json:"tool,omitempty"`
+	CallID string                 `json:"callID,omitempty"`
+	Name   string                 `json:"name,omitempty"`
+	ID     string                 `json:"id,omitempty"`
+	State  json.RawMessage        `json:"state,omitempty"`
+	Timing *messaging.EventTiming `json:"timing,omitempty"`
 }
 
 // Event is one frame from the OpenCode event feed. Type is the event name and
@@ -277,10 +280,11 @@ type ContentPart struct {
 // SessionID is lifted out of data.sessionID because v2 does not put it at the
 // top level; session-less events leave it empty.
 type Event struct {
-	ID        string          `json:"id,omitempty"`
-	Type      string          `json:"type"`
-	SessionID string          `json:"sessionID,omitempty"`
-	Data      json.RawMessage `json:"data,omitempty"`
+	ID        string                 `json:"id,omitempty"`
+	Type      string                 `json:"type"`
+	SessionID string                 `json:"sessionID,omitempty"`
+	Data      json.RawMessage        `json:"data,omitempty"`
+	Timing    *messaging.EventTiming `json:"timing,omitempty"`
 }
 
 // FileDiff is one changed file in a session turn diff. Patch is a unified diff;
@@ -426,9 +430,10 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 // eventWire mirrors the v2 event envelope. The event ID is used for
 // correlation; it is not a replay cursor (see the I0 findings).
 type eventWire struct {
-	ID   string          `json:"id"`
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
+	ID     string                 `json:"id"`
+	Type   string                 `json:"type"`
+	Data   json.RawMessage        `json:"data"`
+	Timing *messaging.EventTiming `json:"timing,omitempty"`
 }
 
 // UnmarshalJSON lifts data.sessionID to the top level.
@@ -440,6 +445,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	e.ID = wire.ID
 	e.Type = wire.Type
 	e.Data = wire.Data
+	e.Timing = wire.Timing
 	if len(wire.Data) > 0 {
 		var meta struct {
 			SessionID string `json:"sessionID"`

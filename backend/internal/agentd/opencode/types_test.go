@@ -2,7 +2,10 @@ package opencode
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 func TestSessionUnmarshalProjectsModel(t *testing.T) {
@@ -147,6 +150,68 @@ func TestMessageUsageRoundTrip(t *testing.T) {
 	}
 	if got.Time == nil || got.Time.Completed != 2 || got.TurnID != "tu_1" {
 		t.Fatalf("usage fields = %+v %q", got.Time, got.TurnID)
+	}
+}
+
+func TestContentPartTimingRoundTrip(t *testing.T) {
+	src := ContentPart{
+		Type:   "tool",
+		Tool:   "bash",
+		CallID: "call_1",
+		Timing: &messaging.EventTiming{
+			Kind:       messaging.TimingKindTool,
+			ID:         "call_1",
+			Category:   "shell",
+			DurationMS: 42,
+			Status:     messaging.TimingStatusCompleted,
+			Source:     messaging.TimingSourceEngine,
+		},
+	}
+	data, err := json.Marshal(src)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	if !strings.Contains(string(data), `"timing":`) {
+		t.Fatalf("JSON = %s, want timing field", data)
+	}
+	var got ContentPart
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if got.Timing == nil {
+		t.Fatal("Timing = nil, want preserved")
+	}
+	if *got.Timing != *src.Timing {
+		t.Fatalf("Timing = %+v, want %+v", *got.Timing, *src.Timing)
+	}
+}
+
+func TestEventTimingRoundTrip(t *testing.T) {
+	raw := []byte(`{"id":"evt_1","type":"message.part.updated","sessionID":"ses_1",
+		"timing":{"kind":"tool","id":"call_1","duration_ms":42},
+		"data":{"sessionID":"ses_1","text":"hi"}}`)
+	var got Event
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if got.SessionID != "ses_1" {
+		t.Fatalf("SessionID = %q, want ses_1", got.SessionID)
+	}
+	if got.Timing == nil || got.Timing.Kind != messaging.TimingKindTool ||
+		got.Timing.ID != "call_1" || got.Timing.DurationMS != 42 {
+		t.Fatalf("Timing = %+v, want tool timing", got.Timing)
+	}
+
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	var roundTrip Event
+	if err := json.Unmarshal(data, &roundTrip); err != nil {
+		t.Fatalf("round-trip Unmarshal() error = %v", err)
+	}
+	if roundTrip.Timing == nil || *roundTrip.Timing != *got.Timing {
+		t.Fatalf("round-trip Timing = %+v, want %+v", roundTrip.Timing, got.Timing)
 	}
 }
 

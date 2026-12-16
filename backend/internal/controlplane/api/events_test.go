@@ -11,6 +11,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/event"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // streamAs 以账号身份（普通用户）建立事件流。
@@ -55,6 +56,30 @@ func waitNodeEvent(t *testing.T, env *testEnv, rec *streamRecorder, nodeID, even
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("stream body %q does not contain %q", rec.text(), marker)
+}
+
+func TestEventsStreamIncludesTiming(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	node, _, _ := env.addNode("n1")
+	stream := startEvents(t, env, "/api/events")
+	defer stream.cancel()
+
+	env.hub.Publish(event.Event{
+		NodeID:    node.ID,
+		SessionID: "ses_1",
+		Type:      "message.part.updated",
+		Timing: &messaging.EventTiming{
+			Kind:       messaging.TimingKindTool,
+			ID:         "call_1",
+			DurationMS: 42,
+		},
+		Time: time.Now(),
+	})
+
+	waitBody(t, stream.rec, `"timing":{"kind":"tool","id":"call_1","duration_ms":42}`)
+
+	stream.cancel()
+	waitStreamDone(t, stream)
 }
 
 // TestEventsStreamSkipsLiveByDefault 固化默认订阅只收状态事件：总览等常驻

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // FrameType identifies the kind of message carried by a Frame. It is a string
@@ -61,12 +63,13 @@ type FrameError struct {
 // Event is an asynchronous notification about a node or session. Seq is
 // monotonic per session so that receivers can detect gaps and resync.
 type Event struct {
-	NodeID    string          `json:"node_id"`
-	SessionID string          `json:"session_id,omitempty"`
-	Seq       int64           `json:"seq"`
-	Type      string          `json:"type"`
-	Data      json.RawMessage `json:"data,omitempty"`
-	Time      time.Time       `json:"time"`
+	NodeID    string                 `json:"node_id"`
+	SessionID string                 `json:"session_id,omitempty"`
+	Seq       int64                  `json:"seq"`
+	Type      string                 `json:"type"`
+	Data      json.RawMessage        `json:"data,omitempty"`
+	Time      time.Time              `json:"time"`
+	Timing    *messaging.EventTiming `json:"timing,omitempty"`
 }
 
 // Validate checks that the frame carries the fields its type requires.
