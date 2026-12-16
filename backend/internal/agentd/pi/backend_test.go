@@ -548,14 +548,16 @@ func TestHandleEventToolAndReasoningTiming(t *testing.T) {
 	})
 	expectTool("session.tool.failed", "tc3", "bash")
 
-	message := map[string]any{"role": "assistant", "timestamp": int64(1700000000001)}
 	assistantMessageID := "ses-live:a:1700000000001"
-	handleMessage := func(update map[string]any) {
+	handleMessageAt := func(timestamp int64, update map[string]any) {
 		handle(map[string]any{
 			"type":                  "message_update",
-			"message":               message,
+			"message":               map[string]any{"role": "assistant", "timestamp": timestamp},
 			"assistantMessageEvent": update,
 		})
+	}
+	handleMessage := func(update map[string]any) {
+		handleMessageAt(1700000000001, update)
 	}
 	expectReasoning := func(eventType string, ordinal int, wantDelta, wantText string) {
 		t.Helper()
@@ -596,17 +598,75 @@ func TestHandleEventToolAndReasoningTiming(t *testing.T) {
 	handleMessage(map[string]any{"type": "thinking_end", "content": "more"})
 	expectReasoning("session.reasoning.ended", 1, "", "more")
 
+	expectText := func(eventType, wantMessageID string, ordinal int, wantDelta, wantText string) {
+		t.Helper()
+		ev := waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == eventType })
+		var data struct {
+			AssistantMessageID string `json:"assistantMessageID"`
+			Ordinal            int    `json:"ordinal"`
+			Delta              string `json:"delta"`
+			Text               string `json:"text"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode %s: %v", eventType, err)
+		}
+		if data.AssistantMessageID != wantMessageID || data.Ordinal != ordinal {
+			t.Fatalf("%s data = %+v, want message=%q ordinal=%d", eventType, data, wantMessageID, ordinal)
+		}
+		if wantDelta != "" && data.Delta != wantDelta {
+			t.Fatalf("%s delta = %q, want %q", eventType, data.Delta, wantDelta)
+		}
+		if wantText != "" && data.Text != wantText {
+			t.Fatalf("%s text = %q, want %q", eventType, data.Text, wantText)
+		}
+	}
+
+	handleMessage(map[string]any{"type": "text_start"})
+	expectText("session.text.delta", assistantMessageID, 0, "", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "he"})
+	expectText("session.text.delta", assistantMessageID, 0, "he", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "llo"})
+	expectText("session.text.delta", assistantMessageID, 0, "llo", "")
+	handleMessage(map[string]any{"type": "text_end"})
+	expectText("session.text.ended", assistantMessageID, 0, "", "hello")
+
+	handleMessage(map[string]any{"type": "text_start"})
+	expectText("session.text.delta", assistantMessageID, 1, "", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "bye"})
+	expectText("session.text.delta", assistantMessageID, 1, "bye", "")
+	handleMessage(map[string]any{"type": "text_end", "content": "bye"})
+	expectText("session.text.ended", assistantMessageID, 1, "", "bye")
+
+	secondMessageID := "ses-live:a:1700000000002"
+	handleMessageAt(1700000000002, map[string]any{"type": "text_start"})
+	expectText("session.text.delta", secondMessageID, 0, "", "")
+	handleMessageAt(1700000000002, map[string]any{"type": "text_delta", "delta": "new"})
+	expectText("session.text.delta", secondMessageID, 0, "new", "")
+	handleMessageAt(1700000000002, map[string]any{"type": "text_end"})
+	expectText("session.text.ended", secondMessageID, 0, "", "new")
+
 	history := toMessages("ses-live", []storedEntry{{
 		id: "a1",
 		msg: piMessage{
-			Role:      "assistant",
-			Content:   []byte(`[{"type":"thinking","thinking":"step two"}]`),
+			Role: "assistant",
+			Content: []byte(`[
+				{"type":"thinking","thinking":"step two"},
+				{"type":"text","text":"hello"},
+				{"type":"text","text":"bye"}
+			]`),
 			Timestamp: 1700000000001,
 		},
 	}})
-	historyID := history[0].Parts[0].Timing.ID
-	if historyID != assistantMessageID+":reasoning:0" {
-		t.Fatalf("history reasoning id = %q, want %q", historyID, assistantMessageID+":reasoning:0")
+	if len(history[0].Parts) != 3 {
+		t.Fatalf("history parts = %+v, want 3", history[0].Parts)
+	}
+	historyReasoningID := history[0].Parts[0].Timing.ID
+	if historyReasoningID != assistantMessageID+":reasoning:0" {
+		t.Fatalf("history reasoning id = %q, want %q", historyReasoningID, assistantMessageID+":reasoning:0")
+	}
+	if history[0].Parts[1].Timing.ID != assistantMessageID+":text:0" ||
+		history[0].Parts[2].Timing.ID != assistantMessageID+":text:1" {
+		t.Fatalf("history text ids = %q, %q", history[0].Parts[1].Timing.ID, history[0].Parts[2].Timing.ID)
 	}
 
 	handle(map[string]any{"type": "agent_start"})

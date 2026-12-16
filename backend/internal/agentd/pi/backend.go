@@ -65,7 +65,7 @@ func (s *eventSub) close() {
 	close(s.ch)
 }
 
-type thinkingStream struct {
+type ordinalStream struct {
 	nextOrdinal    int
 	currentOrdinal int
 	text           string
@@ -73,12 +73,13 @@ type thinkingStream struct {
 
 type piSession struct {
 	spawnMu sync.Mutex
-	// eventMu guards streamText and streamThinking: streaming events are
+	// eventMu guards streaming buffers and part ordinals: streaming events are
 	// delivered on this session's single reader goroutine, but Close/replies
 	// may run on other goroutines.
 	eventMu        sync.Mutex
 	streamText     map[string]string
-	streamThinking map[string]*thinkingStream
+	textStream     map[string]*ordinalStream
+	streamThinking map[string]*ordinalStream
 
 	id               string
 	path             string
@@ -1206,42 +1207,68 @@ func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMes
 	if state.streamText == nil {
 		state.streamText = make(map[string]string)
 	}
+	if state.textStream == nil {
+		state.textStream = make(map[string]*ordinalStream)
+	}
 	if state.streamThinking == nil {
-		state.streamThinking = make(map[string]*thinkingStream)
+		state.streamThinking = make(map[string]*ordinalStream)
 	}
 	switch update.Type {
 	case "text_start":
+		stream := state.textStream[messageID]
+		if stream == nil {
+			stream = &ordinalStream{}
+			state.textStream[messageID] = stream
+		}
+		stream.currentOrdinal = stream.nextOrdinal
+		stream.nextOrdinal++
+		stream.text = ""
+		ordinal := stream.currentOrdinal
 		state.streamText[messageID] = ""
 		state.eventMu.Unlock()
 		b.publishEvent("session.text.delta", sessionID, textDeltaData{
 			AssistantMessageID: messageID,
-			Ordinal:            0,
+			Ordinal:            ordinal,
 			Delta:              update.Delta,
 		})
 	case "text_delta":
+		stream := state.textStream[messageID]
+		if stream == nil {
+			stream = &ordinalStream{}
+			state.textStream[messageID] = stream
+		}
+		stream.text += update.Delta
 		state.streamText[messageID] += update.Delta
+		ordinal := stream.currentOrdinal
 		state.eventMu.Unlock()
 		b.publishEvent("session.text.delta", sessionID, textDeltaData{
 			AssistantMessageID: messageID,
-			Ordinal:            0,
+			Ordinal:            ordinal,
 			Delta:              update.Delta,
 		})
 	case "text_end":
+		stream := state.textStream[messageID]
+		if stream == nil {
+			stream = &ordinalStream{}
+			state.textStream[messageID] = stream
+		}
 		text := update.Content
 		if text == "" {
 			text = state.streamText[messageID]
 		}
+		ordinal := stream.currentOrdinal
+		stream.text = ""
 		delete(state.streamText, messageID)
 		state.eventMu.Unlock()
 		b.publishEvent("session.text.ended", sessionID, textEndedData{
 			AssistantMessageID: messageID,
-			Ordinal:            0,
+			Ordinal:            ordinal,
 			Text:               text,
 		})
 	case "thinking_start":
 		stream := state.streamThinking[messageID]
 		if stream == nil {
-			stream = &thinkingStream{}
+			stream = &ordinalStream{}
 			state.streamThinking[messageID] = stream
 		}
 		stream.currentOrdinal = stream.nextOrdinal
@@ -1256,7 +1283,7 @@ func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMes
 	case "thinking_delta":
 		stream := state.streamThinking[messageID]
 		if stream == nil {
-			stream = &thinkingStream{}
+			stream = &ordinalStream{}
 			state.streamThinking[messageID] = stream
 		}
 		stream.text += update.Delta
@@ -1270,7 +1297,7 @@ func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMes
 	case "thinking_end":
 		stream := state.streamThinking[messageID]
 		if stream == nil {
-			stream = &thinkingStream{}
+			stream = &ordinalStream{}
 			state.streamThinking[messageID] = stream
 		}
 		text := update.Content
