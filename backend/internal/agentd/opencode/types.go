@@ -551,8 +551,8 @@ func partTimingStatus(stateStatus string, startedAt, completedAt int64) string {
 		return messaging.TimingStatusFailed
 	case "running", "streaming", "pending":
 		return messaging.TimingStatusRunning
-	case "unknown":
-		return messaging.TimingStatusUnknown
+	case "completed", "done":
+		return messaging.TimingStatusCompleted
 	case "":
 		if completedAt > 0 {
 			return messaging.TimingStatusCompleted
@@ -562,7 +562,7 @@ func partTimingStatus(stateStatus string, startedAt, completedAt int64) string {
 		}
 		return messaging.TimingStatusUnknown
 	default:
-		return messaging.TimingStatusCompleted
+		return messaging.TimingStatusUnknown
 	}
 }
 

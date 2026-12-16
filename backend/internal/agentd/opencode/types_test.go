@@ -402,6 +402,33 @@ func TestMessageUnmarshalTimingMissingFields(t *testing.T) {
 	}
 }
 
+func TestMessageUnmarshalTimingStatusMapping(t *testing.T) {
+	cases := []struct {
+		stateStatus string
+		want        string
+	}{
+		{"completed", messaging.TimingStatusCompleted},
+		{"done", messaging.TimingStatusCompleted},
+		{"error", messaging.TimingStatusFailed},
+		{"running", messaging.TimingStatusRunning},
+		{"streaming", messaging.TimingStatusRunning},
+		{"pending", messaging.TimingStatusRunning},
+		{"cancelled", messaging.TimingStatusUnknown},
+		{"aborted", messaging.TimingStatusUnknown},
+	}
+	for _, tc := range cases {
+		raw := []byte(`{"id":"m1","type":"assistant","content":[{"type":"tool","id":"call_1","name":"bash","state":{"status":"` + tc.stateStatus + `"}}]}`)
+		var got Message
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatalf("%s: Unmarshal() error = %v", tc.stateStatus, err)
+		}
+		timing := got.Parts[0].Timing
+		if timing == nil || timing.Status != tc.want {
+			t.Fatalf("%s: timing = %+v, want status %q", tc.stateStatus, timing, tc.want)
+		}
+	}
+}
+
 func TestMessageUnmarshalTimingSkewDropsDuration(t *testing.T) {
 	raw := []byte(`{"id":"m2","type":"assistant","content":[
 		{"type":"reasoning","text":"r","time":{"created":1800,"completed":1000}},
