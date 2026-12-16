@@ -10,6 +10,7 @@ package opencode
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/insmtx/lework/backend/pkg/messaging"
@@ -273,6 +274,66 @@ type ContentPart struct {
 	ID     string                 `json:"id,omitempty"`
 	State  json.RawMessage        `json:"state,omitempty"`
 	Timing *messaging.EventTiming `json:"timing,omitempty"`
+
+	partTime    *partTimeWire
+	stateStatus string
+	stateTime   stateTimeWire
+}
+
+// partTimeWire 是 OpenCode part 顶层 time 的形状。
+type partTimeWire struct {
+	Created   int64 `json:"created"`
+	Ran       int64 `json:"ran"`
+	Completed int64 `json:"completed"`
+}
+
+// stateTimeWire 是 tool part state.time 的形状。
+type stateTimeWire struct {
+	Start int64 `json:"start"`
+	End   int64 `json:"end"`
+}
+
+// UnmarshalJSON keeps raw state bytes and any input timing while extracting
+// part-level time and state metadata for message-level timing projection.
+func (p *ContentPart) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Type   string                 `json:"type"`
+		Text   string                 `json:"text"`
+		Tool   string                 `json:"tool"`
+		CallID string                 `json:"callID"`
+		Name   string                 `json:"name"`
+		ID     string                 `json:"id"`
+		State  json.RawMessage        `json:"state"`
+		Timing *messaging.EventTiming `json:"timing"`
+		Time   *partTimeWire          `json:"time"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	p.Type = wire.Type
+	p.Text = wire.Text
+	p.Tool = wire.Tool
+	p.CallID = wire.CallID
+	p.Name = wire.Name
+	p.ID = wire.ID
+	p.State = wire.State
+	p.Timing = wire.Timing
+	p.partTime = wire.Time
+	p.stateStatus = ""
+	p.stateTime = stateTimeWire{}
+	if len(wire.State) > 0 {
+		var meta struct {
+			Status string         `json:"status"`
+			Time   *stateTimeWire `json:"time"`
+		}
+		if err := json.Unmarshal(wire.State, &meta); err == nil {
+			p.stateStatus = meta.Status
+			if meta.Time != nil {
+				p.stateTime = *meta.Time
+			}
+		}
+	}
+	return nil
 }
 
 // Event is one frame from the OpenCode event feed. Type is the event name and
@@ -410,6 +471,7 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	m.Tokens = wire.Tokens
 	m.Model = wire.Model
 	m.TurnID = wire.TurnID
+	reasoningOrdinal, textOrdinal := 0, 0
 	for i := range wire.Content {
 		part := &wire.Content[i]
 		if part.Type == "text" {
@@ -423,8 +485,85 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 		if part.CallID == "" {
 			part.CallID = part.ID
 		}
+		if m.Role == "assistant" && part.Timing == nil {
+			part.Timing = projectPartTiming(m.ID, part, &reasoningOrdinal, &textOrdinal)
+		}
 	}
 	return nil
+}
+
+// projectPartTiming builds the normalized Timing span for one assistant content part.
+func projectPartTiming(messageID string, part *ContentPart, reasoningOrdinal, textOrdinal *int) *messaging.EventTiming {
+	var timing messaging.EventTiming
+	switch part.Type {
+	case "reasoning":
+		timing = messaging.EventTiming{
+			Kind:     messaging.TimingKindReasoning,
+			ID:       messaging.PartTimingID(messageID, messaging.TimingKindReasoning, *reasoningOrdinal),
+			ParentID: messageID,
+		}
+		*reasoningOrdinal = *reasoningOrdinal + 1
+	case "text":
+		timing = messaging.EventTiming{
+			Kind:     messaging.TimingKindText,
+			ID:       messaging.PartTimingID(messageID, messaging.TimingKindText, *textOrdinal),
+			ParentID: messageID,
+		}
+		*textOrdinal = *textOrdinal + 1
+	case "tool":
+		timing = messaging.EventTiming{
+			Kind:     messaging.TimingKindTool,
+			ID:       part.CallID,
+			ParentID: messageID,
+			Category: messaging.ToolCategory(part.Tool),
+		}
+	default:
+		return nil
+	}
+	timing.StartedAt, timing.CompletedAt = partTimingBounds(part)
+	timing.Status = partTimingStatus(part.stateStatus, timing.StartedAt, timing.CompletedAt)
+	timing.Source = messaging.TimingSourceEngine
+	normalized := messaging.NormalizeTiming(timing)
+	return &normalized
+}
+
+// partTimingBounds 取工具 state.time 优先、其次 part 顶层 time 的起止时间。
+func partTimingBounds(part *ContentPart) (int64, int64) {
+	var started, completed int64
+	if part.partTime != nil {
+		started, completed = part.partTime.Created, part.partTime.Completed
+	}
+	if part.Type == "tool" {
+		if part.stateTime.Start > 0 {
+			started = part.stateTime.Start
+		}
+		if part.stateTime.End > 0 {
+			completed = part.stateTime.End
+		}
+	}
+	return started, completed
+}
+
+// partTimingStatus maps OpenCode state.status to the shared timing status set.
+func partTimingStatus(stateStatus string, startedAt, completedAt int64) string {
+	switch strings.ToLower(strings.TrimSpace(stateStatus)) {
+	case "error":
+		return messaging.TimingStatusFailed
+	case "running", "streaming", "pending":
+		return messaging.TimingStatusRunning
+	case "unknown":
+		return messaging.TimingStatusUnknown
+	case "":
+		if completedAt > 0 {
+			return messaging.TimingStatusCompleted
+		}
+		if startedAt > 0 {
+			return messaging.TimingStatusRunning
+		}
+		return messaging.TimingStatusUnknown
+	default:
+		return messaging.TimingStatusCompleted
+	}
 }
 
 // eventWire mirrors the v2 event envelope. The event ID is used for

@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -212,6 +213,213 @@ func TestEventTimingRoundTrip(t *testing.T) {
 	}
 	if roundTrip.Timing == nil || *roundTrip.Timing != *got.Timing {
 		t.Fatalf("round-trip Timing = %+v, want %+v", roundTrip.Timing, got.Timing)
+	}
+}
+
+func TestMessageUnmarshalContentPartTiming(t *testing.T) {
+	raw, err := os.ReadFile("testdata/messages_timing.json")
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	var got Message
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if len(got.Parts) != 4 {
+		t.Fatalf("Parts len = %d, want 4", len(got.Parts))
+	}
+
+	reasoning := got.Parts[0]
+	wantReasoning := messaging.EventTiming{
+		Kind:        messaging.TimingKindReasoning,
+		ID:          "m1:reasoning:0",
+		ParentID:    "m1",
+		StartedAt:   1000,
+		CompletedAt: 1800,
+		DurationMS:  800,
+		Status:      messaging.TimingStatusCompleted,
+		Source:      messaging.TimingSourceEngine,
+	}
+	if reasoning.Timing == nil || *reasoning.Timing != wantReasoning {
+		t.Fatalf("reasoning timing = %+v, want %+v", reasoning.Timing, wantReasoning)
+	}
+	if reasoning.Timing.Category != "" {
+		t.Fatalf("reasoning category = %q, want empty", reasoning.Timing.Category)
+	}
+
+	toolCompleted := got.Parts[1]
+	wantTool := messaging.EventTiming{
+		Kind:        messaging.TimingKindTool,
+		ID:          "call_1",
+		ParentID:    "m1",
+		Category:    "shell",
+		StartedAt:   1200,
+		CompletedAt: 1600,
+		DurationMS:  400,
+		Status:      messaging.TimingStatusCompleted,
+		Source:      messaging.TimingSourceEngine,
+	}
+	if toolCompleted.Timing == nil || *toolCompleted.Timing != wantTool {
+		t.Fatalf("completed tool timing = %+v, want %+v", toolCompleted.Timing, wantTool)
+	}
+	const completedToolState = `{"status":"completed","input":{"command":"ls"},"output":"a.txt","time":{"start":1200,"end":1600}}`
+	if string(toolCompleted.State) != completedToolState {
+		t.Fatalf("completed tool state = %s, want %s", toolCompleted.State, completedToolState)
+	}
+	var completedState struct {
+		Status string `json:"status"`
+		Output string `json:"output"`
+		Time   struct {
+			Start int64 `json:"start"`
+			End   int64 `json:"end"`
+		} `json:"time"`
+	}
+	if err := json.Unmarshal(toolCompleted.State, &completedState); err != nil {
+		t.Fatalf("completed tool state Unmarshal() error = %v", err)
+	}
+	if completedState.Status != "completed" || completedState.Output != "a.txt" ||
+		completedState.Time.Start != 1200 || completedState.Time.End != 1600 {
+		t.Fatalf("completed tool state = %+v", completedState)
+	}
+
+	toolRunning := got.Parts[2]
+	wantRunning := messaging.EventTiming{
+		Kind:      messaging.TimingKindTool,
+		ID:        "call_2",
+		ParentID:  "m1",
+		Category:  "read",
+		StartedAt: 2000,
+		Status:    messaging.TimingStatusRunning,
+		Source:    messaging.TimingSourceEngine,
+	}
+	if toolRunning.Timing == nil || *toolRunning.Timing != wantRunning {
+		t.Fatalf("running tool timing = %+v, want %+v", toolRunning.Timing, wantRunning)
+	}
+	const runningToolState = `{"status":"running","input":{"path":"a.txt"}}`
+	if string(toolRunning.State) != runningToolState {
+		t.Fatalf("running tool state = %s, want %s", toolRunning.State, runningToolState)
+	}
+
+	text := got.Parts[3]
+	wantText := messaging.EventTiming{
+		Kind:     messaging.TimingKindText,
+		ID:       "m1:text:0",
+		ParentID: "m1",
+		Status:   messaging.TimingStatusUnknown,
+		Source:   messaging.TimingSourceEngine,
+	}
+	if text.Timing == nil || *text.Timing != wantText {
+		t.Fatalf("text timing = %+v, want %+v", text.Timing, wantText)
+	}
+}
+
+func TestMessageUnmarshalTimingMissingFields(t *testing.T) {
+	raw := []byte(`{"id":"m1","type":"assistant","content":[
+		{"type":"reasoning","text":"a"},
+		{"type":"text","text":"b"},
+		{"type":"tool","id":"call_x","name":"grep","state":{"status":"completed","input":{"pattern":"x"}}},
+		{"type":"reasoning","text":"c"},
+		{"type":"text","text":"d"}
+	]}`)
+	var got Message
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if len(got.Parts) != 5 {
+		t.Fatalf("Parts len = %d, want 5", len(got.Parts))
+	}
+	reasoning0 := got.Parts[0]
+	if reasoning0.Timing == nil || reasoning0.Timing.Kind != messaging.TimingKindReasoning ||
+		reasoning0.Timing.ID != "m1:reasoning:0" || reasoning0.Timing.ParentID != "m1" {
+		t.Fatalf("reasoning0 timing = %+v", reasoning0.Timing)
+	}
+	if reasoning0.Timing.StartedAt != 0 || reasoning0.Timing.CompletedAt != 0 ||
+		reasoning0.Timing.DurationMS != 0 {
+		t.Fatalf("reasoning0 timing = %+v, want missing times", reasoning0.Timing)
+	}
+	if reasoning0.Timing.Status != messaging.TimingStatusUnknown ||
+		reasoning0.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("reasoning0 timing = %+v, want unknown engine timing", reasoning0.Timing)
+	}
+	text0 := got.Parts[1]
+	if text0.Timing == nil || text0.Timing.ID != "m1:text:0" ||
+		text0.Timing.StartedAt != 0 || text0.Timing.CompletedAt != 0 || text0.Timing.DurationMS != 0 ||
+		text0.Timing.Status != messaging.TimingStatusUnknown {
+		t.Fatalf("text0 timing = %+v", text0.Timing)
+	}
+	tool := got.Parts[2]
+	if tool.Timing == nil || tool.Timing.Kind != messaging.TimingKindTool ||
+		tool.Timing.ID != "call_x" || tool.Timing.Category != "search" ||
+		tool.Timing.StartedAt != 0 || tool.Timing.CompletedAt != 0 || tool.Timing.DurationMS != 0 {
+		t.Fatalf("tool timing = %+v", tool.Timing)
+	}
+	if tool.Timing.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("tool timing status = %q, want completed", tool.Timing.Status)
+	}
+	const toolState = `{"status":"completed","input":{"pattern":"x"}}`
+	if string(tool.State) != toolState {
+		t.Fatalf("tool state = %s, want %s", tool.State, toolState)
+	}
+	reasoning1 := got.Parts[3]
+	if reasoning1.Timing == nil || reasoning1.Timing.ID != "m1:reasoning:1" {
+		t.Fatalf("reasoning1 timing = %+v, want independent reasoning ordinal", reasoning1.Timing)
+	}
+	text1 := got.Parts[4]
+	if text1.Timing == nil || text1.Timing.ID != "m1:text:1" {
+		t.Fatalf("text1 timing = %+v, want independent text ordinal", text1.Timing)
+	}
+	// 缺失时间字段序列化时不应伪造 0 值。
+	data, err := json.Marshal(reasoning0.Timing)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	for _, field := range []string{"started_at", "completed_at", "duration_ms"} {
+		if strings.Contains(string(data), `"`+field+`"`) {
+			t.Fatalf("missing times marshaled %s in %s", field, data)
+		}
+	}
+
+	raw = []byte(`{"type":"assistant","content":[
+		{"type":"reasoning","text":"a"},
+		{"type":"text","text":"b"},
+		{"type":"tool","id":"call_empty","name":"edit","state":{"status":"completed"}}
+	]}`)
+	var empty Message
+	if err := json.Unmarshal(raw, &empty); err != nil {
+		t.Fatalf("empty id Unmarshal() error = %v", err)
+	}
+	if empty.Parts[0].Timing == nil || empty.Parts[0].Timing.ID != ":reasoning:0" ||
+		empty.Parts[0].Timing.ParentID != "" {
+		t.Fatalf("empty reasoning timing = %+v", empty.Parts[0].Timing)
+	}
+	if empty.Parts[1].Timing == nil || empty.Parts[1].Timing.ID != ":text:0" ||
+		empty.Parts[1].Timing.ParentID != "" {
+		t.Fatalf("empty text timing = %+v", empty.Parts[1].Timing)
+	}
+	if empty.Parts[2].Timing == nil || empty.Parts[2].Timing.ID != "call_empty" ||
+		empty.Parts[2].Timing.Category != "edit" {
+		t.Fatalf("empty tool timing = %+v", empty.Parts[2].Timing)
+	}
+}
+
+func TestMessageUnmarshalTimingSkewDropsDuration(t *testing.T) {
+	raw := []byte(`{"id":"m2","type":"assistant","content":[
+		{"type":"reasoning","text":"r","time":{"created":1800,"completed":1000}},
+		{"type":"tool","id":"call_skew","name":"bash","state":{"status":"completed","time":{"start":1600,"end":1200}}}
+	]}`)
+	var got Message
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	reasoning := got.Parts[0].Timing
+	if reasoning == nil || reasoning.StartedAt != 1800 || reasoning.CompletedAt != 1000 ||
+		reasoning.DurationMS != 0 || reasoning.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("reasoning timing = %+v, want retained times without duration", reasoning)
+	}
+	tool := got.Parts[1].Timing
+	if tool == nil || tool.StartedAt != 1600 || tool.CompletedAt != 1200 ||
+		tool.DurationMS != 0 || tool.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("tool timing = %+v, want retained times without duration", tool)
 	}
 }
 
