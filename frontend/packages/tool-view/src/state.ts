@@ -1,7 +1,7 @@
-import type { ContentPart } from "@lework/api";
+import { type ContentPart, formatTimingDuration } from "@lework/api";
 
 import type { ToolTone } from "./types";
-import { asRecord, asString, formatDuration, textOf } from "./values";
+import { asRecord, asString, textOf } from "./values";
 
 /** ToolState 对应 OpenCode `Session.Message.ToolState.*` 的公共字段。 */
 export interface ToolState {
@@ -48,11 +48,8 @@ export function toolErrorText(state: ToolState): string {
 	return asString(state.error) ?? "";
 }
 
-export function toolDuration(state: ToolState): string | undefined {
-	const start = state.time?.start;
-	const end = state.time?.end;
-	if (typeof start !== "number" || typeof end !== "number" || end < start) return undefined;
-	return formatDuration(end - start);
+export function toolDuration(part: ContentPart): string | undefined {
+	return formatTimingDuration(part.timing);
 }
 
 /** rawToolState 保留完整 state，展开区的「原始数据」指向它。 */

@@ -1,3 +1,5 @@
+export { formatDuration } from "@lework/api";
+
 /** asRecord 只在值确实是普通对象时返回它，数组是列表而不是字段表。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -67,15 +69,6 @@ export function trimmedText(value: unknown): string {
 /** clipText 限制展开区体积，同时明确告诉用户还有更多内容。 */
 export function clipText(text: string, limit = 4000): string {
 	return text.length > limit ? `${text.slice(0, limit)}\n… 已截断` : text;
-}
-
-/** formatDuration 用人类尺度的时长替代原始毫秒数。 */
-export function formatDuration(ms: number): string {
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	const minutes = Math.floor(ms / 60_000);
-	const seconds = Math.round((ms % 60_000) / 1000);
-	return `${minutes}m${seconds}s`;
 }
 
 /** firstLine 给折叠摘要取一行，换行会让卡片标题跳动。 */

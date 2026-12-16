@@ -50,17 +50,22 @@ describe("subagent", () => {
 		expect(view.subagent?.sessionID).toBe("ses_9f8e7d");
 	});
 
-	it("includes the run duration for the detail page", () => {
-		const view = agentView(
-			tool("subagent", {
+	it("does not include duration for the detail page", () => {
+		const view = agentView({
+			type: "tool",
+			tool: "subagent",
+			state: {
 				status: "completed",
 				input: { agent: "explore", prompt: "Look" },
 				output: "done",
 				time: { start: 0, end: 2000 },
-			}),
-		);
+			},
+			timing: { kind: "tool", category: "agent", duration_ms: 2000 },
+		});
 
-		expect(view.subagent?.duration).toBe("2.0s");
+		expect(view.summary).toBe("explore");
+		expect(view.subagent?.result).toBe("done");
+		expect(view.subagent).not.toHaveProperty("duration");
 	});
 
 	it("accepts the legacy task tool name", () => {

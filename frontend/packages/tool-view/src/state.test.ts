@@ -11,8 +11,8 @@ import {
 	toolTone,
 } from "./state";
 
-function part(state: unknown): ContentPart {
-	return { type: "tool", tool: "bash", state };
+function part(state: unknown, timing?: ContentPart["timing"]): ContentPart {
+	return { type: "tool", tool: "bash", state, ...(timing ? { timing } : {}) };
 }
 
 describe("toolState", () => {
@@ -82,12 +82,34 @@ describe("toolErrorText", () => {
 });
 
 describe("toolDuration", () => {
-	it("formats the time window", () => {
-		expect(toolDuration({ time: { start: 1000, end: 2500 } })).toBe("1.5s");
+	it("reads completed timing start and end", () => {
+		expect(
+			toolDuration(
+				part(
+					{ status: "completed" },
+					{ kind: "tool", started_at: 1000, completed_at: 2500, status: "completed" },
+				),
+			),
+		).toBe("1.5s");
 	});
 
-	it("returns undefined while running", () => {
-		expect(toolDuration({ time: { start: 1000 } })).toBeUndefined();
+	it("reads duration-only timing", () => {
+		expect(toolDuration(part({ status: "completed" }, { kind: "tool", duration_ms: 1200 }))).toBe(
+			"1.2s",
+		);
+	});
+
+	it("ignores legacy state.time when timing is absent", () => {
+		expect(
+			toolDuration(part({ status: "completed", time: { start: 1000, end: 2500 } })),
+		).toBeUndefined();
+		expect(toolDuration(part({ status: "running", time: { start: 1000 } }))).toBeUndefined();
+	});
+
+	it("marks timing without duration as unknown", () => {
+		expect(toolDuration(part({ status: "completed" }, { kind: "tool", status: "completed" }))).toBe(
+			"耗时未知",
+		);
 	});
 });
 
