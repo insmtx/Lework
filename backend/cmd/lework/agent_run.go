@@ -408,20 +408,20 @@ func (a *agentRuntime) startCodex(ctx context.Context) {
 // 它假定 a.client 是 OpenCode 源，Run 的初始化检查已保证这一点。
 func (a *agentRuntime) mergeEngines() ([]string, engine.EventSource) {
 	engines := []string{engine.OpenCode}
-	sources := []engine.EventSource{a.client}
+	sources := []engine.EventSource{engine.NewTimingNormalizer(engine.OpenCode, a.client)}
 	if a.dshBackend != nil {
 		engines = append(engines, engine.DSH)
-		sources = append(sources, a.dshBackend)
+		sources = append(sources, engine.NewTimingNormalizer(engine.DSH, a.dshBackend))
 	}
 	if a.pi != nil && a.pi.backend != nil {
 		engines = append(engines, engine.PI)
-		sources = append(sources, a.pi.backend)
+		sources = append(sources, engine.NewTimingNormalizer(engine.PI, a.pi.backend))
 	}
 	if a.codexBackend != nil {
 		engines = append(engines, engine.Codex)
-		sources = append(sources, a.codexBackend)
+		sources = append(sources, engine.NewTimingNormalizer(engine.Codex, a.codexBackend))
 	}
-	var events engine.EventSource = a.client
+	var events engine.EventSource = sources[0]
 	if len(sources) > 1 {
 		events = engine.NewMerger(sources...)
 	}
