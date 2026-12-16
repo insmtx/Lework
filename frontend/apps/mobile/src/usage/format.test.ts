@@ -19,7 +19,8 @@ describe("mobile usage formatting", () => {
 		expect(formatDuration(0)).toBe("—");
 		expect(formatDuration(125_000)).toBe("2m5s");
 		expect(formatDuration(3 * 3_600_000 + 42 * 60_000)).toBe("3h42m");
-		expect(formatTokens(12_400)).toBe("12k");
+		expect(formatTokens(12_400)).toBe("1.2万");
+		expect(formatTokens(150_000_000)).toBe("1.5亿");
 	});
 
 	it("keeps seconds while a value is ticking", () => {

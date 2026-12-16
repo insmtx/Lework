@@ -341,7 +341,7 @@ describe("SessionPanel 用量", () => {
 
 		expect(screen.getByText(/3 轮/)).toBeTruthy();
 		expect(screen.getByText(/累计 1h5m/)).toBeTruthy();
-		expect(screen.getByText(/15k tokens/)).toBeTruthy();
+		expect(screen.getByText(/1.5万 tokens/)).toBeTruthy();
 		expect(screen.getByText("¥0.12")).toBeTruthy();
 	});
 

@@ -100,12 +100,16 @@ export function sharePercent(value: number, total: number): number {
 	return Math.round((value / total) * 100);
 }
 
-/** formatTokens 用 k/M 缩写，避免数字把卡片撑破。 */
+/** formatTokens 用 万/亿 缩写，避免数字把卡片撑破。 */
 export function formatTokens(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0";
-	if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-	if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+	if (value >= 100_000_000) return `${trimTokenUnit(value / 100_000_000)}亿`;
+	if (value >= 10_000) return `${trimTokenUnit(value / 10_000)}万`;
 	return String(value);
+}
+
+function trimTokenUnit(value: number): number {
+	return Number(value.toFixed(1));
 }
 
 const symbols: Record<string, string> = { USD: "$", EUR: "€", CNY: "¥", GBP: "£", JPY: "¥" };

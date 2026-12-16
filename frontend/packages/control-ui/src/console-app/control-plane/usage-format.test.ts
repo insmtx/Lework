@@ -54,10 +54,11 @@ describe("usage formatting", () => {
 		expect(sharePercent(1, 0)).toBe(0);
 	});
 
-	it("abbreviates tokens", () => {
+	it("abbreviates tokens in 万/亿", () => {
 		expect(formatTokens(999)).toBe("999");
-		expect(formatTokens(12_400)).toBe("12k");
-		expect(formatTokens(1_500_000)).toBe("1.5M");
+		expect(formatTokens(12_400)).toBe("1.2万");
+		expect(formatTokens(1_500_000)).toBe("150万");
+		expect(formatTokens(150_000_000)).toBe("1.5亿");
 	});
 
 	it("shortens day bucket keys", () => {
