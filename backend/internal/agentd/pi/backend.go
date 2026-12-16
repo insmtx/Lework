@@ -65,12 +65,20 @@ func (s *eventSub) close() {
 	close(s.ch)
 }
 
+type thinkingStream struct {
+	nextOrdinal    int
+	currentOrdinal int
+	text           string
+}
+
 type piSession struct {
 	spawnMu sync.Mutex
-	// eventMu guards streamText: text events are delivered on this session's
-	// single reader goroutine, but Close/replies may run on other goroutines.
-	eventMu    sync.Mutex
-	streamText map[string]string
+	// eventMu guards streamText and streamThinking: streaming events are
+	// delivered on this session's single reader goroutine, but Close/replies
+	// may run on other goroutines.
+	eventMu        sync.Mutex
+	streamText     map[string]string
+	streamThinking map[string]*thinkingStream
 
 	id               string
 	path             string
@@ -1127,6 +1135,7 @@ func (b *Backend) handleEvent(state *piSession, raw json.RawMessage) {
 		ToolCallID            string          `json:"toolCallId"`
 		ToolName              string          `json:"toolName"`
 		Name                  string          `json:"name"`
+		IsError               bool            `json:"isError"`
 		Aborted               bool            `json:"aborted"`
 		WillRetry             bool            `json:"willRetry"`
 		ErrorMessage          string          `json:"errorMessage"`
@@ -1147,9 +1156,15 @@ func (b *Backend) handleEvent(state *piSession, raw json.RawMessage) {
 	case "message_update":
 		b.handleMessageUpdate(state, sessionID, frame.Message, frame.AssistantMessageEvent)
 	case "tool_execution_start":
-		b.publishEvent("session.tool.called", sessionID, toolEventData{ID: frame.ToolCallID})
-	case "tool_execution_update", "tool_execution_end":
-		b.publishEvent("session.tool.progress", sessionID, toolEventData{ID: frame.ToolCallID})
+		b.publishEvent("session.tool.called", sessionID, toolEventData{ID: frame.ToolCallID, Name: toolFrameName(frame.ToolName, frame.Name)})
+	case "tool_execution_update":
+		b.publishEvent("session.tool.progress", sessionID, toolEventData{ID: frame.ToolCallID, Name: toolFrameName(frame.ToolName, frame.Name)})
+	case "tool_execution_end":
+		kind := "session.tool.success"
+		if frame.IsError || frame.Error != nil {
+			kind = "session.tool.failed"
+		}
+		b.publishEvent(kind, sessionID, toolEventData{ID: frame.ToolCallID, Name: toolFrameName(frame.ToolName, frame.Name)})
 	case "agent_start", "turn_start":
 		b.handleExecutionStarted(state, sessionID)
 	case "agent_end":
@@ -1165,6 +1180,13 @@ func (b *Backend) handleEvent(state *piSession, raw json.RawMessage) {
 		b.mu.Unlock()
 		b.publishEvent("session.updated", sessionID, sessionTitleData{SessionID: sessionID, Title: frame.Name})
 	}
+}
+
+func toolFrameName(toolName, name string) string {
+	if toolName != "" {
+		return toolName
+	}
+	return name
 }
 
 func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMessage, rawUpdate json.RawMessage) {
@@ -1183,6 +1205,9 @@ func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMes
 	state.eventMu.Lock()
 	if state.streamText == nil {
 		state.streamText = make(map[string]string)
+	}
+	if state.streamThinking == nil {
+		state.streamThinking = make(map[string]*thinkingStream)
 	}
 	switch update.Type {
 	case "text_start":
@@ -1211,6 +1236,53 @@ func (b *Backend) handleMessageUpdate(state *piSession, sessionID string, rawMes
 		b.publishEvent("session.text.ended", sessionID, textEndedData{
 			AssistantMessageID: messageID,
 			Ordinal:            0,
+			Text:               text,
+		})
+	case "thinking_start":
+		stream := state.streamThinking[messageID]
+		if stream == nil {
+			stream = &thinkingStream{}
+			state.streamThinking[messageID] = stream
+		}
+		stream.currentOrdinal = stream.nextOrdinal
+		stream.nextOrdinal++
+		stream.text = ""
+		ordinal := stream.currentOrdinal
+		state.eventMu.Unlock()
+		b.publishEvent("session.reasoning.started", sessionID, textDeltaData{
+			AssistantMessageID: messageID,
+			Ordinal:            ordinal,
+		})
+	case "thinking_delta":
+		stream := state.streamThinking[messageID]
+		if stream == nil {
+			stream = &thinkingStream{}
+			state.streamThinking[messageID] = stream
+		}
+		stream.text += update.Delta
+		ordinal := stream.currentOrdinal
+		state.eventMu.Unlock()
+		b.publishEvent("session.reasoning.delta", sessionID, textDeltaData{
+			AssistantMessageID: messageID,
+			Ordinal:            ordinal,
+			Delta:              update.Delta,
+		})
+	case "thinking_end":
+		stream := state.streamThinking[messageID]
+		if stream == nil {
+			stream = &thinkingStream{}
+			state.streamThinking[messageID] = stream
+		}
+		text := update.Content
+		if text == "" {
+			text = stream.text
+		}
+		ordinal := stream.currentOrdinal
+		stream.text = ""
+		state.eventMu.Unlock()
+		b.publishEvent("session.reasoning.ended", sessionID, textEndedData{
+			AssistantMessageID: messageID,
+			Ordinal:            ordinal,
 			Text:               text,
 		})
 	default:

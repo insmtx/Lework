@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // imagePlaceholder is the textual stand-in for images, which this first
@@ -27,7 +28,8 @@ type textEndedData struct {
 }
 
 type toolEventData struct {
-	ID string `json:"id"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 type sessionEventData struct {
@@ -171,6 +173,45 @@ func textParts(blocks []piContentBlock) []opencode.ContentPart {
 	return parts
 }
 
+func partTiming(messageID string, kind messaging.TimingKind, ordinal int) *messaging.EventTiming {
+	return &messaging.EventTiming{
+		Kind:     kind,
+		ID:       messaging.PartTimingID(messageID, kind, ordinal),
+		ParentID: messageID,
+		Status:   messaging.TimingStatusUnknown,
+	}
+}
+
+func toolTiming(parentID, callID, name string, startedAt, completedAt int64, status string) *messaging.EventTiming {
+	timing := messaging.EventTiming{
+		Kind:        messaging.TimingKindTool,
+		ID:          callID,
+		ParentID:    parentID,
+		Category:    messaging.ToolCategory(name),
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+		Status:      status,
+	}
+	if startedAt > 0 || completedAt > 0 {
+		timing.Source = messaging.TimingSourceEngine
+	}
+	normalized := messaging.NormalizeTiming(timing)
+	return &normalized
+}
+
+func toolTimingStatus(stateStatus string) string {
+	switch stateStatus {
+	case "completed":
+		return messaging.TimingStatusCompleted
+	case "error":
+		return messaging.TimingStatusFailed
+	case "running":
+		return messaging.TimingStatusRunning
+	default:
+		return messaging.TimingStatusUnknown
+	}
+}
+
 func encodeToolState(state toolState) json.RawMessage {
 	encoded, err := json.Marshal(state)
 	if err != nil {
@@ -238,11 +279,17 @@ func toMessages(sessionID string, entries []storedEntry) []opencode.Message {
 		case "assistant":
 			text := contentText(blocks)
 			parts := make([]opencode.ContentPart, 0, len(blocks))
+			reasoningOrdinal, textOrdinal := 0, 0
 			for _, block := range blocks {
 				switch block.Type {
 				case "text":
 					if block.Text != "" {
-						parts = append(parts, opencode.ContentPart{Type: "text", Text: block.Text})
+						parts = append(parts, opencode.ContentPart{
+							Type:   "text",
+							Text:   block.Text,
+							Timing: partTiming(id, messaging.TimingKindText, textOrdinal),
+						})
+						textOrdinal++
 					}
 				case "thinking":
 					thinking := block.Thinking
@@ -250,7 +297,12 @@ func toMessages(sessionID string, entries []storedEntry) []opencode.Message {
 						thinking = block.Text
 					}
 					if thinking != "" {
-						parts = append(parts, opencode.ContentPart{Type: "reasoning", Text: thinking})
+						parts = append(parts, opencode.ContentPart{
+							Type:   "reasoning",
+							Text:   thinking,
+							Timing: partTiming(id, messaging.TimingKindReasoning, reasoningOrdinal),
+						})
+						reasoningOrdinal++
 					}
 				case "toolCall":
 					part := opencode.ContentPart{
@@ -263,6 +315,14 @@ func toMessages(sessionID string, entries []storedEntry) []opencode.Message {
 							Input:  normalizeArguments(block.Arguments),
 							Time:   &toolTime{Start: msg.Timestamp},
 						}),
+						Timing: toolTiming(
+							id,
+							block.ID,
+							block.Name,
+							msg.Timestamp,
+							0,
+							messaging.TimingStatusRunning,
+						),
 					}
 					partIndex := len(parts)
 					parts = append(parts, part)
@@ -313,18 +373,39 @@ func toMessages(sessionID string, entries []storedEntry) []opencode.Message {
 				state.Time.Start = location.start
 				part := &messages[location.messageIndex].Parts[location.partIndex]
 				part.State = encodeToolState(state)
+				name := part.Tool
+				if name == "" {
+					name = msg.ToolName
+				}
+				part.Timing = toolTiming(
+					messages[location.messageIndex].ID,
+					msg.ToolCallID,
+					name,
+					location.start,
+					msg.Timestamp,
+					toolTimingStatus(state.Status),
+				)
 				delete(calls, msg.ToolCallID)
 				continue
 			}
+			standaloneID := storedMessageID(sessionID, "toolResult", msg.Timestamp, entry.id)
 			part := opencode.ContentPart{
 				Type:   "tool",
 				Tool:   msg.ToolName,
 				Name:   msg.ToolName,
 				CallID: msg.ToolCallID,
 				State:  encodeToolState(state),
+				Timing: toolTiming(
+					standaloneID,
+					msg.ToolCallID,
+					msg.ToolName,
+					0,
+					msg.Timestamp,
+					toolTimingStatus(state.Status),
+				),
 			}
 			messages = append(messages, opencode.Message{
-				ID:    storedMessageID(sessionID, "toolResult", msg.Timestamp, entry.id),
+				ID:    standaloneID,
 				Role:  "assistant",
 				Parts: []opencode.ContentPart{part},
 			})
@@ -344,15 +425,24 @@ func toMessages(sessionID string, entries []storedEntry) []opencode.Message {
 			}{Command: msg.Command}); err == nil {
 				state.Input = encoded
 			}
+			bashID := storedMessageID(sessionID, "bash", msg.Timestamp, entry.id)
 			part := opencode.ContentPart{
 				Type:   "tool",
 				Tool:   "bash",
 				Name:   msg.Command,
-				CallID: storedMessageID(sessionID, "bash", msg.Timestamp, entry.id),
+				CallID: bashID,
 				State:  encodeToolState(state),
+				Timing: toolTiming(
+					bashID,
+					bashID,
+					"bash",
+					msg.Timestamp,
+					0,
+					toolTimingStatus(state.Status),
+				),
 			}
 			messages = append(messages, opencode.Message{
-				ID:    storedMessageID(sessionID, "bash", msg.Timestamp, entry.id),
+				ID:    bashID,
 				Role:  "assistant",
 				Parts: []opencode.ContentPart{part},
 			})
