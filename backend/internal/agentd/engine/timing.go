@@ -101,7 +101,7 @@ func (n *TimingNormalizer) SubscribeEvents(ctx context.Context) (<-chan opencode
 				if !ok {
 					return
 				}
-				ev = n.normalize(ev)
+				ev = n.normalize(ev, generation)
 				select {
 				case out <- ev:
 				case <-ctx.Done():
@@ -145,7 +145,7 @@ func (n *TimingNormalizer) clearSessionLocked(sessionID string) {
 	}
 }
 
-func (n *TimingNormalizer) normalize(ev opencode.Event) opencode.Event {
+func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) opencode.Event {
 	kind, phase, status, ok := classifyTimingEvent(ev.Type)
 	if !ok {
 		return ev
@@ -198,6 +198,9 @@ func (n *TimingNormalizer) normalize(ev opencode.Event) opencode.Event {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.generation != generation {
+		return ev
+	}
 	if n.open == nil {
 		n.open = make(map[timingSpanKey]timingSpan)
 	}
@@ -327,6 +330,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event) opencode.Event {
 		}
 
 		var duration int64
+		dropDuration := false
 		switch {
 		case startedAt > 0 && completedAt > 0 && completedAt < startedAt:
 			logs.Debugf("agentd timing: drop inverted span %s/%s %s started=%d completed=%d",
@@ -335,6 +339,18 @@ func (n *TimingNormalizer) normalize(ev opencode.Event) opencode.Event {
 			duration = explicitDuration
 		case startedAt > 0 && completedAt > 0:
 			duration = completedAt - startedAt
+		}
+		if duration > 0 && startedAt > 0 && completedAt > 0 {
+			computed := completedAt - startedAt
+			unitMismatch := hasTimestampUnitMismatch(startedAt, completedAt)
+			explicitConflict := explicitDuration > 0 && computed > 0 &&
+				(atLeastHundredFold(explicitDuration, computed) || atLeastHundredFold(computed, explicitDuration))
+			if unitMismatch || explicitConflict {
+				logs.Debugf("agentd timing: drop unreliable duration %s/%s %s started=%d completed=%d duration=%d explicit=%d",
+					key.engine, key.sessionID, key.kind, startedAt, completedAt, duration, explicitDuration)
+				duration = 0
+				dropDuration = true
+			}
 		}
 
 		source := messaging.TimingSourceDerived
@@ -350,6 +366,9 @@ func (n *TimingNormalizer) normalize(ev opencode.Event) opencode.Event {
 		timing.Status = status
 		timing.Source = source
 		timing = messaging.NormalizeTiming(timing)
+		if dropDuration {
+			timing.DurationMS = 0
+		}
 		ev.Timing = &timing
 		return ev
 	}
@@ -487,6 +506,31 @@ func timingToolName(payload timingEventPayload) string {
 		return payload.ToolName
 	}
 	return payload.Tool
+}
+
+const (
+	unixSecondsMin = int64(1_000_000_000)
+	unixMillisMin  = int64(100_000_000_000)
+)
+
+func isUnixSecondsTimestamp(timestamp int64) bool {
+	return timestamp >= unixSecondsMin && timestamp < unixMillisMin
+}
+
+func isUnixMillisTimestamp(timestamp int64) bool {
+	return timestamp >= unixMillisMin
+}
+
+func hasTimestampUnitMismatch(startedAt, completedAt int64) bool {
+	return (isUnixSecondsTimestamp(startedAt) && isUnixMillisTimestamp(completedAt)) ||
+		(isUnixMillisTimestamp(startedAt) && isUnixSecondsTimestamp(completedAt))
+}
+
+func atLeastHundredFold(a, b int64) bool {
+	if a <= 0 || b <= 0 {
+		return false
+	}
+	return a/b >= 100
 }
 
 func effectiveTimingSource(hint *messaging.EventTiming) messaging.TimingSource {

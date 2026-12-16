@@ -539,3 +539,122 @@ func TestTimingNormalizerCleansExpiredSpans(t *testing.T) {
 		t.Fatalf("expired span was reused: %+v", end)
 	}
 }
+
+func TestTimingNormalizerStaleSubscriptionCannotWriteSpans(t *testing.T) {
+	src := newTimingTestSource()
+	norm := NewTimingNormalizer(OpenCode, src)
+
+	clock := int64(100)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var blockOnce sync.Once
+	norm.now = func() time.Time {
+		now := time.UnixMilli(clock)
+		blockOnce.Do(func() {
+			close(entered)
+			<-release
+		})
+		return now
+	}
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	out1, err := norm.SubscribeEvents(ctx1)
+	if err != nil {
+		t.Fatalf("first SubscribeEvents: %v", err)
+	}
+	src.send(t, timingTestEvent("session.tool.called", "s1", map[string]any{"id": "c1", "name": "bash"}))
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("old subscription never entered normalize")
+	}
+
+	cancel1()
+	src.resetChannel()
+	clock = 500
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	out2, err := norm.SubscribeEvents(ctx2)
+	if err != nil {
+		t.Fatalf("second SubscribeEvents: %v", err)
+	}
+
+	// Let the stale event resume only after the new generation owns open spans.
+	close(release)
+	for closed := false; !closed; {
+		select {
+		case _, ok := <-out1:
+			closed = !ok
+		case <-time.After(2 * time.Second):
+			t.Fatal("old subscription did not exit")
+		}
+	}
+
+	src.send(t, timingTestEvent("session.tool.success", "s1", map[string]any{"id": "c1"}))
+	end := mustTiming(t, readTimingTestEvent(t, out2))
+	if end.StartedAt != 0 || end.DurationMS != 0 {
+		t.Fatalf("stale event wrote open span into new subscription: %+v", end)
+	}
+	if end.CompletedAt != 500 || end.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("new subscription end timing = %+v, want completed at 500", end)
+	}
+}
+
+func TestTimingNormalizerDropsUnitMismatchedDuration(t *testing.T) {
+	h := newTimingTestHarness(t, 9999)
+	event := timingTestEvent("session.tool.success", "s1", map[string]any{"id": "c1"})
+	const (
+		startedAt   = int64(1_700_000_000)
+		completedAt = int64(1_700_050_000_000)
+	)
+	event.Timing = &messaging.EventTiming{
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+		Source:      messaging.TimingSourceEngine,
+	}
+	timing := mustTiming(t, h.send(event))
+	if timing.DurationMS != 0 {
+		t.Fatalf("unit mismatch DurationMS = %d, want 0", timing.DurationMS)
+	}
+	if timing.StartedAt != startedAt || timing.CompletedAt != completedAt {
+		t.Fatalf("unit mismatch times = %d..%d, want %d..%d preserved", timing.StartedAt, timing.CompletedAt, startedAt, completedAt)
+	}
+	if timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("unit mismatch source = %q, want engine", timing.Source)
+	}
+}
+
+func TestTimingNormalizerDropsConflictingExplicitDuration(t *testing.T) {
+	cases := []struct {
+		name        string
+		startedAt   int64
+		completedAt int64
+		explicitMS  int64
+	}{
+		{"explicit much larger", 1000, 2000, 500_000},
+		{"computed much larger", 100_000, 200_000, 500},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTimingTestHarness(t, 9999)
+			event := timingTestEvent("session.tool.success", "s1", map[string]any{"id": "c1"})
+			event.Timing = &messaging.EventTiming{
+				StartedAt:   tc.startedAt,
+				CompletedAt: tc.completedAt,
+				DurationMS:  tc.explicitMS,
+				Source:      messaging.TimingSourceEngine,
+			}
+			timing := mustTiming(t, h.send(event))
+			if timing.DurationMS != 0 {
+				t.Fatalf("conflicting duration = %d, want 0", timing.DurationMS)
+			}
+			if timing.StartedAt != tc.startedAt || timing.CompletedAt != tc.completedAt {
+				t.Fatalf("conflicting times = %d..%d, want %d..%d preserved",
+					timing.StartedAt, timing.CompletedAt, tc.startedAt, tc.completedAt)
+			}
+			if timing.Source != messaging.TimingSourceEngine {
+				t.Fatalf("conflicting source = %q, want engine", timing.Source)
+			}
+		})
+	}
+}
