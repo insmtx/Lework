@@ -11,6 +11,7 @@ import {
 	type ProjectSummary,
 	type Session,
 } from "@lework/api";
+import { mergeTail, prependOlder } from "../message-history";
 import { type CacheKeys, cacheKeys } from "./keys";
 import type { KvStore } from "./kv";
 import { type PrefetchPort, runPrefetch } from "./prefetch";
@@ -30,6 +31,8 @@ export interface CacheSource {
 	pruneStale(maxAgeMs?: number): Promise<void>;
 	/** 后台预取所有会话的首页消息。 */
 	prefetch(): Promise<void>;
+	readMessages(node: string, session: string): Promise<MessagePage | null>;
+	replaceMessages(node: string, session: string, page: MessagePage): Promise<void>;
 }
 
 /** CachedApiClient 在 ApiClient 之上附带缓存状态。 */
@@ -98,11 +101,11 @@ async function ignore<T>(run: () => Promise<T>): Promise<T | null> {
 	}
 }
 
-function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
-	const merged = new Map<string, Message>();
-	for (const message of [...existing, ...incoming]) merged.set(message.id, message);
-	return [...merged.values()].slice(-MESSAGE_CACHE_LIMIT);
-}
+type CachedMessagePage = {
+	messages: Message[];
+	// undefined 表示游标未知，null 表示已翻到最早。
+	next?: string | null;
+};
 
 /**
  * createCachedApiClient 给 ApiClient 套一层离线缓存。
@@ -253,12 +256,23 @@ export function createCachedApiClient(
 		try {
 			const page = await loadMessages(node, session, cursor, limit);
 			await ignore(async () => {
-				const existing = await store.get<MessagePage>(key);
+				const existing = await store.get<CachedMessagePage>(key);
 				// 带游标的是更早的一页：incoming 要排在前面，截断时才不会丢掉最新的消息。
-				const merged = cursor
-					? mergeMessages(page.messages, existing?.messages ?? [])
-					: mergeMessages(existing?.messages ?? [], page.messages);
-				await store.set(key, { messages: merged, next: page.next });
+				const mergedAll = cursor
+					? prependOlder(existing?.messages ?? [], page.messages)
+					: mergeTail(existing?.messages ?? [], page.messages);
+				const truncated = mergedAll.length > MESSAGE_CACHE_LIMIT;
+				const next = truncated
+					? undefined
+					: cursor
+						? (page.next ?? null)
+						: existing
+							? existing.next
+							: (page.next ?? null);
+				await store.set(key, {
+					messages: truncated ? mergedAll.slice(-MESSAGE_CACHE_LIMIT) : mergedAll,
+					next,
+				} satisfies CachedMessagePage);
 				await touch();
 			});
 			markOnline();
@@ -348,6 +362,23 @@ export function createCachedApiClient(
 			const stored = await ignore(async () => store.get<Meta>((await keys()).meta()));
 			if (stored?.lastSyncedAt != null && Date.now() - stored.lastSyncedAt < maxAgeMs) return;
 			await clear();
+		},
+		async readMessages(node, session) {
+			const cached = await ignore(async () =>
+				store.get<CachedMessagePage>((await keys()).messages(node, session)),
+			);
+			if (!cached) return null;
+			return { messages: cached.messages, next: cached.next, previous: undefined };
+		},
+		async replaceMessages(node, session, page) {
+			const key = (await keys()).messages(node, session);
+			await ignore(async () => {
+				await store.set(key, {
+					messages: page.messages.slice(-MESSAGE_CACHE_LIMIT),
+					next: page.next,
+				} satisfies CachedMessagePage);
+				await touch();
+			});
 		},
 		prefetch() {
 			const port: PrefetchPort = {

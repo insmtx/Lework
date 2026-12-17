@@ -16,6 +16,8 @@ function fakeCache(hasCache: boolean): CacheSource {
 		markOffline: vi.fn(),
 		pruneStale: vi.fn().mockResolvedValue(undefined),
 		prefetch: vi.fn().mockResolvedValue(undefined),
+		readMessages: vi.fn().mockResolvedValue(null),
+		replaceMessages: vi.fn().mockResolvedValue(undefined),
 	};
 }
 

@@ -236,8 +236,8 @@ export interface InterruptResult {
 /** MessagePage 是一页按时间正序排列的消息；next 指向更早的一页。 */
 export interface MessagePage {
 	messages: Message[];
-	previous?: string;
-	next?: string;
+	previous?: string | null;
+	next?: string | null;
 }
 
 export interface FileDiff {

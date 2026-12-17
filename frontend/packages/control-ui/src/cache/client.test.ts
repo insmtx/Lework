@@ -163,4 +163,74 @@ describe("createCachedApiClient", () => {
 		expect(cached?.messages).toHaveLength(500);
 		expect(cached?.messages.at(-1)?.id).toBe("499");
 	});
+
+	it("无 cursor 刷新保留已有 next 游标并合并更新消息", async () => {
+		const store = createMemoryStore();
+		const listMessages = vi
+			.fn()
+			.mockResolvedValueOnce({
+				messages: [{ id: "1", role: "user", text: "a" }],
+				next: "older-1",
+			})
+			.mockResolvedValueOnce({
+				messages: [
+					{ id: "1", role: "user", text: "a2" },
+					{ id: "2", role: "assistant", text: "b" },
+				],
+				next: "older-new",
+			});
+		const client = createCachedApiClient(fakeClient({ listMessages }), store, ns);
+
+		await client.listMessages("n1", "s1");
+		await client.listMessages("n1", "s1");
+
+		const cached = await client.cache.readMessages("n1", "s1");
+		expect(cached?.messages.map((m) => m.id)).toEqual(["1", "2"]);
+		expect(cached?.messages[0]?.text).toBe("a2");
+		expect(cached?.next).toBe("older-1");
+	});
+
+	it("readMessages 读取已存页，未存返回 null；replaceMessages 覆盖旧页", async () => {
+		const store = createMemoryStore();
+		const listMessages = vi.fn().mockResolvedValue({
+			messages: [
+				{ id: "1", role: "user" },
+				{ id: "2", role: "assistant" },
+			],
+			next: "older-1",
+		});
+		const client = createCachedApiClient(fakeClient({ listMessages }), store, ns);
+
+		expect(await client.cache.readMessages("n1", "s1")).toBeNull();
+
+		await client.listMessages("n1", "s1");
+		expect(await client.cache.readMessages("n1", "s1")).toMatchObject({
+			next: "older-1",
+		});
+
+		await client.cache.replaceMessages("n1", "s1", {
+			messages: [{ id: "9", role: "user" }],
+			next: null,
+		});
+		const replaced = await client.cache.readMessages("n1", "s1");
+		expect(replaced?.messages.map((m) => m.id)).toEqual(["9"]);
+		expect(replaced?.next).toBeNull();
+	});
+
+	it("缓存截断后游标未知", async () => {
+		const store = createMemoryStore();
+		const newest = Array.from({ length: 500 }, (_, i) => ({ id: String(i), role: "user" }));
+		await store.set("test-ns:messages:n1:s1", { messages: newest, next: "older-1" });
+		const older = Array.from({ length: 100 }, (_, i) => ({ id: String(-100 + i), role: "user" }));
+		const base = fakeClient({
+			listMessages: vi.fn().mockResolvedValue({ messages: older, next: "older-2" }),
+		});
+		const client = createCachedApiClient(base, store, ns);
+
+		await client.listMessages("n1", "s1", "older-1");
+
+		const cached = await client.cache.readMessages("n1", "s1");
+		expect(cached?.messages).toHaveLength(500);
+		expect(cached?.next).toBeUndefined();
+	});
 });
