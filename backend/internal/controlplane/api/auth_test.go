@@ -354,6 +354,29 @@ func TestRegisterOpenModeNeedsNoInviteCode(t *testing.T) {
 	}
 }
 
+// TestRegisterOpenModeAllowsAdditionalUser 校验已存在账号时开放注册仍能创建新普通账号。
+func TestRegisterOpenModeAllowsAdditionalUser(t *testing.T) {
+	env := newTestEnvWithAuth(t, time.Second, AuthConfig{SessionTTL: time.Hour, RegistrationMode: "open"})
+	createTestUser(t, env, "first@example.com", testLoginPassword, "admin", "active")
+
+	rec := env.do(http.MethodPost, "/api/auth/register",
+		`{"email":"second@example.com","password":"secret-password"}`)
+	requireStatus(t, rec, http.StatusOK)
+	var body authBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.User == nil || body.User.Email != "second@example.com" || body.User.Role != "user" || body.User.Status != "active" {
+		t.Fatalf("registered user = %+v, want active user", body.User)
+	}
+	if body.Token == "" {
+		t.Fatal("register must return a session token")
+	}
+	if _, ok, err := env.store.SessionByTokenHash(context.Background(), authn.HashToken(body.Token)); err != nil || !ok {
+		t.Fatalf("registered session found=%v, err=%v", ok, err)
+	}
+}
+
 func TestRegisterClosedModeForbidden(t *testing.T) {
 	env := newTestEnvWithAuth(t, time.Second, AuthConfig{SessionTTL: time.Hour, RegistrationMode: "closed"})
 	if rec := env.do(http.MethodPost, "/api/auth/register", `{"email":"a@example.com","password":"password123"}`); rec.Code != http.StatusForbidden {

@@ -1,22 +1,19 @@
 package api
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/insmtx/lework/backend/internal/controlplane/accounts"
 	"github.com/insmtx/lework/backend/internal/controlplane/authn"
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
 const (
-	// minPasswordLength 是创建账号时的密码下限。登录不做这项检查：老账号可能
-	// 是更早的规则下创建的，且登录失败必须与「账号不存在」完全一致，任何额外
-	// 分支都会变成账号存在性的旁路。
-	minPasswordLength = 8
-
 	// defaultSessionTTL 在配置缺失时兜底，避免签发一条立刻过期的会话。
 	defaultSessionTTL = 30 * 24 * time.Hour
 
@@ -263,8 +260,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email, ok := validateNewAccount(req.Email, req.Password)
-	if !ok {
+	if _, err := accounts.ValidateRegistration(req.Email, req.Password); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -278,36 +274,25 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := authn.HashPassword(req.Password)
-	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
-		return
-	}
-
-	if _, found, err := a.store.UserByEmail(r.Context(), email); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
-		return
-	} else if found {
-		writeAPIError(w, http.StatusConflict, "email_taken", "email already registered")
-		return
-	}
-
-	user, err := a.store.CreateUser(r.Context(), store.User{
-		Email:        email,
-		PasswordHash: hash,
-		Role:         roleUser,
-		Status:       statusActive,
+	result, err := accounts.Register(r.Context(), a.store, accounts.RegisterInput{
+		Email:      req.Email,
+		Password:   req.Password,
+		UserAgent:  r.UserAgent(),
+		SessionTTL: a.sessionTTL(),
 	})
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		switch {
+		case errors.Is(err, accounts.ErrInvalidRegistration):
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		case errors.Is(err, store.ErrEmailTaken):
+			writeAPIError(w, http.StatusConflict, "email_taken", "email already registered")
+		default:
+			writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		}
 		return
 	}
 
-	body, ok := a.issueSession(w, r, user)
-	if !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, a.sessionResponse(w, r, result.User, result.SessionToken))
 }
 
 // passwordRequest 是 POST /api/auth/password 的请求体。
@@ -338,7 +323,7 @@ func (a *API) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
-	if len(req.NewPassword) < minPasswordLength {
+	if len(req.NewPassword) < accounts.MinPasswordLength {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 		return
 	}
@@ -445,8 +430,13 @@ func (a *API) issueSession(w http.ResponseWriter, r *http.Request, user store.Us
 		return authResponse{}, false
 	}
 
-	authz.SetSessionCookie(w, r, raw, a.sessionTTL())
-	return authResponse{User: toAuthUser(user), Token: raw}, true
+	return a.sessionResponse(w, r, user, raw), true
+}
+
+// sessionResponse 下发会话 cookie 并构造登录/注册共用的响应体。
+func (a *API) sessionResponse(w http.ResponseWriter, r *http.Request, user store.User, token string) authResponse {
+	authz.SetSessionCookie(w, r, token, a.sessionTTL())
+	return authResponse{User: toAuthUser(user), Token: token}
 }
 
 // toAuthUser 把存储记录投影成对外结构，逐字段列出而不是直接编码 store.User，
@@ -458,20 +448,6 @@ func toAuthUser(user store.User) authUser {
 		Role:   user.Role,
 		Status: user.Status,
 	}
-}
-
-// validateNewAccount 校验创建账号的输入，返回去掉首尾空格的邮箱。
-//
-// 只在创建账号时使用；登录不校验长度，理由见 minPasswordLength。
-func validateNewAccount(email, password string) (string, bool) {
-	trimmed := strings.TrimSpace(email)
-	if trimmed == "" {
-		return "", false
-	}
-	if len(password) < minPasswordLength {
-		return "", false
-	}
-	return trimmed, true
 }
 
 // writeInvalidCredentials 写出固定的登录失败响应；坏密码与未知账号共用它。
