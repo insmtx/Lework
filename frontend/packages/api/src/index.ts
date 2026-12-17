@@ -8,6 +8,7 @@ export * from "./file-paths";
 export * from "./forms";
 export * from "./models";
 export * from "./preferences";
+export * from "./projects";
 export * from "./read-state";
 export * from "./reasoning";
 export * from "./slash";

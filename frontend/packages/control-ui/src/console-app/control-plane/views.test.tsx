@@ -115,6 +115,39 @@ describe("WorkspacesView", () => {
 		await screen.findByText("demo");
 		expect(screen.queryByText("文件")).toBeNull();
 	});
+
+	it("filters projects by search query and status", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "proj-1",
+				id: "p1",
+				canonical: "/work/demo",
+				nodes: [{ node_id: "node-1", online: true, last_seen: "2026-11-24T00:00:00Z" }],
+				last_seen: "2026-11-24T00:00:00Z",
+				activity: { session_count: 1, recent_title: "修复登录" },
+			},
+			{
+				key: "proj-2",
+				id: "p2",
+				canonical: "/work/other",
+				nodes: [{ node_id: "node-1", online: false, last_seen: "2026-11-24T00:00:00Z" }],
+				last_seen: "2026-11-24T00:00:00Z",
+			},
+		]);
+		mockClient.listNodes.mockResolvedValue([{ id: "node-1", name: "本机", connected: true }]);
+
+		render(<WorkspacesView onOpenWorkspace={vi.fn()} onOpenNodes={vi.fn()} />);
+
+		await screen.findByText("demo");
+		fireEvent.change(screen.getByLabelText("搜索项目"), { target: { value: "修复登录" } });
+		expect(screen.getByText("demo")).toBeTruthy();
+		expect(screen.queryByText("other")).toBeNull();
+
+		fireEvent.change(screen.getByLabelText("搜索项目"), { target: { value: "" } });
+		fireEvent.click(screen.getByText("离线"));
+		expect(screen.queryByText("demo")).toBeNull();
+		expect(screen.getByText("other")).toBeTruthy();
+	});
 });
 
 describe("NodesView", () => {

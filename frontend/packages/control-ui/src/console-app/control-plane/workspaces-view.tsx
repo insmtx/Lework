@@ -1,7 +1,9 @@
 "use client";
 
+import { filterProjects, type ProjectStatusFilter } from "@lework/api";
 import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
+import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
 import { CloudOff, FolderGit2, FolderTree, Loader2, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -45,6 +47,9 @@ export function WorkspacesView({
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [query, setQuery] = useState("");
+	const [status, setStatus] = useState<ProjectStatusFilter>("all");
+	const [nodeID, setNodeID] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
 		try {
@@ -72,6 +77,11 @@ export function WorkspacesView({
 	}, [load]);
 
 	const onlineCount = useMemo(() => nodes.filter((node) => node.connected).length, [nodes]);
+	const visibleProjects = useMemo(
+		() => filterProjects(projects, { query, status, nodeID }),
+		[projects, query, status, nodeID],
+	);
+	const hasFilter = query.trim() !== "" || status !== "all" || nodeID !== null;
 
 	return (
 		<div className="lework-page">
@@ -101,6 +111,47 @@ export function WorkspacesView({
 					</p>
 				) : null}
 
+				{projects.length > 0 ? (
+					<div className="flex flex-wrap items-center gap-2">
+						<Input
+							aria-label="搜索项目"
+							className="max-w-sm"
+							value={query}
+							onChange={(event) => setQuery(event.target.value)}
+							placeholder="搜索项目名称、路径或最近会话"
+						/>
+						{(
+							[
+								["all", "全部"],
+								["online", "在线"],
+								["offline", "离线"],
+							] as const
+						).map(([value, label]) => (
+							<Button
+								key={value}
+								size="sm"
+								variant={status === value ? "default" : "outline"}
+								onClick={() => setStatus(value)}
+							>
+								{label}
+							</Button>
+						))}
+						<select
+							aria-label="筛选节点"
+							className="h-8 rounded-lg border border-[var(--lework-border)] bg-transparent px-2 text-sm"
+							value={nodeID ?? ""}
+							onChange={(event) => setNodeID(event.target.value || null)}
+						>
+							<option value="">全部节点</option>
+							{nodes.map((node) => (
+								<option key={node.id} value={node.id}>
+									{node.name || node.id}
+								</option>
+							))}
+						</select>
+					</div>
+				) : null}
+
 				{loading && projects.length === 0 ? (
 					<div className="flex items-center gap-2 text-sm text-[var(--lework-text-muted)]">
 						<Loader2 className="size-4 animate-spin" /> 正在加载项目…
@@ -120,9 +171,30 @@ export function WorkspacesView({
 							<Server className="size-4" /> 管理节点
 						</Button>
 					</div>
+				) : visibleProjects.length === 0 ? (
+					<div className="lework-empty">
+						<span className="lework-empty-icon">
+							<FolderGit2 className="size-7" />
+						</span>
+						<h2 className="lework-empty-title">没有匹配的项目</h2>
+						<p className="lework-empty-description">换个关键词或筛选条件试试。</p>
+						{hasFilter ? (
+							<Button
+								className="mt-2"
+								variant="outline"
+								onClick={() => {
+									setQuery("");
+									setStatus("all");
+									setNodeID(null);
+								}}
+							>
+								清空筛选
+							</Button>
+						) : null}
+					</div>
 				) : (
 					<div className="grid gap-3 xl:grid-cols-2">
-						{projects.map((project) => {
+						{visibleProjects.map((project) => {
 							const primaryID =
 								project.primary_node_id ??
 								project.nodes.find((node) => node.online)?.node_id ??
