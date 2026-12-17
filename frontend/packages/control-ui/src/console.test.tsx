@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import type { AppNavigation } from "@lework/app-ui";
 import { SidebarSlotProvider } from "@lework/app-ui/sidebar-slot";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlConsole, type ControlConsoleProps } from "./console";
 import { ConsoleSidebarBridge } from "./console-app/console-sidebar";
 import { ConsoleWorkspaceProvider } from "./console-app/workspace-provider";
 
-const { mockClient } = vi.hoisted(() => ({
+const { mockClient, mockCache, mockSse } = vi.hoisted(() => ({
 	mockClient: {
 		listNodes: vi.fn(),
 		listProjects: vi.fn(),
@@ -23,10 +23,15 @@ const { mockClient } = vi.hoisted(() => ({
 		setPreference: vi.fn(),
 		sendPrompt: vi.fn(),
 	},
+	mockCache: {
+		readMessages: vi.fn(),
+		replaceMessages: vi.fn(),
+	},
+	mockSse: { connected: true },
 }));
 
-vi.mock("./context", () => ({ useControlApi: () => ({ client: mockClient }) }));
-vi.mock("./use-control-events", () => ({ useControlEvents: () => ({ connected: true }) }));
+vi.mock("./context", () => ({ useControlApi: () => ({ client: mockClient, cache: mockCache }) }));
+vi.mock("./use-control-events", () => ({ useControlEvents: () => ({ connected: mockSse.connected }) }));
 
 // jsdom 没有 matchMedia，useIsMobile 需要它。
 Object.defineProperty(window, "matchMedia", {
@@ -75,6 +80,9 @@ function renderConsole(props: ControlConsoleProps = {}, nav = makeNav()) {
 
 beforeEach(() => {
 	localStorage.clear();
+	mockSse.connected = true;
+	mockCache.readMessages.mockResolvedValue(null);
+	mockCache.replaceMessages.mockResolvedValue(undefined);
 	mockClient.listNodes.mockResolvedValue([
 		{ id: "n1", name: "本机", connected: true, capabilities: [] },
 	]);
@@ -110,6 +118,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
+	vi.useRealTimers();
 	vi.clearAllMocks();
 });
 
@@ -140,7 +149,9 @@ describe("ControlConsole", () => {
 
 	it("选中会话会加载对应节点的消息", async () => {
 		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
-		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
+		await waitFor(() =>
+			expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1", undefined, 50),
+		);
 	});
 
 	it("从侧栏点另一节点的会话会用该节点加载消息", async () => {
@@ -186,7 +197,9 @@ describe("ControlConsole", () => {
 		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
 		fireEvent.click(await screen.findByText("迁移脚本"));
 
-		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n2", "s2"));
+		await waitFor(() =>
+			expect(mockClient.listMessages).toHaveBeenCalledWith("n2", "s2", undefined, 50),
+		);
 	});
 
 	it("切换会话会清掉上一会话的待审批卡片", async () => {
@@ -247,12 +260,16 @@ describe("ControlConsole", () => {
 		]);
 
 		const { rerender } = renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
-		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1"));
+		await waitFor(() =>
+			expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1", undefined, 50),
+		);
 
 		// 朗读提示条跳回原文只改地址，不经过侧栏点击。
 		rerender(consoleTree({ initialNodeID: "n1", initialSessionID: "s2" }));
 
-		await waitFor(() => expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s2"));
+		await waitFor(() =>
+			expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s2", undefined, 50),
+		);
 	});
 
 	it("侧栏归档按钮写入偏好", async () => {
@@ -288,5 +305,173 @@ describe("ControlConsole", () => {
 		const sidebar = screen.getByTestId("sidebar-slot");
 		const toggle = await within(sidebar).findByLabelText("取消归档");
 		expect(toggle.getAttribute("aria-pressed")).toBe("true");
+	});
+
+	it("先渲染缓存消息再用最新页更新", async () => {
+		let resolveNetwork!: (page: {
+			messages: Array<{ id: string; role: string; text: string }>;
+			next: string | null;
+		}) => void;
+		mockCache.readMessages.mockResolvedValue({
+			messages: [{ id: "m1", role: "user", text: "缓存消息" }],
+			next: "older-1",
+		});
+		mockClient.listMessages.mockReturnValue(
+			new Promise((resolve) => {
+				resolveNetwork = resolve;
+			}),
+		);
+
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+
+		expect(await screen.findByText("缓存消息")).toBeTruthy();
+		await act(async () => {
+			resolveNetwork({
+				messages: [
+					{ id: "m1", role: "user", text: "更新后的消息" },
+					{ id: "m2", role: "assistant", text: "新的回复" },
+				],
+				next: "older-0",
+			});
+		});
+		expect(await screen.findByText("更新后的消息")).toBeTruthy();
+		expect(screen.getByText("新的回复")).toBeTruthy();
+		expect(screen.queryByText("缓存消息")).toBeNull();
+	});
+
+	it("加载更早的消息，尾页刷新保留旧页且不复活已耗尽游标", async () => {
+		let latest = {
+			messages: [{ id: "m2", role: "assistant", text: "最新消息" }],
+			next: "older-1" as string | null,
+		};
+		const older = {
+			messages: [{ id: "m1", role: "user", text: "更早的消息" }],
+			next: null,
+		};
+		mockClient.listMessages.mockImplementation(
+			async (_node: string, _session: string, cursor?: string) =>
+				cursor === "older-1" ? older : latest,
+		);
+
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+		expect(await screen.findByText("最新消息")).toBeTruthy();
+		fireEvent.click(await screen.findByText(/加载更早的消息/));
+		expect(await screen.findByText("更早的消息")).toBeTruthy();
+		expect(mockClient.listMessages).toHaveBeenCalledWith("n1", "s1", "older-1", 50);
+
+		latest = {
+			messages: [
+				{ id: "m2", role: "assistant", text: "最新消息（更新）" },
+				{ id: "m3", role: "assistant", text: "后续消息" },
+			],
+			next: "older-new",
+		};
+		const input = await screen.findByPlaceholderText(/让 Agent/);
+		fireEvent.change(input, { target: { value: "继续" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+
+		expect(await screen.findByText("后续消息")).toBeTruthy();
+		expect(screen.getByText("最新消息（更新）")).toBeTruthy();
+		expect(screen.getByText("更早的消息")).toBeTruthy();
+		expect(mockClient.listMessages).toHaveBeenLastCalledWith("n1", "s1", undefined, 50);
+		expect(screen.queryByText(/加载更早的消息/)).toBeNull();
+	});
+
+	it("刷新按钮走重置并覆盖缓存与已加载旧页", async () => {
+		let latest = {
+			messages: [{ id: "m2", role: "assistant", text: "最新消息" }],
+			next: "older-1" as string | null,
+		};
+		const older = {
+			messages: [{ id: "m1", role: "user", text: "已翻出的旧消息" }],
+			next: null,
+		};
+		mockClient.listMessages.mockImplementation(
+			async (_node: string, _session: string, cursor?: string) =>
+				cursor === "older-1" ? older : latest,
+		);
+
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+		expect(await screen.findByText("最新消息")).toBeTruthy();
+		fireEvent.click(await screen.findByText(/加载更早的消息/));
+		expect(await screen.findByText("已翻出的旧消息")).toBeTruthy();
+
+		latest = {
+			messages: [{ id: "m9", role: "assistant", text: "刷新后的最新消息" }],
+			next: "older-9",
+		};
+		mockCache.replaceMessages.mockClear();
+		const refreshButtons = screen.getAllByLabelText("刷新会话");
+		fireEvent.click(refreshButtons[refreshButtons.length - 1]!);
+
+		expect(await screen.findByText("刷新后的最新消息")).toBeTruthy();
+		expect(screen.queryByText("已翻出的旧消息")).toBeNull();
+		await waitFor(() =>
+			expect(mockCache.replaceMessages).toHaveBeenCalledWith("n1", "s1", {
+				messages: [{ id: "m9", role: "assistant", text: "刷新后的最新消息" }],
+				next: "older-9",
+			}),
+		);
+	});
+
+	it("尾页刷新与当前消息无交集时自动重置", async () => {
+		let latest = {
+			messages: [{ id: "m1", role: "user", text: "已有消息" }],
+			next: "older-1" as string | null,
+		};
+		mockClient.listMessages.mockImplementation(async () => latest);
+
+		renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+		expect(await screen.findByText("已有消息")).toBeTruthy();
+		latest = {
+			messages: [{ id: "m9", role: "assistant", text: "断层后的新消息" }],
+			next: "older-9",
+		};
+		mockCache.replaceMessages.mockClear();
+		const input = await screen.findByPlaceholderText(/让 Agent/);
+		fireEvent.change(input, { target: { value: "继续" } });
+		fireEvent.click(screen.getByLabelText("发送"));
+
+		expect(await screen.findByText("断层后的新消息")).toBeTruthy();
+		expect(screen.queryByText("已有消息")).toBeNull();
+		await waitFor(() =>
+			expect(mockCache.replaceMessages).toHaveBeenCalledWith("n1", "s1", {
+				messages: [{ id: "m9", role: "assistant", text: "断层后的新消息" }],
+				next: "older-9",
+			}),
+		);
+	});
+
+	it("SSE 断开期间 5 秒轮询只做尾页刷新", async () => {
+		let latest = {
+			messages: [{ id: "m1", role: "user", text: "已有消息" }],
+			next: "older-1" as string | null,
+		};
+		mockClient.listMessages.mockImplementation(async () => latest);
+
+		const { rerender } = renderConsole({ initialNodeID: "n1", initialSessionID: "s1" });
+		expect(await screen.findByText("已有消息")).toBeTruthy();
+		latest = {
+			messages: [
+				{ id: "m1", role: "user", text: "轮询更新" },
+				{ id: "m2", role: "assistant", text: "新增消息" },
+			],
+			next: "older-new",
+		};
+		mockClient.listMessages.mockClear();
+		mockCache.replaceMessages.mockClear();
+		vi.useFakeTimers();
+		mockSse.connected = false;
+		rerender(consoleTree({ initialNodeID: "n1", initialSessionID: "s1" }));
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(5_000);
+		});
+		vi.useRealTimers();
+
+		expect(await screen.findByText("新增消息")).toBeTruthy();
+		expect(screen.getByText("轮询更新")).toBeTruthy();
+		expect(mockClient.listMessages).toHaveBeenCalledTimes(1);
+		expect(mockClient.listMessages).toHaveBeenLastCalledWith("n1", "s1", undefined, 50);
+		expect(mockCache.replaceMessages).not.toHaveBeenCalled();
 	});
 });

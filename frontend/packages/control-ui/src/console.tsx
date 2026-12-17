@@ -12,11 +12,19 @@ import { ConsoleSessionSidebar } from "./console-app/console-sidebar";
 import { useConsoleWorkspace } from "./console-app/workspace-provider";
 import { useControlApi } from "./context";
 import { hasSessionFork, sessionEngine } from "./engines";
+import {
+	hasTailOverlap,
+	mergeTail,
+	MESSAGE_PAGE_LIMIT,
+	nextAfterTail,
+	prependOlder,
+} from "./message-history";
 import { notifyCompletion, resetNotificationBadge } from "./notifications";
 import type {
 	ControlEvent,
 	FormAnswerValue,
 	Message,
+	MessagePage,
 	PendingForm,
 	PermissionRequest,
 } from "./types";
@@ -24,18 +32,6 @@ import { parseForm } from "./types";
 
 function errorMessage(error: unknown, fallback: string): string {
 	return error instanceof Error ? error.message : fallback;
-}
-
-// mergeMessages keeps already-loaded older history while letting the newest
-// page replace tool/output state for messages it contains.
-function mergeMessages(base: Message[], incoming: Message[]): Message[] {
-	const byID = new Map(incoming.map((message) => [message.id, message]));
-	const merged = base.map((message) => byID.get(message.id) ?? message);
-	const known = new Set(merged.map((message) => message.id));
-	for (const message of incoming) {
-		if (!known.has(message.id)) merged.push(message);
-	}
-	return merged;
 }
 
 function permissionFromEvent(event: ControlEvent): PermissionRequest | null {
@@ -77,9 +73,15 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	const [messages, setMessages] = useState<Message[]>([]);
 	const [messagesLoading, setMessagesLoading] = useState(false);
 	const [messagesError, setMessagesError] = useState<string | null>(null);
-	const [messagesRefresh, setMessagesRefresh] = useState(0);
-	const [nextCursor, setNextCursor] = useState<string | null>(null);
+	const [messagesRefresh, setMessagesRefresh] = useState({ seq: 0, reset: false });
+	const [nextCursor, setNextCursor] = useState<string | null | undefined>(undefined);
 	const [loadingOlder, setLoadingOlder] = useState(false);
+	const messagesRef = useRef<Message[]>([]);
+	messagesRef.current = messages;
+
+	const requestMessages = (reset: boolean) => {
+		setMessagesRefresh((value) => ({ seq: value.seq + 1, reset }));
+	};
 	const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
 	const [permissionsRefresh, setPermissionsRefresh] = useState(0);
 	const [forms, setForms] = useState<PendingForm[]>([]);
@@ -204,7 +206,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setForms([]);
 		setQueuedPrompts([]);
 		setQueueError(null);
-		setNextCursor(null);
+		setNextCursor(undefined);
 		setLoadingOlder(false);
 		setUsage(null);
 	}, [selectedNodeID, selectedSessionID]);
@@ -239,18 +241,45 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	useEffect(() => {
 		if (!selectedNodeID || !selectedSessionID) {
 			setMessages([]);
-			setNextCursor(null);
+			setNextCursor(undefined);
 			return;
 		}
 		let cancelled = false;
+		const node = selectedNodeID;
+		const session = selectedSessionID;
+		const reset = messagesRefresh.reset;
 		setMessagesLoading(true);
 		setMessagesError(null);
-		client
-			.listMessages(selectedNodeID, selectedSessionID)
-			.then((page) => {
+		const hydrate = async () => {
+			const cached = await cache?.readMessages?.(node, session).catch(() => null);
+			if (cancelled || !cached || messagesRef.current.length > 0) return;
+			messagesRef.current = cached.messages;
+			setMessages(cached.messages);
+			setNextCursor((current) => (current === undefined ? cached.next : current));
+		};
+		const replaceCache = async (page: MessagePage) => {
+			try {
+				await cache?.replaceMessages?.(node, session, page);
+			} catch {
+				// 缓存写失败不影响在线结果。
+			}
+		};
+		void hydrate()
+			.then(() => client.listMessages(node, session, undefined, MESSAGE_PAGE_LIMIT))
+			.then(async (page) => {
 				if (cancelled) return;
-				setMessages((current) => mergeMessages(current, page.messages));
-				setNextCursor(page.next ?? null);
+				if (reset) {
+					setMessages(page.messages);
+					setNextCursor(page.next ?? null);
+					await replaceCache(page);
+				} else if (!hasTailOverlap(messagesRef.current, page.messages)) {
+					setMessages(page.messages);
+					setNextCursor(page.next ?? null);
+					await replaceCache(page);
+				} else {
+					setMessages((current) => mergeTail(current, page.messages));
+					setNextCursor((current) => nextAfterTail(current, page.next));
+				}
 			})
 			.catch((error: unknown) => {
 				if (!cancelled) setMessagesError(errorMessage(error, "无法加载消息"));
@@ -261,19 +290,27 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		return () => {
 			cancelled = true;
 		};
-	}, [selectedNodeID, selectedSessionID, messagesRefresh]);
+	}, [cache, client, selectedNodeID, selectedSessionID, messagesRefresh]);
 
 	const loadOlder = async () => {
-		if (!selectedNodeID || !selectedSessionID || !nextCursor || loadingOlder) return;
+		if (
+			!selectedNodeID ||
+			!selectedSessionID ||
+			typeof nextCursor !== "string" ||
+			!nextCursor ||
+			loadingOlder
+		)
+			return;
 		setLoadingOlder(true);
 		setMessagesError(null);
 		try {
-			const page = await client.listMessages(selectedNodeID, selectedSessionID, nextCursor);
-			setMessages((current) => {
-				const known = new Set(current.map((message) => message.id));
-				const older = page.messages.filter((message) => !known.has(message.id));
-				return [...older, ...current];
-			});
+			const page = await client.listMessages(
+				selectedNodeID,
+				selectedSessionID,
+				nextCursor,
+				MESSAGE_PAGE_LIMIT,
+			);
+			setMessages((current) => prependOlder(current, page.messages));
 			setNextCursor(page.next ?? null);
 		} catch (error) {
 			setMessagesError(errorMessage(error, "无法加载更早的消息"));
@@ -358,14 +395,14 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		}
 
 		if (messagesTimer.current) clearTimeout(messagesTimer.current);
-		messagesTimer.current = setTimeout(() => setMessagesRefresh((value) => value + 1), 250);
+		messagesTimer.current = setTimeout(() => requestMessages(false), 250);
 	};
 
 	const handleEventRef = useRef(handleEvent);
 	handleEventRef.current = handleEvent;
 
 	const resyncPanel = () => {
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(true);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
 		setQueueRefresh((value) => value + 1);
@@ -406,7 +443,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 	useEffect(() => {
 		if (connected) return;
 		const timer = setInterval(() => {
-			if (selectedSessionID) setMessagesRefresh((value) => value + 1);
+			if (selectedSessionID) requestMessages(false);
 		}, 5_000);
 		return () => clearInterval(timer);
 	}, [connected, selectedSessionID]);
@@ -467,7 +504,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		if (workspace.markedArchivedOf(selectedNodeID, selectedSessionID)) {
 			workspace.toggleArchived(selectedNodeID, selectedSessionID);
 		}
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(false);
 	};
 
 	const sendCommand = async (name: string, text: string, files: File[]) => {
@@ -487,7 +524,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		if (workspace.markedArchivedOf(selectedNodeID, selectedSessionID)) {
 			workspace.toggleArchived(selectedNodeID, selectedSessionID);
 		}
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(false);
 	};
 
 	const interrupt = async () => {
@@ -495,7 +532,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setInterrupting(true);
 		try {
 			await client.interruptSession(selectedNodeID, selectedSessionID);
-			setMessagesRefresh((value) => value + 1);
+			requestMessages(false);
 		} catch {
 			// The button is best-effort; the SSE refresh will reconcile state.
 		} finally {
@@ -517,7 +554,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			message,
 		);
 		setPermissions((current) => current.filter((item) => item.id !== permission.id));
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(false);
 	};
 
 	const replyForm = async (form: PendingForm, answer: Record<string, FormAnswerValue>) => {
@@ -530,7 +567,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			throw caught;
 		}
 		setForms((current) => current.filter((item) => item.id !== form.id));
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(false);
 	};
 
 	const cancelForm = async (form: PendingForm) => {
@@ -542,7 +579,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			throw caught;
 		}
 		setForms((current) => current.filter((item) => item.id !== form.id));
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(false);
 	};
 
 	const queueSend = async (
@@ -588,7 +625,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 		setQueueError(null);
 		try {
 			await client.sendQueuedPromptNow(selectedNodeID, selectedSessionID, id);
-			setMessagesRefresh((value) => value + 1);
+			requestMessages(false);
 		} catch (caught) {
 			setQueueError(errorMessage(caught, "无法发送排队消息"));
 		} finally {
@@ -598,7 +635,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 
 	const refresh = () => {
 		workspace.refresh();
-		setMessagesRefresh((value) => value + 1);
+		requestMessages(true);
 		setPermissionsRefresh((value) => value + 1);
 		setFormsRefresh((value) => value + 1);
 		setQueueRefresh((value) => value + 1);
@@ -637,7 +674,7 @@ export function ControlConsole({ initialNodeID, initialSessionID }: ControlConso
 			onCancelForm={cancelForm}
 			onResolvePermission={resolvePermission}
 			onRefresh={refresh}
-			hasOlder={Boolean(nextCursor)}
+			hasOlder={typeof nextCursor === "string" && nextCursor.length > 0}
 			loadingOlder={loadingOlder}
 			onLoadOlder={loadOlder}
 			onFork={
