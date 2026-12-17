@@ -10,6 +10,7 @@ import {
 	saveServerAddress,
 	signIn,
 	signOut,
+	signUp,
 } from "./session";
 import type { Settings, SettingsStore } from "./settings";
 
@@ -126,10 +127,28 @@ describe("clearExpiredSession", () => {
 	});
 });
 
+describe("signUp", () => {
+	it("注册成功后写入会话", async () => {
+		const saved: Settings[] = [];
+		const next = await signUp(
+			{ store: fakeSettingsStore(baseSettings, saved), client: () => fakeAuthClient({ token: "sess-new" }) },
+			{ baseUrl: "http://box:8787", email: " new@example.com ", password: "password123" },
+		);
+		expect(next).toMatchObject({
+			baseUrl: "http://box:8787",
+			email: "new@example.com",
+			sessionToken: "sess-new",
+		});
+		expect(saved).toHaveLength(1);
+		expect(saved[0]?.sessionToken).toBe("sess-new");
+	});
+});
+
 describe("authErrorMessage", () => {
 	it.each([
 		[new ApiError(401, "invalid_credentials", ""), "账号或密码错误"],
 		[new ApiError(403, "registration_closed", ""), "这台服务器未开放注册"],
+		[new ApiError(409, "email_taken", ""), "该邮箱已注册"],
 		[new ApiError(429, "too_many_attempts", ""), "尝试次数过多，请稍后再试"],
 		[new TypeError("Network request failed"), "网络不通，请检查服务器地址"],
 	])("映射 %s", (error, want) => {

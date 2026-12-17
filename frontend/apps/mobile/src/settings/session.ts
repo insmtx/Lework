@@ -175,6 +175,8 @@ export function authErrorMessage(error: unknown): string {
 		switch (error.code) {
 			case "invalid_credentials":
 				return "账号或密码错误";
+			case "email_taken":
+				return "该邮箱已注册";
 			case "registration_closed":
 				return "这台服务器未开放注册";
 			case "too_many_attempts":
