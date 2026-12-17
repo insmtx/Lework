@@ -29,6 +29,7 @@ import {
 	hourLabel,
 	hourlyBuckets,
 	sharePercent,
+	totalInputTokens,
 	type UsagePreset,
 	usageRange,
 } from "../../src/usage/format";
@@ -119,14 +120,24 @@ export default function UsageScreen() {
 						<HeroMetric label="成本" value={known?.cost ? formatCosts(totals.costs) : "—"} />
 						<HeroMetric
 							label="输入 tokens"
-							value={known?.tokens ? formatTokens(totals.input_tokens) : "—"}
+							value={
+								known?.tokens
+									? formatTokens(
+											totalInputTokens(
+												totals.input_tokens,
+												totals.cache_read_tokens,
+												totals.cache_write_tokens,
+											),
+										)
+									: "—"
+							}
 						/>
 						<HeroMetric
 							label="输出 tokens"
 							value={known?.tokens ? formatTokens(totals.output_tokens) : "—"}
 						/>
 						<HeroMetric
-							label="缓存读"
+							label="其中缓存读"
 							value={known?.tokens ? formatTokens(totals.cache_read_tokens) : "—"}
 						/>
 					</View>

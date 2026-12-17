@@ -24,6 +24,7 @@ import {
 	formatCosts,
 	formatDuration,
 	formatTokens,
+	totalInputTokens,
 } from "../console-app/control-plane/usage-format";
 import { consoleSessionPath } from "../console-app/routes";
 import { useControlApi } from "../context";
@@ -379,7 +380,14 @@ export function SessionPanel({
 									<>
 										<span aria-hidden>·</span>
 										<span className="tabular-nums">
-											{formatTokens(usage.totals.input_tokens + usage.totals.output_tokens)} tokens
+											{formatTokens(
+												totalInputTokens(
+													usage.totals.input_tokens,
+													usage.totals.cache_read_tokens,
+													usage.totals.cache_write_tokens,
+												) + usage.totals.output_tokens,
+											)}{" "}
+											tokens
 										</span>
 									</>
 								) : null}

@@ -80,7 +80,12 @@ import { BrandSpinner, LoadingScreen } from "../../../src/ui/loading";
 import { OptionSheet, type OptionSheetItem } from "../../../src/ui/option-sheet";
 import { RowSweep } from "../../../src/ui/row-sweep";
 import { ScreenTopBar } from "../../../src/ui/top-bar";
-import { formatCosts, formatDuration, formatTokens } from "../../../src/usage/format";
+import {
+	formatCosts,
+	formatDuration,
+	formatTokens,
+	totalInputTokens,
+} from "../../../src/usage/format";
 
 function param(value: string | string[] | undefined): string {
 	return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -754,7 +759,13 @@ export default function SessionScreen() {
 							formatDuration(usage.totals.runtime_ms)
 						)}
 						{usage.session.tokens_known
-							? ` · ${formatTokens(usage.totals.input_tokens + usage.totals.output_tokens)} tokens`
+							? ` · ${formatTokens(
+									totalInputTokens(
+										usage.totals.input_tokens,
+										usage.totals.cache_read_tokens,
+										usage.totals.cache_write_tokens,
+									) + usage.totals.output_tokens,
+								)} tokens`
 							: ""}
 						{usage.session.cost_known ? ` · ${formatCosts(usage.totals.costs)}` : ""}
 					</Text>

@@ -144,6 +144,8 @@ describe("UsageView", () => {
 		renderView(fakeClient());
 
 		expect(await screen.findByText("1h0m")).toBeInTheDocument();
+		expect(screen.getByText("16.9万")).toBeInTheDocument();
+		expect(screen.getByText("4.6万")).toBeInTheDocument();
 		expect(screen.getByText("修复构建")).toBeInTheDocument();
 		expect(screen.getByText("$1.23")).toBeInTheDocument();
 		expect(screen.getByText("leader cp-a")).toBeInTheDocument();

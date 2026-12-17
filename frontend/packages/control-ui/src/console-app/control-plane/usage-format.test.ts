@@ -9,6 +9,7 @@ import {
 	hourLabel,
 	hourlyBuckets,
 	sharePercent,
+	totalInputTokens,
 	usageRange,
 } from "./usage-format";
 
@@ -52,6 +53,11 @@ describe("usage formatting", () => {
 		expect(sharePercent(25, 100)).toBe(25);
 		expect(sharePercent(1, 3)).toBe(33);
 		expect(sharePercent(1, 0)).toBe(0);
+	});
+
+	it("adds cached prompt tokens into total input", () => {
+		expect(totalInputTokens(1_000)).toBe(1_000);
+		expect(totalInputTokens(1_000, 9_000, 500)).toBe(10_500);
 	});
 
 	it("abbreviates tokens in 万/亿", () => {
