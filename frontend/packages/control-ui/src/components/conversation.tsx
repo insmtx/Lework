@@ -3,6 +3,7 @@
 import {
 	type Catalog,
 	forkBeforeAt,
+	formatMessageTime,
 	isTurnFinal,
 	type PromptSkill,
 	type QueuedPrompt,
@@ -126,6 +127,19 @@ function isTurnVisible(
 	return processDisplay !== "hidden" && reasoningText(message) !== "";
 }
 
+function MessageTimestamp({ createdAt }: { createdAt?: number }) {
+	const label = formatMessageTime(createdAt);
+	if (!createdAt || !label) return null;
+	return (
+		<time
+			dateTime={new Date(createdAt).toISOString()}
+			className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+		>
+			{label}
+		</time>
+	);
+}
+
 function MessageTurn({
 	message,
 	nodeID,
@@ -173,13 +187,30 @@ function MessageTurn({
 
 	if (message.role === "user") {
 		return (
-			<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
-				<div className="mb-1 text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
-					你
+			<div className="ml-auto flex max-w-[85%] flex-col items-end gap-1.5">
+				<div className="flex items-center gap-2">
+					<span className="text-[11px] font-medium tracking-wider text-[var(--lework-text-muted)]">
+						你
+					</span>
+					<MessageTimestamp createdAt={message.time?.created} />
 				</div>
-				<div className="whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
-					{message.text}
+				<div className="rounded-2xl rounded-br-sm bg-[var(--lework-primary-softer)] px-4 py-3 text-[15px] text-[var(--lework-text-strong)] shadow-sm md:text-sm">
+					<div className="whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
+						{message.text}
+					</div>
 				</div>
+				{message.text ? (
+					<div className="flex items-center gap-1">
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label={copied ? "已复制完整内容" : "复制内容"}
+							onClick={copyMarkdown}
+						>
+							{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+						</Button>
+					</div>
+				) : null}
 			</div>
 		);
 	}
@@ -217,6 +248,7 @@ function MessageTurn({
 				<span className="text-[11px] font-medium tracking-wider text-muted-foreground">
 					{roleLabel(message.role)}
 				</span>
+				<MessageTimestamp createdAt={message.time?.created} />
 				{message.finish ? (
 					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
 						{message.finish}

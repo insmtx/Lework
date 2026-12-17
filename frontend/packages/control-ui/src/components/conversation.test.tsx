@@ -78,6 +78,25 @@ describe("Conversation copy", () => {
 
 		expect(writeText).toHaveBeenCalledWith("**粗体**");
 	});
+
+	it("用户消息也提供复制按钮并展示时间", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+		const createdAt = new Date(2020, 0, 2, 3, 4).getTime();
+
+		renderConversation([
+			{ id: "u1", role: "user", text: "你好", time: { created: createdAt } },
+			{ id: "a1", role: "assistant", text: "收到", time: { created: createdAt } },
+		]);
+		fireEvent.click(screen.getByRole("button", { name: "复制内容" }));
+		await Promise.resolve();
+
+		expect(writeText).toHaveBeenCalledWith("你好");
+		expect(screen.getAllByText("2020年1月2日 03:04")).toHaveLength(2);
+	});
 });
 
 describe("Conversation attachments", () => {

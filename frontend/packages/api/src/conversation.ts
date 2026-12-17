@@ -1,5 +1,36 @@
 import type { Message } from "./types";
 
+function pad2(value: number): string {
+	return String(value).padStart(2, "0");
+}
+
+/**
+ * formatMessageTime 把消息创建时间格式化成对话里够用的一小段。
+ *
+ * 参考飞书：当天只显示时分，昨天带「昨天」，更早补月日，跨年再补年份；
+ * 缺失或非法时间返回空串，让调用方直接省略时间而不是显示 Invalid Date。
+ */
+export function formatMessageTime(timestamp: number | undefined, now = Date.now()): string {
+	if (!timestamp || !Number.isFinite(timestamp) || timestamp <= 0) return "";
+	const date = new Date(timestamp);
+	if (Number.isNaN(date.getTime())) return "";
+
+	const current = new Date(now);
+	const sameDay = (left: Date, right: Date) =>
+		left.getFullYear() === right.getFullYear() &&
+		left.getMonth() === right.getMonth() &&
+		left.getDate() === right.getDate();
+	const clock = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+	if (sameDay(date, current)) return clock;
+
+	const yesterday = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
+	if (sameDay(date, yesterday)) return `昨天 ${clock}`;
+
+	const dateLabel = `${date.getMonth() + 1}月${date.getDate()}日`;
+	if (date.getFullYear() === current.getFullYear()) return `${dateLabel} ${clock}`;
+	return `${date.getFullYear()}年${dateLabel} ${clock}`;
+}
+
 /**
  * isTurnFinal 判断这条助手消息是否结束了一轮对话。
  *

@@ -1,5 +1,5 @@
 import type { Message } from "@lework/api";
-import { reasoningText, visibleReasoning } from "@lework/api";
+import { formatMessageTime, reasoningText, visibleReasoning } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { Check, Copy, GitFork, Square, Volume2 } from "lucide-react-native";
 import { memo, useState } from "react";
@@ -79,7 +79,10 @@ export const MessageRow = memo(function MessageRow({
 	const { preferences } = useThemePreference();
 	const text = messageText(message);
 	const hasText = text.trim() !== "";
+	const isUser = message.role === "user";
+	const showCopy = hasText;
 	const showSpeech = message.role !== "user" && hasText;
+	const timeLabel = formatMessageTime(message.time?.created);
 	const speech = useSpeech({
 		key: message.id,
 		text,
@@ -105,7 +108,6 @@ export const MessageRow = memo(function MessageRow({
 		);
 	}
 
-	const isUser = message.role === "user";
 	const tools = visibleToolParts(message, preferences.toolDisplay);
 	// 非用户正文按 Markdown 渲染；用户输入保持纯文本。
 	const markdown = rendersMarkdown(message) && hasText;
@@ -125,47 +127,53 @@ export const MessageRow = memo(function MessageRow({
 
 	return (
 		<View style={[styles.turn, isUser ? styles.userTurn : styles.assistantTurn]}>
+			{timeLabel ? <Text style={styles.messageTime}>{timeLabel}</Text> : null}
 			{hasText ? (
 				<View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
 					{body}
 				</View>
 			) : null}
-			{showSpeech || canFork ? (
+			{showCopy || showSpeech || canFork ? (
 				<View style={styles.actions}>
+					{showCopy ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={
+								copied ? "已复制完整内容" : isUser ? "复制内容" : "复制完整内容 Markdown"
+							}
+							style={styles.actionButton}
+							hitSlop={8}
+							onPress={copyMarkdown}
+						>
+							{/* 与 PC 端同一套 lucide 图标，避免文本字形在不同字体下大小不一。 */}
+							{copied ? (
+								<Check size={16} color={theme.colors.textMuted} />
+							) : (
+								<Copy size={16} color={theme.colors.textMuted} />
+							)}
+						</Pressable>
+					) : null}
 					{showSpeech ? (
-						<>
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel={copied ? "已复制完整内容" : "复制完整内容 Markdown"}
-								style={styles.actionButton}
-								onPress={copyMarkdown}
-							>
-								{/* 与 PC 端同一套 lucide 图标，避免文本字形在不同字体下大小不一。 */}
-								{copied ? (
-									<Check size={16} color={theme.colors.textMuted} />
-								) : (
-									<Copy size={16} color={theme.colors.textMuted} />
-								)}
-							</Pressable>
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
-								style={styles.actionButton}
-								onPress={speech.toggle}
-							>
-								{speech.speaking ? (
-									<Square size={16} color={theme.colors.textMuted} />
-								) : (
-									<Volume2 size={16} color={theme.colors.textMuted} />
-								)}
-							</Pressable>
-						</>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={speech.speaking ? "停止朗读" : "朗读此回复"}
+							style={styles.actionButton}
+							hitSlop={8}
+							onPress={speech.toggle}
+						>
+							{speech.speaking ? (
+								<Square size={16} color={theme.colors.textMuted} />
+							) : (
+								<Volume2 size={16} color={theme.colors.textMuted} />
+							)}
+						</Pressable>
 					) : null}
 					{canFork ? (
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel="这一轮之后分叉"
 							style={styles.actionButton}
+							hitSlop={8}
 							onPress={() => onFork?.()}
 						>
 							<GitFork size={16} color={theme.colors.textMuted} />
@@ -210,6 +218,7 @@ function createStyles(theme: Theme) {
 		userTurn: { alignItems: "flex-end" },
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+		messageTime: { fontSize: 11, color: colors.textMuted, fontVariant: ["tabular-nums"] },
 		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 		actionButton: { paddingHorizontal: 6, paddingVertical: 4 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },

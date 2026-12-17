@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forkBeforeAt, isTurnFinal, runningTurnStartedAt } from "./conversation";
+import { forkBeforeAt, formatMessageTime, isTurnFinal, runningTurnStartedAt } from "./conversation";
 import type { Message } from "./types";
 
 const ask = (id: string): Message => ({ id, role: "user", text: "q" });
@@ -32,6 +32,30 @@ describe("runningTurnStartedAt", () => {
 		expect(runningTurnStartedAt([ask("msg_1"), done])).toBe(0);
 		expect(runningTurnStartedAt([ask("msg_1")])).toBe(0);
 		expect(runningTurnStartedAt([])).toBe(0);
+	});
+});
+
+describe("formatMessageTime", () => {
+	const now = new Date(2026, 11, 17, 15, 30).getTime();
+	const at = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime();
+
+	it("当天只显示时分", () => {
+		expect(formatMessageTime(at(2026, 11, 17, 9, 5), now)).toBe("09:05");
+	});
+
+	it("昨天带「昨天」前缀", () => {
+		expect(formatMessageTime(at(2026, 11, 16, 23, 59), now)).toBe("昨天 23:59");
+	});
+
+	it("同年更早显示月日与时分，跨年补年份", () => {
+		expect(formatMessageTime(at(2026, 10, 2, 8, 7), now)).toBe("11月2日 08:07");
+		expect(formatMessageTime(at(2025, 11, 31, 20, 0), now)).toBe("2025年12月31日 20:00");
+	});
+
+	it("缺失或非法时间返回空串", () => {
+		expect(formatMessageTime(undefined, now)).toBe("");
+		expect(formatMessageTime(0, now)).toBe("");
+		expect(formatMessageTime(Number.NaN, now)).toBe("");
 	});
 });
 
