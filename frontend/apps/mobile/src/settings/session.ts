@@ -1,5 +1,6 @@
 import { ApiError } from "@lework/api";
 
+import { clearSessionHistoryCache } from "../session/history";
 import { normalizeBaseUrl, type Settings, type SettingsStore } from "./settings";
 
 /** AuthClient 是会话逻辑需要的最小客户端面；从 @lework/api 的 ApiClient 投影而来。 */
@@ -158,6 +159,8 @@ async function saveSession(
 				: undefined,
 	};
 	await deps.store.save(saved);
+	// 登录、登出或 401 清理后都不能残留上一个登录态的会话消息。
+	clearSessionHistoryCache();
 	return saved;
 }
 

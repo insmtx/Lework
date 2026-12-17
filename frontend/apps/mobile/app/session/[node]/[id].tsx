@@ -295,6 +295,9 @@ export default function SessionScreen() {
 		following,
 		setFollowing,
 		jumpToLatest,
+		hasOlder,
+		loadingOlder,
+		loadOlder,
 	} = useSession(settings, nodeID, sessionID);
 
 	// 会话列表来自根布局的事件驱动快照：页面不再自拉，标题与兄弟会话永远
@@ -780,6 +783,19 @@ export default function SessionScreen() {
 					{...listHandlers}
 					scrollEventThrottle={16}
 				>
+					{hasOlder ? (
+						<Pressable
+							style={styles.loadOlder}
+							accessibilityRole="button"
+							accessibilityLabel="加载更早"
+							disabled={loadingOlder}
+							onPress={() => void loadOlder()}
+						>
+							<Text style={styles.loadOlderText}>
+								{loadingOlder ? "加载中…" : "加载更早"}
+							</Text>
+						</Pressable>
+					) : null}
 					{rows.length === 0 ? (
 						loading ? null : (
 							<View style={styles.center}>
@@ -1012,6 +1028,13 @@ function createStyles(theme: Theme) {
 		usageChevron: { fontSize: 14, color: colors.textMuted },
 		messages: { flex: 1 },
 		messagesContent: { flexGrow: 1, justifyContent: "flex-end", padding: 16 },
+		loadOlder: {
+			alignSelf: "center",
+			paddingHorizontal: 12,
+			paddingVertical: 6,
+			marginBottom: 8,
+		},
+		loadOlderText: { fontSize: 12, color: colors.textSecondary },
 		newContentWrap: { position: "absolute", left: 0, right: 0, bottom: 10, alignItems: "center" },
 		newContent: {
 			borderRadius: 14,

@@ -1,6 +1,7 @@
 import type {
 	FormAnswerValue,
 	Message,
+	MessagePage,
 	PendingForm,
 	PendingPermission,
 	PromptSkill,
@@ -23,6 +24,14 @@ import { isResyncEvent, stateAfterPendingCleared } from "../events/merge";
 import { needsRefetch } from "../events/structural";
 import { useControlEvents } from "../events/use-control-events";
 import type { Settings } from "../settings/settings";
+import {
+	hasTailOverlap,
+	MESSAGE_PAGE_LIMIT,
+	mergeTail,
+	nextAfterTail,
+	prependOlder,
+	sessionHistoryCache,
+} from "./history";
 import { messageText } from "./messages";
 import { mergePermission } from "./permissions";
 
@@ -99,12 +108,33 @@ export function useSession(
 	setFollowing: (following: boolean) => void;
 	/** jumpToLatest 恢复跟随并清掉「有新内容」。 */
 	jumpToLatest: () => void;
+	/** hasOlder 表示还有更早一页可加载。 */
+	hasOlder: boolean;
+	loadingOlder: boolean;
+	loadOlder: () => Promise<void>;
 } {
 	const client = useMemo(
 		() => (settings && sessionID ? createClient(settings) : null),
 		[settings, sessionID],
 	);
-	const [snapshot, setSnapshot] = useState<Message[]>([]);
+	const cacheKey = `${settings?.baseUrl ?? ""}|${settings?.email ?? ""}|${nodeID}:${sessionID}`;
+	const [snapshot, setSnapshotState] = useState<Message[]>([]);
+	// 异步响应与事件回调读不到最新渲染值，用 ref 镜像当前快照与游标。
+	const snapshotRef = useRef<Message[]>([]);
+	const activeKeyRef = useRef(cacheKey);
+	activeKeyRef.current = cacheKey;
+	const updateSnapshot = useCallback((next: Message[]) => {
+		snapshotRef.current = next;
+		setSnapshotState(next);
+	}, []);
+	const [nextCursor, setNextCursorState] = useState<string | null | undefined>(undefined);
+	const nextCursorRef = useRef<string | null | undefined>(undefined);
+	const setNextCursor = useCallback((next: string | null | undefined) => {
+		nextCursorRef.current = next;
+		setNextCursorState(next);
+	}, []);
+	const [loadingOlder, setLoadingOlder] = useState(false);
+	const loadingOlderRef = useRef(false);
 	const [buffer, setBuffer] = useState<LiveBuffer>(createLiveBuffer);
 	const [permissions, setPermissionsState] = useState<PendingPermission[]>([]);
 	const [forms, setFormsState] = useState<PendingForm[]>([]);
@@ -140,14 +170,60 @@ export function useSession(
 	// 快照与缓冲分开存，messages 是两者的投影；渲染期间不修改缓冲。
 	const messages = useMemo(() => mergeSnapshot(snapshot, buffer).messages, [snapshot, buffer]);
 
-	const loadMessages = useCallback(async () => {
-		if (!client || !sessionID) return;
-		// 只读移动端不需要回溯历史，取最新一页即可；后续要做“加载更早”再消费 next。
-		const page = await client.listMessages(nodeID, sessionID);
-		setSnapshot(page.messages);
-		// 快照已经覆盖到的缓冲条目就地丢弃，避免同一段文本被两条路径重复维护。
-		setBuffer((current) => mergeSnapshot(page.messages, current).buffer);
-	}, [client, nodeID, sessionID]);
+	const applyPage = useCallback(
+		(page: MessagePage, mode: "tail" | "reset") => {
+			const reset = mode === "reset" || !hasTailOverlap(snapshotRef.current, page.messages);
+			if (reset) {
+				const next = page.next ?? null;
+				updateSnapshot(page.messages);
+				setNextCursor(next);
+				// 快照已经覆盖到的缓冲条目就地丢弃，避免同一段文本被两条路径重复维护。
+				setBuffer((current) => mergeSnapshot(page.messages, current).buffer);
+				sessionHistoryCache.set(cacheKey, { messages: page.messages, next });
+				return;
+			}
+			const merged = mergeTail(snapshotRef.current, page.messages);
+			const next = nextAfterTail(nextCursorRef.current, page.next);
+			updateSnapshot(merged);
+			setNextCursor(next);
+			setBuffer((current) => mergeSnapshot(merged, current).buffer);
+			sessionHistoryCache.set(cacheKey, { messages: merged, next });
+		},
+		[cacheKey, setNextCursor, updateSnapshot],
+	);
+
+	const loadMessages = useCallback(
+		async (mode: "tail" | "reset" = "tail") => {
+			if (!client || !sessionID) return;
+			const page = await client.listMessages(nodeID, sessionID, undefined, MESSAGE_PAGE_LIMIT);
+			// 会话已切换时丢弃旧请求，避免旧快照覆盖新会话。
+			if (activeKeyRef.current !== cacheKey) return;
+			applyPage(page, mode);
+		},
+		[applyPage, cacheKey, client, nodeID, sessionID],
+	);
+
+	const loadOlder = useCallback(async () => {
+		if (!client || !sessionID || loadingOlderRef.current) return;
+		const cursor = nextCursorRef.current;
+		if (typeof cursor !== "string" || cursor.length === 0) return;
+		loadingOlderRef.current = true;
+		setLoadingOlder(true);
+		try {
+			const page = await client.listMessages(nodeID, sessionID, cursor, MESSAGE_PAGE_LIMIT);
+			if (activeKeyRef.current !== cacheKey) return;
+			const merged = prependOlder(snapshotRef.current, page.messages);
+			const next = page.next ?? null;
+			updateSnapshot(merged);
+			setNextCursor(next);
+			sessionHistoryCache.set(cacheKey, { messages: merged, next });
+		} catch {
+			// 加载旧历史失败时保留当前消息，用户可再次点击重试。
+		} finally {
+			loadingOlderRef.current = false;
+			setLoadingOlder(false);
+		}
+	}, [cacheKey, client, nodeID, sessionID, setNextCursor, updateSnapshot]);
 
 	const loadPermissions = useCallback(async () => {
 		if (!client || !sessionID) return;
@@ -179,24 +255,69 @@ export function useSession(
 		setLoading(true);
 		setError(null);
 		setNotFound(false);
-		void Promise.all([loadMessages(), loadPermissions(), loadForms(), loadQueue()])
+		void Promise.all([loadMessages("reset"), loadPermissions(), loadForms(), loadQueue()])
 			.catch((caught: unknown) => {
 				// 会话被删除或深链过期时，整页没有可展示内容；单独标记出来，
 				// 让页面给出「去待审批/回我的」出口而不是空消息流。
 				// 控制面把 OpenCode 的 404 包成 502 agent_error，消息里带
 				// "not found"，所以两个形状都要认。
 				if (isSessionMissing(caught)) {
+					sessionHistoryCache.delete(cacheKey);
 					setNotFound(true);
 					return;
 				}
 				setError(caught instanceof Error ? caught.message : "failed to load session");
 			})
 			.finally(() => setLoading(false));
-	}, [client, loadMessages, loadPermissions, loadForms, loadQueue]);
+	}, [cacheKey, client, loadMessages, loadPermissions, loadForms, loadQueue]);
+
+	// 进入或切换会话：先用运行期缓存垫上，再拉最新页做尾合并。
+	const initialize = useCallback(() => {
+		setLoadingOlder(false);
+		loadingOlderRef.current = false;
+		setBuffer(clearBuffer());
+		setState(null);
+		setPermissions([]);
+		setForms([]);
+		setQueue([]);
+		if (!client || !sessionID) {
+			updateSnapshot([]);
+			setNextCursor(undefined);
+			return;
+		}
+		const cached = sessionHistoryCache.get(cacheKey);
+		updateSnapshot(cached?.messages ?? []);
+		setNextCursor(cached ? cached.next : undefined);
+		setLoading(true);
+		setError(null);
+		setNotFound(false);
+		void Promise.all([loadMessages("tail"), loadPermissions(), loadForms(), loadQueue()])
+			.catch((caught: unknown) => {
+				if (isSessionMissing(caught)) {
+					sessionHistoryCache.delete(cacheKey);
+					setNotFound(true);
+					return;
+				}
+				setError(caught instanceof Error ? caught.message : "failed to load session");
+			})
+			.finally(() => setLoading(false));
+	}, [
+		cacheKey,
+		client,
+		loadForms,
+		loadMessages,
+		loadPermissions,
+		loadQueue,
+		sessionID,
+		setForms,
+		setNextCursor,
+		setPermissions,
+		updateSnapshot,
+	]);
 
 	useEffect(() => {
-		refresh();
-	}, [refresh]);
+		initialize();
+	}, [initialize]);
 
 	const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useEffect(() => {
@@ -279,7 +400,7 @@ export function useSession(
 			setBuffer(clearBuffer());
 			setState(null);
 			setForms([]);
-			void loadMessages().catch(ignoreRefreshError);
+			void loadMessages("reset").catch(ignoreRefreshError);
 			void loadPermissions().catch(ignoreRefreshError);
 			void loadForms();
 			void loadQueue();
@@ -437,5 +558,8 @@ export function useSession(
 		following,
 		setFollowing,
 		jumpToLatest,
+		hasOlder: typeof nextCursor === "string" && nextCursor.length > 0,
+		loadingOlder,
+		loadOlder,
 	};
 }
