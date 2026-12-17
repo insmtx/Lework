@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -186,6 +188,109 @@ func TestUserLookupAndSessionDeletion(t *testing.T) {
 	}
 	if _, ok, _ := s.SessionByTokenHash(ctx, second); ok {
 		t.Fatal("sessions survived DeleteUserSessions")
+	}
+}
+
+func TestCreateUserDuplicateReturnsErrEmailTaken(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if _, err := s.CreateUser(ctx, User{Email: "taken@example.com", PasswordHash: "x"}); err != nil {
+		t.Fatalf("first CreateUser: %v", err)
+	}
+	if _, err := s.CreateUser(ctx, User{Email: "TAKEN@example.com", PasswordHash: "y"}); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("duplicate CreateUser error = %v, want ErrEmailTaken", err)
+	}
+}
+
+func TestCreateUserConcurrentDuplicate(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, hash := range []string{"a", "b"} {
+		wg.Add(1)
+		go func(hash string) {
+			defer wg.Done()
+			<-start
+			_, err := s.CreateUser(ctx, User{Email: "race@example.com", PasswordHash: hash})
+			errs <- err
+		}(hash)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	succeeded, taken := 0, 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, ErrEmailTaken):
+			taken++
+		default:
+			t.Fatalf("unexpected concurrent CreateUser error: %v", err)
+		}
+	}
+	if succeeded != 1 || taken != 1 {
+		t.Fatalf("concurrent CreateUser succeeded=%d taken=%d, want 1 and 1", succeeded, taken)
+	}
+}
+
+func TestCreateUserWithSessionCreatesUserAndSession(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	const tokenHash = "new-session-hash"
+
+	user, session, err := s.CreateUserWithSession(ctx, User{
+		Email:        " New@Example.com ",
+		PasswordHash: "hash-value",
+		Role:         "user",
+		Status:       "active",
+	}, tokenHash, "test-agent", time.Hour)
+	if err != nil {
+		t.Fatalf("CreateUserWithSession: %v", err)
+	}
+	if user.Email != "new@example.com" || user.Role != "user" || user.Status != "active" {
+		t.Fatalf("created user = %+v, want normalized active user", user)
+	}
+	if session.UserID != user.ID || session.TokenHash != tokenHash {
+		t.Fatalf("created session = %+v, want user %q and token hash %q", session, user.ID, tokenHash)
+	}
+
+	stored, found, err := s.UserByEmail(ctx, "new@example.com")
+	if err != nil || !found || stored.PasswordHash != "hash-value" {
+		t.Fatalf("stored user = %+v, found=%v, err=%v", stored, found, err)
+	}
+	got, ok, err := s.SessionByTokenHash(ctx, tokenHash)
+	if err != nil || !ok || got.UserID != user.ID {
+		t.Fatalf("SessionByTokenHash = %+v, %v, %v", got, ok, err)
+	}
+}
+
+func TestCreateUserWithSessionRollsBackOnSessionFailure(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	existing, err := s.CreateUser(ctx, User{Email: "existing@example.com", PasswordHash: "x"})
+	if err != nil {
+		t.Fatalf("create existing user: %v", err)
+	}
+	const tokenHash = "occupied-token-hash"
+	if _, err := s.CreateSession(ctx, existing.ID, tokenHash, "test", time.Hour); err != nil {
+		t.Fatalf("create existing session: %v", err)
+	}
+
+	_, _, err = s.CreateUserWithSession(ctx, User{
+		Email:        "rolled-back@example.com",
+		PasswordHash: "x",
+		Role:         "user",
+		Status:       "active",
+	}, tokenHash, "test", time.Hour)
+	if err == nil {
+		t.Fatal("CreateUserWithSession accepted a duplicate token hash")
+	}
+	if _, found, lookupErr := s.UserByEmail(ctx, "rolled-back@example.com"); lookupErr != nil || found {
+		t.Fatalf("rolled-back user found=%v, err=%v; want not found", found, lookupErr)
 	}
 }
 

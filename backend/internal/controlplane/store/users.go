@@ -14,6 +14,9 @@ import (
 // ErrUserNotFound 表示账号不存在（被删除，或引用了已清理的 ID）。
 var ErrUserNotFound = errors.New("user not found")
 
+// ErrEmailTaken 表示邮箱已被注册；调用方据此返回 409 而不是 500。
+var ErrEmailTaken = errors.New("email already registered")
+
 // CountUsers 返回账号总数。
 //
 // 登录页需要判断「这是不是一台刚部署的控制面」：为 0 时展示初始化提示，
@@ -36,6 +39,49 @@ func (s *Store) CountUsers(ctx context.Context) (int64, error) {
 // 调用方可以预置 ID：注册流程要先消费邀请码、再建账号，而邀请码记录的是
 // 「未来用户 ID」，两处必须是同一个值，否则邀请码的 used_by 指向不存在的行。
 func (s *Store) CreateUser(ctx context.Context, u User) (User, error) {
+	user, err := createUserRow(s.db.WithContext(ctx), u)
+	if err != nil {
+		return User{}, s.classifyUserWriteError(ctx, u.Email, err)
+	}
+	return user, nil
+}
+
+// CreateUserWithSession 在同一事务里创建账号与会话。
+//
+// 两行必须同生共死：会话写入失败时账号也回滚，避免用户重试注册只拿到
+// email_taken 却无法登录。
+func (s *Store) CreateUserWithSession(
+	ctx context.Context,
+	u User,
+	tokenHash, userAgent string,
+	ttl time.Duration,
+) (User, UserSession, error) {
+	if strings.TrimSpace(tokenHash) == "" {
+		return User{}, UserSession{}, errors.New("session token hash is required")
+	}
+
+	var user User
+	var session UserSession
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		created, err := createUserRow(tx, u)
+		if err != nil {
+			return err
+		}
+		createdSession, err := createSessionRow(tx, created.ID, tokenHash, userAgent, ttl)
+		if err != nil {
+			return err
+		}
+		user, session = created, createdSession
+		return nil
+	})
+	if err != nil {
+		return User{}, UserSession{}, s.classifyUserWriteError(ctx, u.Email, err)
+	}
+	return user, session, nil
+}
+
+// createUserRow 负责规范化邮箱、查重与写入，供单独建号与事务建号复用。
+func createUserRow(db *gorm.DB, u User) (User, error) {
 	email := normalizeEmail(u.Email)
 	if email == "" {
 		return User{}, errors.New("user email is required")
@@ -43,22 +89,40 @@ func (s *Store) CreateUser(ctx context.Context, u User) (User, error) {
 
 	// 用 Find 而非 First：未命中是正常分支，不应产生 record not found 日志。
 	var existing []User
-	if err := s.db.WithContext(ctx).Where("email = ?", email).Limit(1).Find(&existing).Error; err != nil {
+	if err := db.Where("email = ?", email).Limit(1).Find(&existing).Error; err != nil {
 		return User{}, fmt.Errorf("lookup user %q: %w", email, err)
 	}
 	if len(existing) > 0 {
 		// 错误文本里不再带哈希或密码，只有邮箱本身。
-		return User{}, fmt.Errorf("create user %q: email already registered", email)
+		return User{}, fmt.Errorf("%w: %q", ErrEmailTaken, email)
 	}
 
 	if strings.TrimSpace(u.ID) == "" {
 		u.ID = uuid.NewString()
 	}
 	u.Email = email
-	if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
+	if err := db.Create(&u).Error; err != nil {
 		return User{}, fmt.Errorf("create user %q: %w", email, err)
 	}
 	return u, nil
+}
+
+// classifyUserWriteError 把并发写入撞上唯一索引的错误归类为 ErrEmailTaken。
+//
+// 预查询能挡住绝大多数重复，但两个并发注册可能同时通过预查询；此时唯一索引
+// 报错，事后按邮箱再查一次即可确认冲突，不必依赖各数据库驱动的错误码。
+func (s *Store) classifyUserWriteError(ctx context.Context, email string, err error) error {
+	if err == nil || errors.Is(err, ErrEmailTaken) {
+		return err
+	}
+	normalized := normalizeEmail(email)
+	if normalized == "" {
+		return err
+	}
+	if _, found, lookupErr := s.UserByEmail(ctx, normalized); lookupErr == nil && found {
+		return fmt.Errorf("%w: %q", ErrEmailTaken, normalized)
+	}
+	return err
 }
 
 // UserByEmail 按邮箱查账号；未找到时 ok 为 false 且不视为错误，
@@ -96,6 +160,15 @@ func (s *Store) CreateSession(
 	userID, tokenHash, userAgent string,
 	ttl time.Duration,
 ) (UserSession, error) {
+	return createSessionRow(s.db.WithContext(ctx), userID, tokenHash, userAgent, ttl)
+}
+
+// createSessionRow 写入会话行，供独立建会话与事务建号复用。
+func createSessionRow(
+	db *gorm.DB,
+	userID, tokenHash, userAgent string,
+	ttl time.Duration,
+) (UserSession, error) {
 	if strings.TrimSpace(userID) == "" {
 		return UserSession{}, errors.New("session user id is required")
 	}
@@ -114,7 +187,7 @@ func (s *Store) CreateSession(
 		ExpiresAt:  now.Add(ttl),
 		LastSeenAt: now,
 	}
-	if err := s.db.WithContext(ctx).Create(&session).Error; err != nil {
+	if err := db.Create(&session).Error; err != nil {
 		return UserSession{}, fmt.Errorf("create session for user %q: %w", userID, err)
 	}
 	return session, nil
