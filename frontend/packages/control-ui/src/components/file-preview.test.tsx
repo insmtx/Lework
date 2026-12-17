@@ -6,8 +6,8 @@ import { FilePreview } from "./file-preview";
 afterEach(cleanup);
 
 describe("FilePreview", () => {
-	it("renders utf-8 text", () => {
-		render(
+	it("renders utf-8 text with syntax highlighting", () => {
+		const { container } = render(
 			<FilePreview
 				file={{
 					path: "a.ts",
@@ -18,7 +18,8 @@ describe("FilePreview", () => {
 				}}
 			/>,
 		);
-		expect(screen.getByText("export const a = 1;")).toBeTruthy();
+		expect(container.textContent).toContain("export const a = 1;");
+		expect(container.querySelector(".lework-syntax-keyword")?.textContent).toBe("export");
 	});
 
 	it("copies the whole text content", async () => {

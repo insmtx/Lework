@@ -69,7 +69,7 @@ describe("FileBrowser initialPath", () => {
 		expect(client.listFiles).toHaveBeenCalledWith("n1", "/repo", "src");
 		expect(await screen.findByText("src")).toBeTruthy();
 		expect(await screen.findByText("a.ts")).toBeTruthy();
-		expect(await screen.findByText("export const a = 1;")).toBeInTheDocument();
+		await waitFor(() => expect(document.body.textContent).toContain("export const a = 1;"));
 	});
 
 	it("requestKey 变化时重新打开同一路径", async () => {
@@ -109,12 +109,12 @@ describe("FileBrowser initialPath", () => {
 
 		fireEvent.click(await screen.findByText("a.ts"));
 		fireEvent.click(await screen.findByText("b.ts"));
-		expect(await screen.findByText("export const b = 2;")).toBeInTheDocument();
+		await waitFor(() => expect(document.body.textContent).toContain("export const b = 2;"));
 
 		await act(async () => {
 			resolveA(file);
 		});
-		expect(screen.queryByText("export const a = 1;")).toBeNull();
+		expect(document.body.textContent).not.toContain("export const a = 1;");
 	});
 
 	it("媒体文件只探测大小，不做整份读取", async () => {
@@ -136,7 +136,7 @@ describe("FileBrowser initialPath", () => {
 	it("切换节点时清空旧预览", async () => {
 		const client = fakeClient(vi.fn().mockResolvedValue(file));
 		const { rerender } = renderBrowser(client, "src/a.ts", 1);
-		expect(await screen.findByText("export const a = 1;")).toBeInTheDocument();
+		await waitFor(() => expect(document.body.textContent).toContain("export const a = 1;"));
 
 		rerender(
 			<ControlApiProvider client={client}>
@@ -149,6 +149,6 @@ describe("FileBrowser initialPath", () => {
 			</ControlApiProvider>,
 		);
 
-		await waitFor(() => expect(screen.queryByText("export const a = 1;")).toBeNull());
+		await waitFor(() => expect(document.body.textContent).not.toContain("export const a = 1;"));
 	});
 });

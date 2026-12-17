@@ -33,4 +33,11 @@ describe("detectFilePreviewKind", () => {
 		expect(detectFilePreviewKind({ name: "legacy.htm" })).toBe("html");
 		expect(detectFilePreviewKind({ name: "page", mimeType: "text/html" })).toBe("html");
 	});
+
+	it("previews common code and config files as text", () => {
+		expect(detectFilePreviewKind({ name: "src/App.tsx" })).toBe("text");
+		expect(detectFilePreviewKind({ name: "main.go" })).toBe("text");
+		expect(detectFilePreviewKind({ name: ".env" })).toBe("text");
+		expect(detectFilePreviewKind({ name: "Makefile" })).toBe("text");
+	});
 });

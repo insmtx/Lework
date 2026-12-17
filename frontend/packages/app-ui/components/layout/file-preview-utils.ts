@@ -1,3 +1,4 @@
+import { languageForPath } from "@lework/code-highlight";
 import {
 	fetchFilePreviewByPublicId,
 	fetchFilePreviewByStorageUri,
@@ -90,10 +91,8 @@ export function detectFilePreviewKind(item: FilePreviewItem | null): FilePreview
 		mimeType.includes("javascript") ||
 		mimeType.includes("typescript") ||
 		name.endsWith(".txt") ||
-		name.endsWith(".json") ||
-		name.endsWith(".yaml") ||
-		name.endsWith(".yml") ||
-		name.endsWith(".log")
+		name.endsWith(".log") ||
+		languageForPath(name) !== undefined
 	) {
 		return "text";
 	}

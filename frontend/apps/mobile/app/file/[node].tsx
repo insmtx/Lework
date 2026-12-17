@@ -1,13 +1,15 @@
 import { fileBaseDirectory, MAX_FILE_PREVIEW_BYTES } from "@lework/api";
+import { highlightCode } from "@lework/code-highlight";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { Check, Copy } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import ImageView from "react-native-image-viewing";
 import { createClient } from "../../src/api/client";
 import { fileRoute } from "../../src/config";
 import { downloadFile, fileDownloadUrl, previewCachePath } from "../../src/files/download";
+import { syntaxColor } from "../../src/files/syntax";
 import {
 	formatFileSize,
 	mimeTypeFor,
@@ -89,6 +91,10 @@ export default function FilePreviewScreen() {
 	const [copied, setCopied] = useState(false);
 	const previewText =
 		preview && (preview.kind === "markdown" || preview.kind === "text") ? preview.content : "";
+	const textTokens = useMemo(
+		() => (preview?.kind === "text" ? highlightCode(preview.content, path) : []),
+		[preview, path],
+	);
 	const speech = useSpeech({
 		key: `${nodeID}:${path}`,
 		text: previewText,
@@ -252,6 +258,19 @@ export default function FilePreviewScreen() {
 			: null;
 	// 头部下载按钮覆盖所有已加载的预览，避免每种卡片各放一个等价入口。
 	const downloadable = preview !== null;
+	let tokenOffset = 0;
+	const textTokenNodes = textTokens.map((token) => {
+		const key = `${tokenOffset}:${token.scope ?? "plain"}`;
+		tokenOffset += token.text.length;
+		return (
+			<Text
+				key={key}
+				style={token.scope ? { color: syntaxColor(token.scope, theme.scheme) } : undefined}
+			>
+				{token.text}
+			</Text>
+		);
+	});
 
 	return (
 		<View style={styles.screen}>
@@ -322,7 +341,7 @@ export default function FilePreviewScreen() {
 			{preview?.kind === "text" ? (
 				<ScrollView contentContainerStyle={styles.content}>
 					<Text selectable style={styles.mono}>
-						{preview.content}
+						{textTokenNodes}
 					</Text>
 				</ScrollView>
 			) : null}

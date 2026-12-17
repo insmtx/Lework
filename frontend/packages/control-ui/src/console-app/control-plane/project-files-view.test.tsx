@@ -102,7 +102,7 @@ describe("ProjectFilesView", () => {
 		fireEvent.click(await screen.findByText("src"));
 		fireEvent.click(await screen.findByText("app.tsx"));
 
-		expect(await screen.findByText("console.log(1)")).toBeTruthy();
+		await waitFor(() => expect(document.body.textContent).toContain("console.log(1)"));
 		expect(mockClient.readFile).toHaveBeenCalledWith("node-1", "/work/demo", "src/app.tsx");
 		expect(screen.getByRole("link", { name: /下载/ }).getAttribute("href")).toBe(
 			"/api/nodes/node-1/files/download?directory=%2Fwork%2Fdemo&path=src%2Fapp.tsx",

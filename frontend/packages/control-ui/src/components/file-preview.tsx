@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_FILE_PREVIEW_BYTES } from "@lework/api";
+import { HighlightedCode } from "@lework/app-ui/components/common/HighlightedCode";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
 import { ZoomableImage } from "@lework/app-ui/components/common/ZoomableImage";
 import { Button } from "@lework/ui/components/ui/button";
@@ -180,9 +181,11 @@ export function FilePreview({
 					文件过大，无法预览，请下载后查看。
 				</div>
 			) : file.encoding === "utf-8" ? (
-				<pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs leading-relaxed">
-					{file.content}
-				</pre>
+				<HighlightedCode
+					path={file.path}
+					code={file.content}
+					className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs leading-relaxed"
+				/>
 			) : (
 				<div className="m-auto p-6 text-center text-sm text-muted-foreground">
 					<FileText className="mx-auto mb-2 size-8 opacity-50" />

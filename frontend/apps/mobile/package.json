@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@lework/api": "workspace:*",
+		"@lework/code-highlight": "workspace:*",
 		"@lework/design-tokens": "workspace:*",
 		"@lework/schedule-model": "workspace:*",
 		"@lework/tool-view": "workspace:*",

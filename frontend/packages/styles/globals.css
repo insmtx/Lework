@@ -37,6 +37,19 @@
 	--lework-danger: #b91c1c;
 	--lework-danger-soft: #fef2f2;
 	--lework-danger-border: #fecaca;
+	--lework-syntax-comment: #6b7280;
+	--lework-syntax-keyword: #7c3aed;
+	--lework-syntax-string: #047857;
+	--lework-syntax-number: #b45309;
+	--lework-syntax-function: #1d4ed8;
+	--lework-syntax-type: #0e7490;
+	--lework-syntax-variable: #be123c;
+	--lework-syntax-attr: #0f766e;
+	--lework-syntax-tag: #be123c;
+	--lework-syntax-meta: #6d28d9;
+	--lework-syntax-operator: #475569;
+	--lework-syntax-addition: #15803d;
+	--lework-syntax-deletion: #b91c1c;
 	--lework-chat-page-bg: #ffffff;
 	--lework-chat-panel-bg: #ffffff;
 	--lework-chat-header-bg: #ffffff;
@@ -106,6 +119,19 @@ html.dark {
 	--lework-danger: #f87171;
 	--lework-danger-soft: #3f1d1d;
 	--lework-danger-border: #7f1d1d;
+	--lework-syntax-comment: #94a3b8;
+	--lework-syntax-keyword: #c4b5fd;
+	--lework-syntax-string: #86efac;
+	--lework-syntax-number: #fdba74;
+	--lework-syntax-function: #93c5fd;
+	--lework-syntax-type: #67e8f9;
+	--lework-syntax-variable: #fda4af;
+	--lework-syntax-attr: #5eead4;
+	--lework-syntax-tag: #fda4af;
+	--lework-syntax-meta: #d8b4fe;
+	--lework-syntax-operator: #cbd5e1;
+	--lework-syntax-addition: #86efac;
+	--lework-syntax-deletion: #fca5a5;
 	--lework-chat-page-bg: #0b1220;
 	--lework-chat-panel-bg: #111827;
 	--lework-chat-header-bg: #111827;
@@ -911,6 +937,48 @@ html.dark {
 	/* 收起是真正的 0 宽，边框不能再留 1px；其余收起态样式已随图标轨一起删除。 */
 	.lework-sidebar[data-collapsed="true"] {
 		border-right-width: 0;
+	}
+
+	.lework-syntax-comment {
+		color: var(--lework-syntax-comment);
+		font-style: italic;
+	}
+	.lework-syntax-keyword {
+		color: var(--lework-syntax-keyword);
+		font-weight: 600;
+	}
+	.lework-syntax-string {
+		color: var(--lework-syntax-string);
+	}
+	.lework-syntax-number {
+		color: var(--lework-syntax-number);
+	}
+	.lework-syntax-function {
+		color: var(--lework-syntax-function);
+	}
+	.lework-syntax-type {
+		color: var(--lework-syntax-type);
+	}
+	.lework-syntax-variable {
+		color: var(--lework-syntax-variable);
+	}
+	.lework-syntax-attr {
+		color: var(--lework-syntax-attr);
+	}
+	.lework-syntax-tag {
+		color: var(--lework-syntax-tag);
+	}
+	.lework-syntax-meta {
+		color: var(--lework-syntax-meta);
+	}
+	.lework-syntax-operator {
+		color: var(--lework-syntax-operator);
+	}
+	.lework-syntax-addition {
+		color: var(--lework-syntax-addition);
+	}
+	.lework-syntax-deletion {
+		color: var(--lework-syntax-deletion);
 	}
 
 	/*

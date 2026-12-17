@@ -1,0 +1,16 @@
+{
+	"name": "@lework/code-highlight",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": { ".": "./src/index.ts" },
+	"scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+	"dependencies": {
+		"lowlight": "^3.3.0"
+	},
+	"devDependencies": {
+		"@lework/tsconfig": "workspace:*",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

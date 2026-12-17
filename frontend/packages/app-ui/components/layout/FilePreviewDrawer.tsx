@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CodeBlock } from "../common/CodeBlock";
+import { HighlightedCode } from "../common/HighlightedCode";
 import { MarkdownRenderer } from "../common/MarkdownRenderer";
 import { ZoomableImage } from "../common/ZoomableImage";
 import { DocxSelectionToolbar } from "./DocxSelectionToolbar";
@@ -916,9 +917,11 @@ function FilePreviewContent({
 
 	if (previewKind === "text") {
 		return (
-			<pre className="min-h-0 flex-1 overflow-auto rounded-xl bg-white p-4 text-sm leading-6 text-[var(--lework-text)] shadow-sm">
-				{preview.text ?? ""}
-			</pre>
+			<HighlightedCode
+				path={fileName}
+				code={preview.text ?? ""}
+				className="min-h-0 flex-1 overflow-auto rounded-xl bg-white p-4 font-mono text-sm leading-6 text-[var(--lework-text)] shadow-sm"
+			/>
 		);
 	}
 
