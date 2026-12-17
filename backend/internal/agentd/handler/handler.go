@@ -26,6 +26,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // AgentVersion is reported by node.info. It is a constant in I0 because the
@@ -775,6 +776,9 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		var p SessionMessagesParams
 		if err := decodeParams(method, params, &p); err != nil {
 			return nil, err
+		}
+		if p.Limit <= 0 {
+			p.Limit = messaging.SessionMessageDefaultLimit
 		}
 		return h.sessionEngine(p.SessionID).Messages(ctx, p.SessionID, p.Limit, p.Cursor)
 

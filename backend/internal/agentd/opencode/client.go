@@ -328,34 +328,12 @@ func (c *Client) Prompt(
 	return resp.ID, nil
 }
 
-// Messages returns a session's messages in chronological order.
+// Messages returns one page of a session's messages in chronological order.
 //
-// limit > 0 is an explicit page request and is passed through untouched. With
-// no limit the client follows the server's older-page cursors until the whole
-// history has been read: the control plane does not define a message-count
-// ceiling, and the engine's page size is only a transport detail.
+// Omitting limit returns the latest page; Next points at the older page.
+// Explicit limit/cursor are passed through untouched.
 func (c *Client) Messages(ctx context.Context, sessionID string, limit int, cursor string) (MessagePage, error) {
-	page, err := c.messagePage(ctx, sessionID, limit, cursor)
-	if err != nil {
-		return MessagePage{}, err
-	}
-	if limit > 0 {
-		return page, nil
-	}
-	for page.Next != "" {
-		older, err := c.messagePage(ctx, sessionID, 0, page.Next)
-		if err != nil {
-			return MessagePage{}, err
-		}
-		if older.Next == page.Next {
-			// 游标没有前进，避免服务端异常时死循环。
-			break
-		}
-		page.Messages = append(older.Messages, page.Messages...)
-		page.Next = older.Next
-	}
-	page.Previous = ""
-	return page, nil
+	return c.messagePage(ctx, sessionID, limit, cursor)
 }
 
 // messagePage fetches one newest-first server page and reverses it into

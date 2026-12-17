@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // createSessionRequest 是 POST /api/sessions 的请求体。
@@ -492,6 +493,9 @@ func (a *API) handleSessionMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit = parsed
+	}
+	if limit == 0 {
+		limit = messaging.SessionMessageDefaultLimit
 	}
 
 	result, err := a.callAgent(r.Context(), r.PathValue("nodeID"), "session.messages",

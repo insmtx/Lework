@@ -953,6 +953,24 @@ func TestAPISessionMessages(t *testing.T) {
 		t.Fatalf("params = %+v, want limit 50 cursor cursor-1", params)
 	}
 
+	t.Run("default limit", func(t *testing.T) {
+		got := replyOK(t, agent, conn, `{"messages":[],"next":"older"}`)
+		httpRec := env.do(http.MethodGet, "/api/sessions/"+rec.ID+"/ses_1/messages", "")
+		requireStatus(t, httpRec, http.StatusOK)
+
+		frame := waitFrame(t, got)
+		if frame.Method != "session.messages" {
+			t.Fatalf("method = %q, want session.messages", frame.Method)
+		}
+		params := decodeParamsInto[struct {
+			Limit  int    `json:"limit"`
+			Cursor string `json:"cursor"`
+		}](t, frame)
+		if params.Limit != 50 || params.Cursor != "" {
+			t.Fatalf("params = %+v, want limit 50 and empty cursor", params)
+		}
+	})
+
 	t.Run("invalid limit", func(t *testing.T) {
 		httpRec := env.do(http.MethodGet, "/api/sessions/"+rec.ID+"/ses_1/messages?limit=abc", "")
 		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")

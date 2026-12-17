@@ -1,5 +1,8 @@
 package messaging
 
+// SessionMessageDefaultLimit 是 session.messages 省略 limit 时的默认页大小。
+const SessionMessageDefaultLimit = 50
+
 // 这些类型随控制面事件/命令在 NATS 与浏览器 SSE 之间传输。原定义在
 // backend/types，旧企业版删除后由协议包就地持有，避免为 5 个字段留下
 // 一个只被本包引用的领域包。

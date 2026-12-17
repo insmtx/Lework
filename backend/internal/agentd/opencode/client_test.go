@@ -377,30 +377,24 @@ func TestMessagesPaginatesNewestFirstAndReverses(t *testing.T) {
 	}
 }
 
-func TestMessagesFollowsCursorsToReadWholeHistory(t *testing.T) {
+func TestMessagesWithoutLimitReturnsOnePage(t *testing.T) {
+	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		if got := r.URL.Query().Get("limit"); got != "" {
 			t.Errorf("limit = %q, want omitted", got)
 		}
 		query := r.URL.Query()
-		switch query.Get("cursor") {
-		case "":
-			if got := query.Get("order"); got != "desc" {
-				t.Errorf("order = %q, want desc on the first page", got)
-			}
-			_, _ = w.Write([]byte(`{"data":[` +
-				`{"id":"msg_3","type":"assistant","content":[{"type":"text","text":"c"}]},` +
-				`{"id":"msg_2","type":"user","text":"b"}` +
-				`],"cursor":{"next":"older-1"}}`))
-		case "older-1":
-			// cursor 自带方向，服务端拒绝与 order 同用。
-			if got := query.Get("order"); got != "" {
-				t.Errorf("order = %q, want omitted with a cursor", got)
-			}
-			_, _ = w.Write([]byte(`{"data":[{"id":"msg_1","type":"user","text":"a"}],"cursor":{}}`))
-		default:
-			t.Errorf("unexpected cursor %q", query.Get("cursor"))
+		if query.Get("cursor") != "" {
+			t.Errorf("unexpected cursor %q, want only the first page", query.Get("cursor"))
 		}
+		if got := query.Get("order"); got != "desc" {
+			t.Errorf("order = %q, want desc on the first page", got)
+		}
+		_, _ = w.Write([]byte(`{"data":[` +
+			`{"id":"msg_3","type":"assistant","content":[{"type":"text","text":"c"}]},` +
+			`{"id":"msg_2","type":"user","text":"b"}` +
+			`],"cursor":{"next":"older-1"}}`))
 	}))
 	defer srv.Close()
 
@@ -408,15 +402,18 @@ func TestMessagesFollowsCursorsToReadWholeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1", requests)
+	}
 	var ids []string
 	for _, m := range page.Messages {
 		ids = append(ids, m.ID)
 	}
-	if strings.Join(ids, ",") != "msg_1,msg_2,msg_3" {
+	if strings.Join(ids, ",") != "msg_2,msg_3" {
 		t.Fatalf("order = %v, want chronological", ids)
 	}
-	if page.Next != "" {
-		t.Fatalf("next = %q, want empty after the last page", page.Next)
+	if page.Next != "older-1" {
+		t.Fatalf("next = %q, want older-1", page.Next)
 	}
 }
 
