@@ -265,41 +265,6 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					)}
 				</View>
 			) : null}
-			<TextInput
-				ref={assignInputRef}
-				style={styles.input}
-				value={props.value}
-				onChangeText={(next) => {
-					draftRef.current = next;
-					props.onChangeText(next);
-					syncMenu(next, next.length);
-				}}
-				onSelectionChange={(event) => syncMenu(draftRef.current, event.nativeEvent.selection.start)}
-				onKeyPress={(event) => {
-					if (!menuTrigger || menuItems.length === 0) return;
-					const key = event.nativeEvent.key;
-					if (key === "ArrowDown" || key === "ArrowUp") {
-						event.preventDefault();
-						const direction = key === "ArrowDown" ? 1 : -1;
-						setMenuIndex((current) => (current + direction + menuItems.length) % menuItems.length);
-						return;
-					}
-					if (key === "Enter") {
-						const item = menuItems[menuIndex];
-						if (item) {
-							event.preventDefault();
-							pickMenuItem(item);
-						}
-					}
-				}}
-				onFocus={syncKeyboardInset}
-				editable={!disabled}
-				multiline
-				placeholder={disabled ? "暂不可发送" : "说点什么…"}
-				// 16px 起步：iOS 上更小的字号会在聚焦时自动放大页面。
-				placeholderTextColor={theme.colors.placeholder}
-				selectionColor={theme.colors.accent}
-			/>
 			<View style={styles.footer}>
 				<Pressable
 					disabled={disabled}
@@ -354,6 +319,41 @@ export function GlobalComposer(props: GlobalComposerProps) {
 					</Pressable>
 				)}
 			</View>
+			<TextInput
+				ref={assignInputRef}
+				style={styles.input}
+				value={props.value}
+				onChangeText={(next) => {
+					draftRef.current = next;
+					props.onChangeText(next);
+					syncMenu(next, next.length);
+				}}
+				onSelectionChange={(event) => syncMenu(draftRef.current, event.nativeEvent.selection.start)}
+				onKeyPress={(event) => {
+					if (!menuTrigger || menuItems.length === 0) return;
+					const key = event.nativeEvent.key;
+					if (key === "ArrowDown" || key === "ArrowUp") {
+						event.preventDefault();
+						const direction = key === "ArrowDown" ? 1 : -1;
+						setMenuIndex((current) => (current + direction + menuItems.length) % menuItems.length);
+						return;
+					}
+					if (key === "Enter") {
+						const item = menuItems[menuIndex];
+						if (item) {
+							event.preventDefault();
+							pickMenuItem(item);
+						}
+					}
+				}}
+				onFocus={syncKeyboardInset}
+				editable={!disabled}
+				multiline
+				placeholder={disabled ? "暂不可发送" : "说点什么…"}
+				// 16px 起步：iOS 上更小的字号会在聚焦时自动放大页面。
+				placeholderTextColor={theme.colors.placeholder}
+				selectionColor={theme.colors.accent}
+			/>
 			<SkillCommandSheet
 				visible={skillOpen}
 				catalog={props.catalog}
