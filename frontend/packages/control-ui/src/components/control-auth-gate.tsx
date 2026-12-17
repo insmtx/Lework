@@ -131,6 +131,26 @@ export function ControlAuthGate({
 	);
 }
 
+export function formatAuthError(caught: unknown): string {
+	if (caught instanceof ApiError) {
+		switch (caught.code) {
+			case "email_taken":
+				return "该邮箱已注册";
+			case "invalid_request":
+				return "账号或密码不符合要求（密码至少 8 位）";
+			case "registration_closed":
+				return "这台服务器未开放注册";
+			case "too_many_attempts":
+				return "尝试次数过多，请稍后再试";
+			default:
+				if (caught.status === 401) return "账号或密码错误";
+				if (caught.status === 429) return "尝试次数过多，请稍后再试";
+				return "操作失败，请稍后重试";
+		}
+	}
+	return caught instanceof Error && caught.message.trim() !== "" ? caught.message : "操作失败，请稍后重试";
+}
+
 function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 	const { client } = useControlApi();
 	const [mode, setMode] = useState<"login" | "register">("login");
@@ -145,10 +165,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 		void client
 			.getAuthMethods()
 			.then((methods) => {
-				// 只有「还没有账号且开放注册」时才需要注册入口；已有账号时
-				// 多余按钮只会让用户误以为可以再建一个管理员。
-				if (!cancelled)
-					setCanRegister(!methods.initialized && methods.registration_mode === "open");
+				if (!cancelled) setCanRegister(methods.registration_mode === "open");
 			})
 			.catch(() => {
 				if (!cancelled) setCanRegister(false);
@@ -168,7 +185,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 			else await client.login(normalizedEmail, password);
 			onAuthenticated();
 		} catch (caught) {
-			setError(caught instanceof Error ? caught.message : "登录失败");
+			setError(formatAuthError(caught));
 		} finally {
 			setBusy(false);
 		}
@@ -177,7 +194,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 	return (
 		<form onSubmit={(event) => void submit(event)} className="space-y-3">
 			<h1 className="text-lg font-semibold text-[var(--lework-text-strong)]">
-				{mode === "register" ? "创建管理员账号" : "登录控制面"}
+				{mode === "register" ? "注册账号" : "登录控制面"}
 			</h1>
 			<p className="text-sm text-[var(--lework-text-muted)]">
 				项目、节点与审批都来自控制面，需要使用控制面账号登录。
@@ -216,7 +233,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 			) : null}
 			<Button type="submit" className="w-full" disabled={busy || !email.trim() || !password}>
 				{busy ? <Loader2 className="size-4 animate-spin" /> : null}
-				{busy ? "正在提交" : mode === "register" ? "创建并登录" : "登录"}
+				{busy ? "正在提交" : mode === "register" ? "注册并登录" : "登录"}
 			</Button>
 			{canRegister ? (
 				<Button
@@ -229,7 +246,7 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {
 						setMode((current) => (current === "login" ? "register" : "login"));
 					}}
 				>
-					{mode === "register" ? "已有账号，去登录" : "还没有账号，创建第一个管理员"}
+					{mode === "register" ? "已有账号，去登录" : "还没有账号？注册"}
 				</Button>
 			) : null}
 		</form>

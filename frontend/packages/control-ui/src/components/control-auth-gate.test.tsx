@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CacheSource } from "../cache/client";
 import { ControlApiProvider } from "../context";
-import { ControlAuthGate } from "./control-auth-gate";
+import { ControlAuthGate, formatAuthError } from "./control-auth-gate";
 
 function fakeCache(hasCache: boolean): CacheSource {
 	return {
@@ -21,11 +21,14 @@ function fakeCache(hasCache: boolean): CacheSource {
 	};
 }
 
-function fakeClient(me: () => Promise<unknown>): ApiClient {
+function fakeClient(
+	me: () => Promise<unknown>,
+	methods = { initialized: true, registration_mode: "closed" },
+): ApiClient {
 	return {
 		me,
 		logout: vi.fn(),
-		getAuthMethods: vi.fn().mockResolvedValue({ initialized: true, registration_mode: "closed" }),
+		getAuthMethods: vi.fn().mockResolvedValue(methods),
 	} as unknown as ApiClient;
 }
 
@@ -92,5 +95,52 @@ describe("ControlAuthGate 离线分支", () => {
 
 		expect(container.textContent).toContain("连接不上控制面");
 		expect(container.textContent).not.toContain("离线内容");
+	});
+
+	it("open 模式已有账号时仍显示注册入口并进入注册表单", async () => {
+		await render(
+			fakeClient(
+				async () => {
+					throw new ApiError(401, "unauthorized", "unauthorized");
+				},
+				{ initialized: true, registration_mode: "open" },
+			),
+			fakeCache(false),
+		);
+
+		const toggle = Array.from(container.querySelectorAll("button")).find((button) =>
+			button.textContent?.includes("还没有账号？注册"),
+		);
+		expect(toggle).toBeTruthy();
+		await act(async () => {
+			toggle?.click();
+		});
+		expect(container.textContent).toContain("注册账号");
+		expect(container.textContent).toContain("注册并登录");
+	});
+
+	it("closed 模式不显示注册入口", async () => {
+		await render(
+			fakeClient(
+				async () => {
+					throw new ApiError(401, "unauthorized", "unauthorized");
+				},
+				{ initialized: true, registration_mode: "closed" },
+			),
+			fakeCache(false),
+		);
+
+		expect(container.textContent).not.toContain("注册");
+	});
+});
+
+describe("formatAuthError", () => {
+	it("把后端错误码翻译成可照做的提示", () => {
+		expect(formatAuthError(new ApiError(409, "email_taken", "email already registered"))).toBe(
+			"该邮箱已注册",
+		);
+		expect(formatAuthError(new ApiError(400, "invalid_request", "invalid request"))).toContain(
+			"至少 8 位",
+		);
 	});
 });
