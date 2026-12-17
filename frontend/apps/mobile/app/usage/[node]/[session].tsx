@@ -8,7 +8,12 @@ import { createClient } from "../../../src/api/client";
 import type { Theme } from "../../../src/theme/theme";
 import { useTheme, useThemedStyles } from "../../../src/theme/use-theme";
 import { useAppShell, useScreenTitle } from "../../../src/ui/app-shell-context";
-import { formatCosts, formatDuration, formatTokens } from "../../../src/usage/format";
+import {
+	formatCosts,
+	formatDuration,
+	formatTokens,
+	totalInputTokens,
+} from "../../../src/usage/format";
 
 /**
  * UsageSessionScreen 展示单个会话的轮次明细并支持按需核对。
@@ -104,14 +109,24 @@ export default function UsageSessionScreen() {
 					<View style={styles.heroGrid}>
 						<HeroMetric
 							label="输入 tokens"
-							value={detail.session.tokens_known ? formatTokens(detail.session.input_tokens) : "—"}
+							value={
+								detail.session.tokens_known
+									? formatTokens(
+											totalInputTokens(
+												detail.session.input_tokens,
+												detail.session.cache_read_tokens,
+												detail.session.cache_write_tokens,
+											),
+										)
+									: "—"
+							}
 						/>
 						<HeroMetric
 							label="输出 tokens"
 							value={detail.session.tokens_known ? formatTokens(detail.session.output_tokens) : "—"}
 						/>
 						<HeroMetric
-							label="缓存读"
+							label="其中缓存读"
 							value={
 								detail.session.tokens_known ? formatTokens(detail.session.cache_read_tokens) : "—"
 							}
@@ -171,7 +186,14 @@ export default function UsageSessionScreen() {
 								</Text>
 								<Text style={styles.rowMeta} numberOfLines={1}>
 									{turn.model_id || "—"} ·{" "}
-									{formatTokens((turn.input_tokens ?? 0) + (turn.output_tokens ?? 0))} tokens
+									{formatTokens(
+										totalInputTokens(
+											turn.input_tokens ?? 0,
+											turn.cache_read_tokens,
+											turn.cache_write_tokens,
+										) + (turn.output_tokens ?? 0),
+									)}{" "}
+									tokens
 								</Text>
 							</View>
 							<View style={styles.rowSide}>

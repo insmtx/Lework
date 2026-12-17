@@ -28,6 +28,7 @@ import {
 	hourlyBuckets,
 	localTimezone,
 	sharePercent,
+	totalInputTokens,
 	type UsagePreset,
 	usageRange,
 } from "./usage-format";
@@ -460,7 +461,11 @@ export function UsageView() {
 																			</td>
 																			<td className="px-3 py-1.5 tabular-nums">
 																				{formatTokens(
-																					(turn.input_tokens ?? 0) + (turn.output_tokens ?? 0),
+																					totalInputTokens(
+																						turn.input_tokens ?? 0,
+																						turn.cache_read_tokens,
+																						turn.cache_write_tokens,
+																					) + (turn.output_tokens ?? 0),
 																				)}
 																			</td>
 																			<td className="px-3 py-1.5 tabular-nums">
@@ -529,14 +534,24 @@ function SummaryHero({ summary }: { summary: UsageSummary }) {
 					<HeroMetric label="成本" value={known.cost ? formatCosts(totals.costs) : "—"} />
 					<HeroMetric
 						label="输入 tokens"
-						value={known.tokens ? formatTokens(totals.input_tokens) : "—"}
+						value={
+							known.tokens
+								? formatTokens(
+										totalInputTokens(
+											totals.input_tokens,
+											totals.cache_read_tokens,
+											totals.cache_write_tokens,
+										),
+									)
+								: "—"
+						}
 					/>
 					<HeroMetric
 						label="输出 tokens"
 						value={known.tokens ? formatTokens(totals.output_tokens) : "—"}
 					/>
 					<HeroMetric
-						label="缓存读"
+						label="其中缓存读"
 						value={known.tokens ? formatTokens(totals.cache_read_tokens) : "—"}
 					/>
 				</div>

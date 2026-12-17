@@ -100,6 +100,11 @@ export function sharePercent(value: number, total: number): number {
 	return Math.round((value / total) * 100);
 }
 
+/** totalInputTokens 合成实际输入；引擎的 input 不含缓存读写，缓存读只是输入的一部分。 */
+export function totalInputTokens(input: number, cacheRead = 0, cacheWrite = 0): number {
+	return input + cacheRead + cacheWrite;
+}
+
 /** formatTokens 用 万/亿 缩写，避免数字把卡片撑破。 */
 export function formatTokens(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0";

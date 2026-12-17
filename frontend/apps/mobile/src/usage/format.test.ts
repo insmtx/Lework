@@ -11,10 +11,16 @@ import {
 	hourLabel,
 	hourlyBuckets,
 	sharePercent,
+	totalInputTokens,
 	usageRange,
 } from "./format";
 
 describe("mobile usage formatting", () => {
+	it("adds cached prompt tokens into total input", () => {
+		expect(totalInputTokens(1_000)).toBe(1_000);
+		expect(totalInputTokens(1_000, 9_000, 500)).toBe(10_500);
+	});
+
 	it("formats durations and tokens", () => {
 		expect(formatDuration(0)).toBe("—");
 		expect(formatDuration(125_000)).toBe("2m5s");
