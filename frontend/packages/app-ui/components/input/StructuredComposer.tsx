@@ -1877,6 +1877,7 @@ export const StructuredComposer = forwardRef<StructuredComposerHandle, Structure
 									)}
 								>
 									<Command
+										loop
 										shouldFilter={false}
 										value={activePickerValue}
 										onValueChange={handlePickerValueChange}

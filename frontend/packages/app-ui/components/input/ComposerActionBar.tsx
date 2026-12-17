@@ -350,7 +350,7 @@ export function ComposerActionBar({
 					collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }}
 					className="w-[340px] p-1.5"
 				>
-					<Command shouldFilter={false} className="rounded-xl! bg-transparent p-0">
+					<Command loop shouldFilter={false} className="rounded-xl! bg-transparent p-0">
 						<div className="px-2 py-1 text-sm font-semibold text-slate-800">选择 AI 队友</div>
 						<CommandInput
 							value={assistantSearch}
@@ -439,7 +439,7 @@ export function ComposerActionBar({
 					collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }}
 					className="w-[340px] p-1.5"
 				>
-					<Command shouldFilter={false} className="rounded-xl! bg-transparent p-0">
+					<Command loop shouldFilter={false} className="rounded-xl! bg-transparent p-0">
 						<div className="px-2 py-1 text-sm font-semibold text-slate-800">选择技能</div>
 						<CommandInput
 							value={skillSearch}
@@ -539,7 +539,7 @@ export function ComposerActionBar({
 					collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }}
 					className="w-[340px] p-1.5"
 				>
-					<Command shouldFilter={false} className="rounded-xl! bg-transparent p-0">
+					<Command loop shouldFilter={false} className="rounded-xl! bg-transparent p-0">
 						<div className="px-2 py-1 text-sm font-semibold text-slate-800">选择连接器</div>
 						<CommandInput
 							value={connectorSearch}

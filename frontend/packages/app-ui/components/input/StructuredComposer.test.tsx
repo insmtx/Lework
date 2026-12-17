@@ -482,6 +482,31 @@ describe("StructuredComposer", () => {
 		expect(handleSubmit).not.toHaveBeenCalled();
 	});
 
+	it("技能选择器上下键循环选择", async () => {
+		const user = userEvent.setup();
+
+		render(
+			<TestHarness
+				skillOptions={[
+					{ code: "alpha", label: "alpha", description: "", keywords: [] },
+					{ code: "beta", label: "beta", description: "", keywords: [] },
+				]}
+			/>,
+		);
+
+		const textbox = screen.getByRole("textbox", { name: "请输入" });
+		await user.click(textbox);
+		await user.keyboard("/");
+		await screen.findByRole("dialog", { name: "选择技能" });
+		await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
+
+		expect(screen.getByRole("option", { name: /alpha/ })).toHaveAttribute("aria-selected", "true");
+		await user.keyboard("{ArrowUp}");
+		expect(screen.getByRole("option", { name: /beta/ })).toHaveAttribute("aria-selected", "true");
+		await user.keyboard("{ArrowDown}");
+		expect(screen.getByRole("option", { name: /alpha/ })).toHaveAttribute("aria-selected", "true");
+	});
+
 	it("通过 / 选择技能后会补齐尾部空格", async () => {
 		const user = userEvent.setup();
 		const handleValueChange = vi.fn();
