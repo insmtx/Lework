@@ -11,6 +11,11 @@ function conversationNode(
 	messages: Message[] = [],
 	onSend: (text: string, files: File[]) => Promise<void> = noop,
 	fileLinks?: { directory: string; onOpenFile: (path: string) => void },
+	older?: {
+		hasOlder?: boolean;
+		loadingOlder?: boolean;
+		onLoadOlder?: () => Promise<void>;
+	},
 ) {
 	return (
 		<Conversation
@@ -28,9 +33,9 @@ function conversationNode(
 			loading={false}
 			streamConnected
 			nodeConnected
-			hasOlder={false}
-			loadingOlder={false}
-			onLoadOlder={noop}
+			hasOlder={older?.hasOlder ?? false}
+			loadingOlder={older?.loadingOlder ?? false}
+			onLoadOlder={older?.onLoadOlder ?? noop}
 			directory={fileLinks?.directory}
 			onOpenFile={fileLinks?.onOpenFile}
 		/>
@@ -213,6 +218,76 @@ describe("Conversation scroll to latest", () => {
 
 		expect(log.scrollTop).toBe(1000);
 		expect(screen.queryByRole("button", { name: "回到最新" })).toBeNull();
+	});
+
+	it("滚动到顶部附近自动加载更早消息，同一请求不重复触发", async () => {
+		let finish!: () => void;
+		const onLoadOlder = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					finish = resolve;
+				}),
+		);
+		render(
+			conversationNode("s1", [{ id: "m1", role: "assistant", text: "第一条" }], noop, undefined, {
+				hasOlder: true,
+				onLoadOlder,
+			}),
+		);
+		const log = screen.getByRole("log");
+		Object.defineProperty(log, "scrollHeight", { value: 1000, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 0;
+		fireEvent.scroll(log);
+		fireEvent.scroll(log);
+
+		expect(onLoadOlder).toHaveBeenCalledTimes(1);
+		expect(screen.getByText("加载更早的消息")).toBeTruthy();
+		finish();
+		await waitFor(() => expect(onLoadOlder).toHaveBeenCalledTimes(1));
+	});
+
+	it("远离顶部时滚动不自动加载更早消息", () => {
+		const onLoadOlder = vi.fn(noop);
+		render(
+			conversationNode("s1", [{ id: "m1", role: "assistant", text: "第一条" }], noop, undefined, {
+				hasOlder: true,
+				onLoadOlder,
+			}),
+		);
+		const log = screen.getByRole("log");
+		Object.defineProperty(log, "scrollHeight", { value: 1000, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 300;
+		fireEvent.scroll(log);
+
+		expect(onLoadOlder).not.toHaveBeenCalled();
+	});
+
+	it("加载更早一页插入上方内容时保持当前视口位置", () => {
+		const view = render(
+			conversationNode("s1", [
+				{ id: "m1", role: "assistant", text: "第一条" },
+				{ id: "m2", role: "assistant", text: "第二条" },
+			]),
+		);
+		const log = screen.getByRole("log");
+		let height = 1000;
+		Object.defineProperty(log, "scrollHeight", { get: () => height, configurable: true });
+		Object.defineProperty(log, "clientHeight", { value: 400, configurable: true });
+		log.scrollTop = 100;
+		fireEvent.scroll(log);
+
+		height = 1400;
+		view.rerender(
+			conversationNode("s1", [
+				{ id: "m0", role: "assistant", text: "更早的一条" },
+				{ id: "m1", role: "assistant", text: "第一条" },
+				{ id: "m2", role: "assistant", text: "第二条" },
+			]),
+		);
+
+		expect(log.scrollTop).toBe(500);
 	});
 });
 

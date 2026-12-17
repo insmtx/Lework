@@ -6,7 +6,7 @@ import type {
 	ScrollView,
 } from "react-native";
 
-import { isFarFromBottom, isNearBottom } from "./scroll";
+import { isFarFromBottom, isNearBottom, isNearTop } from "./scroll";
 
 /** 超过这段时间没有新的滚动事件，就认为用户这一次拖动/惯性已经结束。 */
 const GESTURE_IDLE_MS = 300;
@@ -56,12 +56,15 @@ export function useAutoFollow({
 	following,
 	setFollowing,
 	onAtBottom,
+	onNearTop,
 }: {
 	/** 父级持有的跟随状态；它同时驱动「有新内容」提示。 */
 	following: boolean;
 	setFollowing: (following: boolean) => void;
 	/** 滚动落到贴底位置时回调；调用方需自行节流。 */
 	onAtBottom?: () => void;
+	/** 用户手势滚动到顶部附近时回调；调用方自行防重入。 */
+	onNearTop?: () => void;
 }) {
 	const listRef = useRef<ComponentRef<typeof ScrollView>>(null);
 	// 离底部超过半屏时露出「回到底部」；滚动帧里更新，避免小幅上滑就弹按钮。
@@ -127,6 +130,7 @@ export function useAutoFollow({
 			setFarFromBottom(isFarFromBottom(metrics));
 			// 程序化贴底永远落在底部；首屏测量中的中间帧不能把跟随关掉。
 			if (gesture.current) applyFollowing(atBottom);
+			if (gesture.current && isNearTop(metrics)) onNearTop?.();
 			if (atBottom) {
 				onAtBottom?.();
 				return;
@@ -142,7 +146,7 @@ export function useAutoFollow({
 				scrollToEnd();
 			}
 		},
-		[applyFollowing, onAtBottom, releaseStaleGesture, scrollToEnd],
+		[applyFollowing, onAtBottom, onNearTop, releaseStaleGesture, scrollToEnd],
 	);
 
 	const handlers: AutoFollowHandlers = {

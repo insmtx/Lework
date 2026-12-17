@@ -85,6 +85,7 @@ interface ConversationProps {
 
 // 内容列随窗口变宽：全屏/大屏上不再缩成居中的一小块，同时保留行宽上限。
 const CONTENT_COLUMN = "mx-auto w-full max-w-3xl lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl";
+const NEAR_TOP_THRESHOLD = 80;
 
 function queueStatusLabel(status: QueuedPrompt["status"]): string {
 	switch (status) {
@@ -359,6 +360,16 @@ export function Conversation({
 	const stickToBottom = useRef(true);
 	// 内容容器的尺寸观察器：图片、Markdown 重排等异步长高时继续贴底。
 	const contentObserver = useRef<ResizeObserver | null>(null);
+	const olderRequest = useRef(false);
+	const scrollAnchor = useRef<{
+		sessionID: string;
+		firstID: string | undefined;
+		scrollHeight: number;
+	}>({
+		sessionID,
+		firstID: messages[0]?.id,
+		scrollHeight: 0,
+	});
 	const [atBottom, setAtBottom] = useState(true);
 	const { prefs } = useDisplayPreferences();
 	// 被隐藏的工具/思考不再逐条留空行，连续的一段折成一行计数（原生 OpenCode 的做法）。
@@ -378,6 +389,14 @@ export function Conversation({
 		setAtBottom(true);
 	};
 
+	const requestOlder = useCallback(() => {
+		if (!hasOlder || loadingOlder || olderRequest.current) return;
+		olderRequest.current = true;
+		void onLoadOlder().finally(() => {
+			olderRequest.current = false;
+		});
+	}, [hasOlder, loadingOlder, onLoadOlder]);
+
 	// 切换会话一律从最新一条开始，不继承上一个会话“上翻暂停跟随”的状态。
 	useLayoutEffect(() => {
 		stickToBottom.current = true;
@@ -392,14 +411,35 @@ export function Conversation({
 		if (node) node.scrollTop = node.scrollHeight;
 	}, [sessionID, messages, permissions, forms]);
 
+	// 加载更早一页后保持当前视口位置，避免内容从上方插入时跳走。
+	useLayoutEffect(() => {
+		const node = scrollRef.current;
+		if (!node) return;
+		const previous = scrollAnchor.current;
+		const firstID = messages[0]?.id;
+		const scrollHeight = node.scrollHeight;
+		if (
+			previous.sessionID === sessionID &&
+			previous.firstID &&
+			firstID &&
+			firstID !== previous.firstID &&
+			!stickToBottom.current &&
+			messages.some((message) => message.id === previous.firstID)
+		) {
+			node.scrollTop += scrollHeight - previous.scrollHeight;
+		}
+		scrollAnchor.current = { sessionID, firstID, scrollHeight };
+	}, [sessionID, messages, permissions, forms]);
+
 	// jsdom（单测）没有 ResizeObserver；浏览器里用它兜住图片加载后的二次长高。
 	const observeContent = useCallback((node: HTMLDivElement | null) => {
 		contentObserver.current?.disconnect();
 		contentObserver.current = null;
 		if (!node || typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(() => {
-			if (!stickToBottom.current) return;
 			const scroller = scrollRef.current;
+			if (scroller) scrollAnchor.current.scrollHeight = scroller.scrollHeight;
+			if (!stickToBottom.current) return;
 			if (scroller) scroller.scrollTop = scroller.scrollHeight;
 		});
 		observer.observe(node);
@@ -418,6 +458,8 @@ export function Conversation({
 					const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
 					stickToBottom.current = nearBottom;
 					setAtBottom(nearBottom);
+					scrollAnchor.current.scrollHeight = element.scrollHeight;
+					if (element.scrollTop <= NEAR_TOP_THRESHOLD) requestOlder();
 				}}
 				className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
 			>
@@ -442,7 +484,7 @@ export function Conversation({
 								<Button
 									variant="ghost"
 									size="sm"
-									onClick={() => void onLoadOlder()}
+									onClick={requestOlder}
 									disabled={loadingOlder}
 								>
 									{loadingOlder ? (

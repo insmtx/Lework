@@ -7,6 +7,17 @@ export interface ScrollMetrics {
 /** 离底部多少像素以内仍算“贴底”，给流式布局的取整误差留余量。 */
 const defaultBottomThreshold = 48;
 
+/** 离顶部多少像素以内就触底加载更早历史。 */
+const defaultTopThreshold = 80;
+
+/** isNearTop 判断用户是否滚到了消息流顶部附近。 */
+export function isNearTop(
+	metrics: ScrollMetrics,
+	threshold: number = defaultTopThreshold,
+): boolean {
+	return metrics.offsetY <= threshold;
+}
+
 /**
  * isNearBottom 判断用户是否停在消息流底部。
  *

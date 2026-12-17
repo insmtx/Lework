@@ -563,6 +563,10 @@ export default function SessionScreen() {
 		setFollowing,
 		// 用户自己滚回底部也算看完当前内容，水位继续前进。
 		onAtBottom: markReadNow,
+		// 滚到顶部附近自动续载更早历史；顶部按钮保留为加载失败时的备选。
+		onNearTop: () => {
+			if (hasOlder) void loadOlder();
+		},
 	});
 
 	// 从通知带 ?form= 进来时停在底部：待处理卡片就在输入框上方，不再把会话拽回顶部。

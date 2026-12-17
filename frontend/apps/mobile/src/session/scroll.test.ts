@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isFarFromBottom, isNearBottom } from "./scroll";
+import { isFarFromBottom, isNearBottom, isNearTop } from "./scroll";
 
 describe("isNearBottom", () => {
 	it("停在最底部时算贴底", () => {
@@ -21,6 +21,17 @@ describe("isNearBottom", () => {
 
 	it("余量恰好等于阈值时仍算贴底", () => {
 		expect(isNearBottom({ offsetY: 552, contentHeight: 1000, viewportHeight: 400 })).toBe(true);
+	});
+});
+
+describe("isNearTop", () => {
+	it("滚到顶部附近时触发加载更早历史", () => {
+		expect(isNearTop({ offsetY: 40, contentHeight: 1000, viewportHeight: 400 })).toBe(true);
+		expect(isNearTop({ offsetY: 80, contentHeight: 1000, viewportHeight: 400 })).toBe(true);
+	});
+
+	it("还没滚到顶部时不触发", () => {
+		expect(isNearTop({ offsetY: 120, contentHeight: 1000, viewportHeight: 400 })).toBe(false);
 	});
 });
 
