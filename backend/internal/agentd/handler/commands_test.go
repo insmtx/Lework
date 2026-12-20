@@ -101,6 +101,29 @@ func TestCommandOpenCodeGlobalLifecycle(t *testing.T) {
 		t.Fatalf("duplicate save error = %v, want ErrCommandExists", err)
 	}
 
+	editedResult, err := h.Handle(context.Background(), "command.save", rawJSON(
+		`{"engine":"opencode","scope":"global","name":"review","description":"Updated",`+
+			`"prompt":"New prompt\n\n$ARGUMENTS","overwrite":true}`))
+	if err != nil {
+		t.Fatalf("overwrite save: %v", err)
+	}
+	edited, ok := editedResult.(CommandEntry)
+	if !ok || edited.Description != "Updated" || !edited.Editable {
+		t.Fatalf("edited = %+v, type=%T", editedResult, editedResult)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read edited command: %v", err)
+	}
+	wantEdited := "---\ndescription: \"Updated\"\n---\n\nNew prompt\n\n$ARGUMENTS\n"
+	if string(data) != wantEdited {
+		t.Fatalf("edited content = %q, want %q", string(data), wantEdited)
+	}
+	if _, err := h.Handle(context.Background(), "command.save", rawJSON(
+		`{"engine":"opencode","scope":"global","name":"missing","description":"d","prompt":"p","overwrite":true}`)); !errors.Is(err, ErrCommandNotFound) {
+		t.Fatalf("overwrite missing error = %v, want ErrCommandNotFound", err)
+	}
+
 	legacyDir := filepath.Join(configDir, "opencode", "command")
 	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -121,8 +144,11 @@ func TestCommandOpenCodeGlobalLifecycle(t *testing.T) {
 	if help.Source != "builtin" || help.Editable || help.Description != "show help" {
 		t.Fatalf("builtin entry = %+v", help)
 	}
-	if list.Commands[2].Description != `Fix "bugs" \ fast` {
+	if list.Commands[2].Description != "Updated" || list.Commands[2].Prompt != "New prompt\n\n$ARGUMENTS" {
 		t.Fatalf("custom entry = %+v", list.Commands[2])
+	}
+	if help.Prompt != "" {
+		t.Fatalf("builtin prompt should be empty: %+v", help)
 	}
 
 	if _, err := h.Handle(context.Background(), "command.delete", rawJSON(
@@ -193,6 +219,35 @@ func TestCommandOpenCodeProjectScope(t *testing.T) {
 		Engine: "opencode", Scope: "project", Directory: outside, Name: "escape",
 	})); err == nil {
 		t.Fatal("command.delete outside workspace root succeeded")
+	}
+}
+
+func TestCommandOverwriteLegacyFileInPlace(t *testing.T) {
+	tmp := isolateCommandDirs(t)
+	legacyDir := filepath.Join(tmp, "config", "opencode", "command")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyPath := filepath.Join(legacyDir, "old.md")
+	if err := os.WriteFile(legacyPath, []byte("Old body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	if _, err := h.Handle(context.Background(), "command.save", commandParams(t, CommandSaveParams{
+		Engine: "opencode", Scope: "global", Name: "old",
+		Description: "Legacy", Prompt: "New body", Overwrite: true,
+	})); err != nil {
+		t.Fatalf("overwrite legacy: %v", err)
+	}
+	data, err := os.ReadFile(legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "---\ndescription: \"Legacy\"\n---\n\nNew body\n" {
+		t.Fatalf("legacy content = %q", string(data))
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "config", "opencode", "commands", "old.md")); !os.IsNotExist(err) {
+		t.Fatalf("overwrite created duplicate primary file: %v", err)
 	}
 }
 

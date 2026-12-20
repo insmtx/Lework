@@ -53,6 +53,25 @@ func TestNodeCommandListSaveDeleteForward(t *testing.T) {
 		t.Fatalf("default-engine save params = %v", params)
 	}
 
+	got = replyOK(t, agent, conn, `{"name":"plain","description":"Updated","scope":"global","source":"custom","editable":true}`)
+	httpRec = env.do(http.MethodPut, "/api/nodes/"+rec.ID+"/commands/plain",
+		`{"scope":"global","description":"Updated","prompt":"Body 2","overwrite":true}`)
+	requireStatus(t, httpRec, http.StatusOK)
+	frame = waitFrame(t, got)
+	overwriteParams := decodeParamsInto[struct {
+		Engine      string `json:"engine"`
+		Scope       string `json:"scope"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Prompt      string `json:"prompt"`
+		Overwrite   bool   `json:"overwrite"`
+	}](t, frame)
+	if !overwriteParams.Overwrite || overwriteParams.Engine != "opencode" ||
+		overwriteParams.Name != "plain" || overwriteParams.Description != "Updated" ||
+		overwriteParams.Prompt != "Body 2" {
+		t.Fatalf("overwrite save params = %+v", overwriteParams)
+	}
+
 	got = replyOK(t, agent, conn, `{"name":"fix-it","scope":"project"}`)
 	httpRec = env.do(http.MethodDelete,
 		"/api/nodes/"+rec.ID+"/commands/fix-it?engine=pi&scope=project&directory=%2Fwork", "")

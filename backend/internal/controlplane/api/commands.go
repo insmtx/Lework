@@ -31,6 +31,7 @@ type nodeCommandSaveRequest struct {
 	Directory   string `json:"directory,omitempty"`
 	Description string `json:"description"`
 	Prompt      string `json:"prompt"`
+	Overwrite   bool   `json:"overwrite,omitempty"`
 }
 
 // nodeCommandSaveParams is what the agent sees: the path name merged into the body.
@@ -41,6 +42,7 @@ type nodeCommandSaveParams struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Prompt      string `json:"prompt"`
+	Overwrite   bool   `json:"overwrite,omitempty"`
 }
 
 // nodeCommandDeleteParams mirrors command.delete with the path name.
@@ -156,6 +158,7 @@ func (a *API) handleNodeCommandSave(w http.ResponseWriter, r *http.Request) {
 		Name:        name,
 		Description: req.Description,
 		Prompt:      req.Prompt,
+		Overwrite:   req.Overwrite,
 	})
 	if err != nil {
 		a.writeAgentError(w, err)

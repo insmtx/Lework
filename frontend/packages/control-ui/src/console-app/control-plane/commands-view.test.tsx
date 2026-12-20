@@ -63,6 +63,7 @@ const commands: NodeCommand[] = [
 		scope: "global",
 		source: "custom",
 		editable: true,
+		prompt: "Review $ARGUMENTS",
 	},
 	{
 		name: "help",
@@ -185,6 +186,43 @@ describe("CommandsView", () => {
 			}),
 		);
 		await waitFor(() => expect(client.listNodeCommands).toHaveBeenCalledTimes(2));
+		expect((screen.getByLabelText("命令名称") as HTMLInputElement).value).toBe("");
+	});
+
+	it("edits an existing command with overwrite and resets the form", async () => {
+		const client = fakeClient();
+		renderView(client, "n1");
+		await screen.findByText("/review");
+
+		expect(screen.queryByRole("button", { name: "编辑 help" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "编辑 review" }));
+
+		expect(screen.getByText("编辑 /review")).toBeTruthy();
+		const nameInput = screen.getByLabelText("命令名称") as HTMLInputElement;
+		expect(nameInput.value).toBe("review");
+		expect(nameInput.disabled).toBe(true);
+		expect((screen.getByLabelText("描述") as HTMLInputElement).value).toBe("审查代码");
+		expect((screen.getByLabelText("提示词正文") as HTMLTextAreaElement).value).toBe(
+			"Review $ARGUMENTS",
+		);
+
+		fireEvent.change(screen.getByLabelText("描述"), { target: { value: "审查改动" } });
+		fireEvent.change(screen.getByLabelText("提示词正文"), { target: { value: "New body" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+
+		await waitFor(() =>
+			expect(client.saveNodeCommand).toHaveBeenCalledWith("n1", {
+				engine: "opencode",
+				scope: "global",
+				directory: undefined,
+				name: "review",
+				description: "审查改动",
+				prompt: "New body",
+				overwrite: true,
+			}),
+		);
+		await waitFor(() => expect(client.listNodeCommands).toHaveBeenCalledTimes(2));
+		expect(screen.getByRole("heading", { name: "新增命令" })).toBeTruthy();
 		expect((screen.getByLabelText("命令名称") as HTMLInputElement).value).toBe("");
 	});
 

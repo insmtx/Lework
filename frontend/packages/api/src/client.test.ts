@@ -690,6 +690,7 @@ describe("技能与命令目录", () => {
 			name: "fix it",
 			description: "Fix",
 			prompt: "Body",
+			overwrite: true,
 		});
 		const [saveUrl, saveInit] = fetchMock.mock.calls[1] ?? [];
 		expect(saveUrl).toBe("https://cp.example/api/nodes/n1/commands/fix%20it");
@@ -699,6 +700,7 @@ describe("技能与命令目录", () => {
 			scope: "global",
 			description: "Fix",
 			prompt: "Body",
+			overwrite: true,
 		});
 
 		stubFetch(new Response("null", { status: 200 }));

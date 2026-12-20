@@ -522,6 +522,8 @@ export interface NodeCommand {
 	scope: CommandScope;
 	source: NodeCommandSource;
 	editable: boolean;
+	/** 自定义命令的文件正文；内置命令没有文件，故为空。 */
+	prompt?: string;
 }
 
 export interface SaveNodeCommandInput {
@@ -531,6 +533,8 @@ export interface SaveNodeCommandInput {
 	name: string;
 	description: string;
 	prompt: string;
+	/** overwrite 为 true 时覆盖已有自定义命令文件，否则同名保存报错。 */
+	overwrite?: boolean;
 }
 
 /** PromptSkill 是随 prompt 一起提交的技能引用；OpenCode V2 靠它加载技能正文。 */

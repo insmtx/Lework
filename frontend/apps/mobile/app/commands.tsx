@@ -40,7 +40,7 @@ function errorMessage(caught: unknown): string {
 	return caught instanceof Error ? caught.message : "网络不通，请检查服务器地址";
 }
 
-/** 自定义斜杠命令管理页：按电脑、引擎、作用域查看、新增、删除。 */
+/** 自定义斜杠命令管理页：按电脑、引擎、作用域查看、新增、编辑、删除。 */
 export default function CommandsScreen() {
 	useScreenTitle("自定义命令");
 	const theme = useTheme();
@@ -59,6 +59,7 @@ export default function CommandsScreen() {
 	const [error, setError] = useState<string | null>(null);
 	const [capabilityMissing, setCapabilityMissing] = useState(false);
 	const [reloadToken, setReloadToken] = useState(0);
+	const [editingName, setEditingName] = useState<string | null>(null);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
 	const [prompt, setPrompt] = useState("");
@@ -159,9 +160,31 @@ export default function CommandsScreen() {
 		setReloadToken((value) => value + 1);
 	}, []);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 切换节点/引擎/作用域/项目时清除编辑态
+	useEffect(() => {
+		setEditingName(null);
+	}, [selectedNodeID, engine, scope, directory]);
+
+	const resetForm = () => {
+		setEditingName(null);
+		setName("");
+		setDescription("");
+		setPrompt("");
+		setFormError(null);
+	};
+
+	const startEdit = (command: NodeCommand) => {
+		setEditingName(command.name);
+		setName(command.name);
+		setDescription(command.description);
+		setPrompt(command.prompt ?? "");
+		setFormError(null);
+	};
+
 	const submit = async () => {
 		if (!client || !selectedNode) return;
-		const invalid = validateCommandName(name) ?? validateCommandPrompt(prompt);
+		const editing = editingName !== null;
+		const invalid = (editing ? null : validateCommandName(name)) ?? validateCommandPrompt(prompt);
 		if (invalid) {
 			setFormError(invalid);
 			return;
@@ -173,13 +196,12 @@ export default function CommandsScreen() {
 				engine,
 				scope,
 				directory,
-				name: name.trim(),
+				name: editing ? editingName : name.trim(),
 				description: description.trim(),
 				prompt,
+				...(editing ? { overwrite: true } : {}),
 			});
-			setName("");
-			setDescription("");
-			setPrompt("");
+			resetForm();
 			refresh();
 		} catch (caught) {
 			setFormError(errorMessage(caught));
@@ -345,16 +367,31 @@ export default function CommandsScreen() {
 										) : null}
 										<Text style={styles.badge}>{command.editable ? "自定义" : "内置只读"}</Text>
 									</View>
-									{command.editable && hasDelete ? (
-										<Pressable
-											accessibilityRole="button"
-											accessibilityLabel={`删除 ${command.name}`}
-											style={styles.deleteButton}
-											disabled={deleting === command.name}
-											onPress={() => confirmDelete(command)}
-										>
-											<Text style={styles.deleteText}>删除</Text>
-										</Pressable>
+									{command.editable ? (
+										<View style={styles.actions}>
+											{hasSave ? (
+												<Pressable
+													accessibilityRole="button"
+													accessibilityLabel={`编辑 ${command.name}`}
+													style={styles.editButton}
+													disabled={saving}
+													onPress={() => startEdit(command)}
+												>
+													<Text style={styles.editText}>编辑</Text>
+												</Pressable>
+											) : null}
+											{hasDelete ? (
+												<Pressable
+													accessibilityRole="button"
+													accessibilityLabel={`删除 ${command.name}`}
+													style={styles.deleteButton}
+													disabled={deleting === command.name}
+													onPress={() => confirmDelete(command)}
+												>
+													<Text style={styles.deleteText}>删除</Text>
+												</Pressable>
+											) : null}
+										</View>
 									) : null}
 								</View>
 							))
@@ -363,11 +400,15 @@ export default function CommandsScreen() {
 				) : null}
 
 				{canQuery && hasSave ? (
-					<SettingsSection title="新建命令" hint={commandHint(engine)}>
+					<SettingsSection
+						title={editingName ? `编辑 /${editingName}` : "新建命令"}
+						hint={commandHint(engine)}
+					>
 						<Text style={styles.fieldLabel}>命令名称</Text>
 						<TextInput
 							style={settingsStyles.input}
 							value={name}
+							editable={editingName === null}
 							onChangeText={setName}
 							placeholder="例如 review"
 							placeholderTextColor={theme.colors.placeholder}
@@ -401,8 +442,15 @@ export default function CommandsScreen() {
 							disabled={saving}
 							onPress={() => void submit()}
 						>
-							<Text style={settingsStyles.buttonText}>{saving ? "保存中…" : "保存命令"}</Text>
+							<Text style={settingsStyles.buttonText}>
+								{saving ? "保存中…" : editingName ? "保存修改" : "保存命令"}
+							</Text>
 						</Pressable>
+						{editingName ? (
+							<Pressable style={settingsStyles.button} disabled={saving} onPress={resetForm}>
+								<Text style={settingsStyles.buttonText}>取消编辑</Text>
+							</Pressable>
+						) : null}
 					</SettingsSection>
 				) : null}
 			</SettingsPage>
@@ -438,6 +486,15 @@ function createStyles(theme: Theme) {
 		commandInfo: { flex: 1, gap: 2 },
 		commandName: { fontSize: 15, fontWeight: "600", color: colors.text },
 		badge: { fontSize: 11, color: colors.textMuted },
+		actions: { flexDirection: "row", alignItems: "center", gap: 8 },
+		editButton: {
+			borderWidth: 1,
+			borderColor: colors.borderStrong,
+			borderRadius: 8,
+			paddingHorizontal: 10,
+			paddingVertical: 6,
+		},
+		editText: { fontSize: 13, fontWeight: "600", color: colors.text },
 		deleteButton: {
 			borderWidth: 1,
 			borderColor: colors.borderStrong,

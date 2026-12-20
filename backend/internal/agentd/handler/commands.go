@@ -52,6 +52,7 @@ type CommandSaveParams struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Prompt      string `json:"prompt"`
+	Overwrite   bool   `json:"overwrite,omitempty"`
 }
 
 // CommandDeleteParams are the parameters for command.delete.
@@ -70,6 +71,7 @@ type CommandEntry struct {
 	Scope       string `json:"scope"`
 	Source      string `json:"source"`
 	Editable    bool   `json:"editable"`
+	Prompt      string `json:"prompt,omitempty"`
 }
 
 // CommandList is the response payload for command.list.
@@ -150,7 +152,27 @@ func (h *Handler) commandSave(ctx context.Context, p CommandSaveParams) (Command
 
 	description := normalizeCommandDescription(p.Description)
 	content := renderCommandFile(description, p.Prompt)
-	if err := atomicWriteCommandFile(dirs.write, target, content); err != nil {
+	if p.Overwrite {
+		existing, found, findErr := findCommandFile(dirs, p.Name)
+		if findErr != nil {
+			return CommandEntry{}, fmt.Errorf("command.save: %w", findErr)
+		}
+		if !found {
+			return CommandEntry{}, fmt.Errorf("command.save: %s: %w", p.Name, ErrCommandNotFound)
+		}
+		target = existing
+		if err := atomicWriteCommandFile(filepath.Dir(target), target, content, true); err != nil {
+			return CommandEntry{}, fmt.Errorf("command.save: %w", err)
+		}
+		return CommandEntry{
+			Name:        p.Name,
+			Description: description,
+			Scope:       dirs.scope,
+			Source:      commandSourceCustom,
+			Editable:    true,
+		}, nil
+	}
+	if err := atomicWriteCommandFile(dirs.write, target, content, false); err != nil {
 		if errors.Is(err, ErrCommandExists) {
 			return CommandEntry{}, fmt.Errorf("command.save: %s: %w", p.Name, ErrCommandExists)
 		}
@@ -349,7 +371,30 @@ func renderCommandFile(description, prompt string) string {
 	return "---\ndescription: " + strconv.Quote(description) + "\n---\n\n" + body
 }
 
-func atomicWriteCommandFile(dir, target, content string) error {
+// findCommandFile locates an existing editable command file across the readable
+// managed dirs so edits update legacy command/ files in place instead of
+// shadowing them with a duplicate under commands/.
+func findCommandFile(dirs commandDirs, name string) (string, bool, error) {
+	for _, dir := range dirs.scan {
+		target, err := commandFilePath(dir, name)
+		if err != nil {
+			return "", false, err
+		}
+		info, statErr := os.Lstat(target)
+		if errors.Is(statErr, fs.ErrNotExist) {
+			continue
+		}
+		if statErr != nil {
+			return "", false, fmt.Errorf("stat %s: %w", target, statErr)
+		}
+		if info.Mode().IsRegular() {
+			return target, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func atomicWriteCommandFile(dir, target, content string, overwrite bool) error {
 	if err := os.MkdirAll(dir, commandDirPerm); err != nil {
 		return fmt.Errorf("create command directory: %w", err)
 	}
@@ -374,6 +419,12 @@ func atomicWriteCommandFile(dir, target, content string) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temporary command file: %w", err)
+	}
+	if overwrite {
+		if err := os.Rename(tmpPath, target); err != nil {
+			return fmt.Errorf("replace command file: %w", err)
+		}
+		return nil
 	}
 	// Link publishes the complete file atomically and fails with EEXIST instead
 	// of overwriting, closing the check-then-rename race and dangling symlinks.
@@ -407,35 +458,36 @@ func listCommandFiles(dirs commandDirs) (map[string]CommandEntry, error) {
 			if _, exists := entries[name]; exists {
 				continue
 			}
-			description := readCommandDescription(filepath.Join(dir, dirEntry.Name()))
+			description, prompt := parseCommandFile(filepath.Join(dir, dirEntry.Name()))
 			entries[name] = CommandEntry{
 				Name:        name,
 				Description: description,
 				Scope:       dirs.scope,
 				Source:      commandSourceCustom,
 				Editable:    true,
+				Prompt:      prompt,
 			}
 		}
 	}
 	return entries, nil
 }
 
-func readCommandDescription(path string) string {
+func parseCommandFile(path string) (description, prompt string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
 	if !strings.HasPrefix(text, "---\n") {
-		return ""
+		return "", strings.TrimRight(text, "\n")
 	}
-	rest := text[len("---\n"):]
-	description := ""
-	closed := false
-	for _, line := range strings.Split(rest, "\n") {
-		trimmed := strings.TrimSpace(line)
+	lines := strings.Split(text, "\n")
+	closed := -1
+	for i := 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
 		if trimmed == "---" {
-			closed = true
+			closed = i
 			break
 		}
 		if !strings.HasPrefix(trimmed, "description:") {
@@ -453,8 +505,10 @@ func readCommandDescription(path string) string {
 			description = raw
 		}
 	}
-	if !closed {
-		return ""
+	if closed < 0 {
+		return "", strings.TrimRight(text, "\n")
 	}
-	return description
+	body := strings.Join(lines[closed+1:], "\n")
+	body = strings.TrimPrefix(body, "\n")
+	return description, strings.TrimRight(body, "\n")
 }

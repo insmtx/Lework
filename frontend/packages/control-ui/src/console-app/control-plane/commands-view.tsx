@@ -13,7 +13,7 @@ import { Button } from "@lework/ui/components/ui/button";
 import { Input } from "@lework/ui/components/ui/input";
 import { Textarea } from "@lework/ui/components/ui/textarea";
 import { cn } from "@lework/ui/lib/utils";
-import { Loader2, Plus, RefreshCw, Terminal, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Terminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -61,6 +61,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 	const [commandsError, setCommandsError] = useState<string | null>(null);
 	const [capabilityMissing, setCapabilityMissing] = useState(false);
 	const [reloadToken, setReloadToken] = useState(0);
+	const [editingName, setEditingName] = useState<string | null>(null);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
 	const [prompt, setPrompt] = useState("");
@@ -178,11 +179,33 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 		setReloadToken((value) => value + 1);
 	}, []);
 
+	useEffect(() => {
+		setEditingName(null);
+	}, [selectedNodeID, engine, scope, directory]);
+
+	const resetForm = () => {
+		setEditingName(null);
+		setName("");
+		setDescription("");
+		setPrompt("");
+		setFormError(null);
+	};
+
+	const startEdit = (command: NodeCommand) => {
+		setEditingName(command.name);
+		setName(command.name);
+		setDescription(command.description);
+		setPrompt(command.prompt ?? "");
+		setFormError(null);
+		setConfirmDelete(null);
+	};
+
 	const submit = async () => {
 		if (!selectedNode) return;
-		const trimmedName = name.trim();
+		const editing = editingName !== null;
+		const trimmedName = editing ? editingName : name.trim();
 		const trimmedPrompt = prompt.trim();
-		if (!commandNamePattern.test(trimmedName)) {
+		if (!editing && !commandNamePattern.test(trimmedName)) {
 			setFormError("命令名称需以字母或数字开头，只能包含字母、数字、- 和 _，最长 64 个字符");
 			return;
 		}
@@ -200,10 +223,9 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 				name: trimmedName,
 				description: description.trim(),
 				prompt,
+				...(editing ? { overwrite: true } : {}),
 			});
-			setName("");
-			setDescription("");
-			setPrompt("");
+			resetForm();
 			refresh();
 		} catch (caught) {
 			setFormError(errorMessage(caught));
@@ -248,7 +270,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 			<PageHeader
 				icon={<Terminal className="size-4" />}
 				title={selectedNode ? `${selectedNode.name} · 自定义命令` : "自定义命令"}
-				description="查看、新增、删除这台电脑上的斜杠命令；内置命令只读。"
+				description="查看、新增、编辑、删除这台电脑上的斜杠命令；内置命令只读。"
 				onBack={onBack}
 				backLabel="返回我的电脑"
 				actions={
@@ -394,7 +416,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 													</p>
 												) : null}
 											</div>
-											{command.editable && hasDelete ? (
+											{command.editable ? (
 												confirmDelete === command.name ? (
 													<div className="flex items-center gap-1.5">
 														<Button
@@ -415,14 +437,29 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 														</Button>
 													</div>
 												) : (
-													<Button
-														size="sm"
-														variant="ghost"
-														aria-label={`删除 ${command.name}`}
-														onClick={() => setConfirmDelete(command.name)}
-													>
-														<Trash2 className="size-3.5" />
-													</Button>
+													<div className="flex items-center gap-1">
+														{hasSave ? (
+															<Button
+																size="sm"
+																variant="ghost"
+																aria-label={`编辑 ${command.name}`}
+																disabled={saving}
+																onClick={() => startEdit(command)}
+															>
+																<Pencil className="size-3.5" />
+															</Button>
+														) : null}
+														{hasDelete ? (
+															<Button
+																size="sm"
+																variant="ghost"
+																aria-label={`删除 ${command.name}`}
+																onClick={() => setConfirmDelete(command.name)}
+															>
+																<Trash2 className="size-3.5" />
+															</Button>
+														) : null}
+													</div>
 												)
 											) : null}
 										</div>
@@ -432,7 +469,9 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 						</section>
 
 						<section className="space-y-3 rounded-lg border border-[var(--lework-border)] p-4">
-							<h2 className="text-sm font-medium">新增命令</h2>
+							<h2 className="text-sm font-medium">
+								{editingName ? `编辑 /${editingName}` : "新增命令"}
+							</h2>
 							<div className="grid gap-3 sm:grid-cols-2">
 								<label htmlFor="command-name" className="block space-y-1">
 									<span className="text-xs text-[var(--lework-text-muted)]">命令名称</span>
@@ -440,7 +479,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 										id="command-name"
 										aria-label="命令名称"
 										value={name}
-										disabled={!canQuery || !hasSave || saving}
+										disabled={!canQuery || !hasSave || saving || editingName !== null}
 										placeholder="例如 review"
 										onChange={(event) => setName(event.target.value)}
 									/>
@@ -477,7 +516,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 									{formError}
 								</p>
 							) : null}
-							<div>
+							<div className="flex items-center gap-2">
 								<Button
 									size="sm"
 									disabled={!canQuery || !hasSave || saving}
@@ -485,11 +524,16 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 								>
 									{saving ? (
 										<Loader2 className="size-3.5 animate-spin" />
-									) : (
+									) : editingName ? null : (
 										<Plus className="size-4" />
 									)}{" "}
-									新增命令
+									{editingName ? "保存修改" : "新增命令"}
 								</Button>
+								{editingName ? (
+									<Button size="sm" variant="outline" disabled={saving} onClick={resetForm}>
+										取消编辑
+									</Button>
+								) : null}
 							</div>
 						</section>
 					</>
