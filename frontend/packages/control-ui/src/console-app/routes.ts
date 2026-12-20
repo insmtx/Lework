@@ -11,6 +11,7 @@ export const consoleRoutes = {
 	schedules: "/schedules",
 	usage: "/usage",
 	nodes: "/nodes",
+	nodeCommands: "/nodes/commands",
 	nodeModels: "/nodes/models",
 	pending: "/pending",
 	settings: "/settings",
@@ -24,6 +25,11 @@ export function workspacePath(key: string): string {
 
 export function nodeModelsPath(id: string): string {
 	return `${consoleRoutes.nodeModels}?node=${encodeURIComponent(id)}`;
+}
+
+export function nodeCommandsPath(id?: string): string {
+	if (!id) return consoleRoutes.nodeCommands;
+	return `${consoleRoutes.nodeCommands}?node=${encodeURIComponent(id)}`;
 }
 export function workspaceFilesPath(key: string): string {
 	return `${workspacePath(key)}/files`;

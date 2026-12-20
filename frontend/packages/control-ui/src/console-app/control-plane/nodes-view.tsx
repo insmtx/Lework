@@ -17,6 +17,7 @@ import {
 	RotateCcw,
 	Server,
 	Square,
+	Terminal,
 	Trash2,
 	X,
 } from "lucide-react";
@@ -41,7 +42,13 @@ function shortTime(value?: string): string {
  * 两个认领方向共用控制面的短期码：网页出码后到机器执行 `lework agent --code`，
  * 或机器已运行时显示的 5 位码在网页输入即可认领。两者都不要求节点开入站端口。
  */
-export function NodesView({ onOpenModels }: { onOpenModels?: (nodeID: string) => void } = {}) {
+export function NodesView({
+	onOpenModels,
+	onOpenCommands,
+}: {
+	onOpenModels?: (nodeID: string) => void;
+	onOpenCommands?: (nodeID: string) => void;
+} = {}) {
 	const { client } = useControlApi();
 	const [nodes, setNodes] = useState<NodeView[]>([]);
 	const [health, setHealth] = useState<Record<string, NodeHealth | null>>({});
@@ -479,6 +486,15 @@ export function NodesView({ onOpenModels }: { onOpenModels?: (nodeID: string) =>
 												<Button size="sm" variant="outline" onClick={() => onOpenModels?.(node.id)}>
 													<Cpu className="size-3.5" /> 模型
 												</Button>
+												{onOpenCommands ? (
+													<Button
+														size="sm"
+														variant="outline"
+														onClick={() => onOpenCommands(node.id)}
+													>
+														<Terminal className="size-3.5" /> 命令
+													</Button>
+												) : null}
 												<Button
 													size="sm"
 													variant="outline"

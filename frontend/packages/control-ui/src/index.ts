@@ -25,6 +25,7 @@ export { ToolBlocks } from "./components/tool-call/tool-blocks";
 export { ToolCard, ToolCardList } from "./components/tool-call/tool-card";
 export { ControlConsole, type ControlConsoleProps } from "./console";
 export { ConsoleShell } from "./console-app/console-shell";
+export { CommandsView } from "./console-app/control-plane/commands-view";
 export { ControlSettingsView } from "./console-app/control-plane/control-settings-view";
 export { ModelsView } from "./console-app/control-plane/models-view";
 export { NewTaskView } from "./console-app/control-plane/new-task-view";
