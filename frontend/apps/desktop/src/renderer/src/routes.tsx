@@ -1,4 +1,5 @@
 import {
+	CommandsView,
 	ControlConsole,
 	ControlSettingsView,
 	consoleRoutes,
@@ -6,6 +7,7 @@ import {
 	ModelsView,
 	NewTaskView,
 	NodesView,
+	nodeCommandsPath,
 	nodeModelsPath,
 	PendingView,
 	ProjectFilesView,
@@ -32,6 +34,7 @@ export function AppRoutes() {
 			<Route path={consoleRoutes.schedules} element={<SchedulesRoute />} />
 			<Route path={consoleRoutes.usage} element={<UsageView />} />
 			<Route path={consoleRoutes.nodes} element={<NodesRoute />} />
+			<Route path={consoleRoutes.nodeCommands} element={<NodeCommandsRoute />} />
 			<Route path={consoleRoutes.nodeModels} element={<NodeModelsRoute />} />
 			<Route path="/models" element={<Navigate to={consoleRoutes.nodes} replace />} />
 			<Route path={consoleRoutes.pending} element={<PendingRoute />} />
@@ -71,7 +74,21 @@ function SchedulesRoute() {
 function NodesRoute() {
 	const navigate = useNavigate();
 
-	return <NodesView onOpenModels={(id) => navigate(nodeModelsPath(id))} />;
+	return (
+		<NodesView
+			onOpenModels={(id) => navigate(nodeModelsPath(id))}
+			onOpenCommands={(id) => navigate(nodeCommandsPath(id))}
+		/>
+	);
+}
+
+function NodeCommandsRoute() {
+	const navigate = useNavigate();
+	const [search] = useSearchParams();
+
+	return (
+		<CommandsView nodeID={search.get("node") ?? ""} onBack={() => navigate(consoleRoutes.nodes)} />
+	);
 }
 
 function NodeModelsRoute() {
