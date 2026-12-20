@@ -1,8 +1,8 @@
-import { resolveFileLink } from "@lework/api";
+import { preserveMarkdownDiagrams, resolveFileLink } from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Markdown, { type RenderRules, renderRules } from "react-native-markdown-display";
 import { fileRoute } from "../config";
 import { type ColorScheme, darkTheme, lightTheme, type Theme } from "../theme/theme";
@@ -178,9 +178,11 @@ function CopyableCode({
 			>
 				<Text style={styles.fenceCopy}>{copied ? "已复制" : "复制"}</Text>
 			</Pressable>
-			<Text selectable style={styles.fence}>
-				{code}
-			</Text>
+			<ScrollView horizontal nestedScrollEnabled>
+				<Text selectable style={styles.fence}>
+					{code}
+				</Text>
+			</ScrollView>
 		</View>
 	);
 }
@@ -235,9 +237,10 @@ export const MarkdownBody = memo(function MarkdownBody({
 		};
 		return withSelectableText(withFilePathLinks(base, resolve, (route) => router.push(route)));
 	}, [nodeID, directory]);
+	const normalizedContent = useMemo(() => preserveMarkdownDiagrams(content), [content]);
 	return (
 		<Markdown style={markdownStyles(scheme, scale)} rules={rules} onLinkPress={onLinkPress}>
-			{content}
+			{normalizedContent}
 		</Markdown>
 	);
 });

@@ -119,7 +119,7 @@ export function CodeBlock({ children, className, containerClassName }: CodeBlock
 			<pre
 				ref={preRef}
 				className={cn(
-					"m-0 overflow-x-auto p-3 pt-0 text-[13px] leading-6",
+					"m-0 overflow-x-auto p-3 pt-0 font-mono text-[13px] leading-6",
 					isDark ? "text-slate-100" : "text-slate-800",
 					"[&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[13px] [&_code]:leading-6 [&_code]:text-inherit",
 					className,

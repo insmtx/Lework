@@ -192,3 +192,14 @@ describe("MarkdownRenderer tables", () => {
 		expect(wrap?.querySelector("table")).not.toBeNull();
 	});
 });
+
+describe("MarkdownRenderer diagrams", () => {
+	it("keeps unfenced structure diagrams preformatted", () => {
+		const { container } = render(
+			<MarkdownRenderer content={"输入\n  │\n  ▼\n01  图片输入 ──► StandardImage"} />,
+		);
+		const pre = container.querySelector('[data-slot="code-block"] pre');
+		expect(pre).not.toBeNull();
+		expect(pre?.textContent).toContain("  │\n  ▼\n01  图片输入 ──► StandardImage");
+	});
+});

@@ -6,6 +6,7 @@ export * from "./conversation";
 export * from "./file-links";
 export * from "./file-paths";
 export * from "./forms";
+export * from "./markdown";
 export * from "./models";
 export * from "./preferences";
 export * from "./projects";

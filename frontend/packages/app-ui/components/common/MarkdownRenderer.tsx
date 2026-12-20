@@ -1,6 +1,6 @@
 "use client";
 
-import { resolveWorkspaceTarget } from "@lework/api";
+import { preserveMarkdownDiagrams, resolveWorkspaceTarget } from "@lework/api";
 import { type ReactNode, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -158,7 +158,8 @@ export function MarkdownRenderer({
 	onPlanCopy,
 	fileLinks,
 }: MarkdownRendererProps) {
-	const segments = useMemo(() => processContent(content), [content]);
+	const normalizedContent = useMemo(() => preserveMarkdownDiagrams(content), [content]);
+	const segments = useMemo(() => processContent(normalizedContent), [normalizedContent]);
 	const components = useMemo(() => buildMarkdownComponents(fileLinks), [fileLinks]);
 	const rehypePlugins = useMemo(
 		() =>
@@ -188,7 +189,7 @@ export function MarkdownRenderer({
 					rehypePlugins={rehypePlugins}
 					components={components}
 				>
-					{content}
+					{normalizedContent}
 				</Markdown>
 			</div>
 		);
