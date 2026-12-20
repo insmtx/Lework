@@ -731,6 +731,25 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		return h.listCatalog(ctx, p.Directory)
 
+	case "command.list":
+		var p CommandListParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.commandList(ctx, p)
+	case "command.save":
+		var p CommandSaveParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.commandSave(ctx, p)
+	case "command.delete":
+		var p CommandDeleteParams
+		if err := decodeParams(method, params, &p); err != nil {
+			return nil, err
+		}
+		return h.commandDelete(ctx, p)
+
 	case "model.list":
 		var p ModelListParams
 		if err := decodeParams(method, params, &p); err != nil {

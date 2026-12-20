@@ -248,6 +248,9 @@ func Capabilities() []string {
 		"session.prompt",
 		"session.command",
 		"catalog.list",
+		"command.list",
+		"command.save",
+		"command.delete",
 		"model.list",
 		"session.model",
 		"session.messages",
@@ -561,10 +564,18 @@ func (r *Runner) respond(ctx context.Context, frame protocol.Frame) error {
 // handler.ErrUnknownMethod; every other failure is reported as an internal
 // error. The message is forwarded verbatim and never contains request params.
 func errorCode(err error) string {
-	if errors.Is(err, handler.ErrUnknownMethod) {
+	switch {
+	case errors.Is(err, handler.ErrUnknownMethod):
 		return "method_not_found"
+	case errors.Is(err, handler.ErrEngineUnsupported):
+		return "engine_unsupported"
+	case errors.Is(err, handler.ErrCommandExists):
+		return "command_exists"
+	case errors.Is(err, handler.ErrCommandNotFound):
+		return "command_not_found"
+	default:
+		return "internal_error"
 	}
-	return "internal_error"
 }
 
 // write serializes outbound frames and validates them before they reach the

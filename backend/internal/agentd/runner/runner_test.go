@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"runtime"
 	"strings"
@@ -1194,5 +1195,35 @@ func TestHelloCarriesWorkspaceRoots(t *testing.T) {
 	}
 	if len(hello.WorkspaceRoots) != 2 || hello.WorkspaceRoots[1] != "/work/b" {
 		t.Fatalf("workspace roots = %#v", hello.WorkspaceRoots)
+	}
+}
+
+func TestCapabilitiesIncludeCommandManagement(t *testing.T) {
+	capabilities := Capabilities()
+	for _, method := range []string{"command.list", "command.save", "command.delete"} {
+		if !contains(capabilities, method) {
+			t.Fatalf("capabilities missing %q: %v", method, capabilities)
+		}
+	}
+}
+
+func TestErrorCodeMapsCommandSentinels(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{err: handler.ErrEngineUnsupported, want: "engine_unsupported"},
+		{err: handler.ErrCommandExists, want: "command_exists"},
+		{err: handler.ErrCommandNotFound, want: "command_not_found"},
+		{err: errors.New("boom"), want: "internal_error"},
+	}
+	for _, tc := range cases {
+		if got := errorCode(tc.err); got != tc.want {
+			t.Fatalf("errorCode(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	// Wrapped sentinels must still map to their stable wire code.
+	if got := errorCode(fmt.Errorf("command.save: %w", handler.ErrCommandExists)); got != "command_exists" {
+		t.Fatalf("wrapped errorCode = %q, want command_exists", got)
 	}
 }
