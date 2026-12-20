@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,15 @@ import (
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 )
+
+func commandParams(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+	return encoded
+}
 
 func isolateCommandDirs(t *testing.T) string {
 	t.Helper()
@@ -173,6 +183,17 @@ func TestCommandOpenCodeProjectScope(t *testing.T) {
 	if _, err := h.Handle(context.Background(), "command.list", rawJSON(outsideParams)); err == nil {
 		t.Fatal("command.list outside workspace root succeeded")
 	}
+	if _, err := h.Handle(context.Background(), "command.save", commandParams(t, CommandSaveParams{
+		Engine: "opencode", Scope: "project", Directory: outside,
+		Name: "escape", Description: "d", Prompt: "p",
+	})); err == nil {
+		t.Fatal("command.save outside workspace root succeeded")
+	}
+	if _, err := h.Handle(context.Background(), "command.delete", commandParams(t, CommandDeleteParams{
+		Engine: "opencode", Scope: "project", Directory: outside, Name: "escape",
+	})); err == nil {
+		t.Fatal("command.delete outside workspace root succeeded")
+	}
 }
 
 func TestCommandPiAndCodexScopes(t *testing.T) {
@@ -246,12 +267,16 @@ func TestCommandValidationRejectsInvalidInput(t *testing.T) {
 
 	invalidNames := []string{"", "../escape", "a/b", ".hidden", "has space", strings.Repeat("a", 65), `a\b`}
 	for _, name := range invalidNames {
-		params := `{"engine":"opencode","scope":"global","name":"` + name + `","description":"d","prompt":"p"}`
-		if _, err := h.Handle(context.Background(), "command.save", rawJSON(params)); err == nil {
+		params := commandParams(t, CommandSaveParams{
+			Engine: "opencode", Scope: "global", Name: name, Description: "d", Prompt: "p",
+		})
+		if _, err := h.Handle(context.Background(), "command.save", params); err == nil {
 			t.Fatalf("save accepted invalid name %q", name)
 		}
-		deleteParams := `{"engine":"opencode","scope":"global","name":"` + name + `"}`
-		if _, err := h.Handle(context.Background(), "command.delete", rawJSON(deleteParams)); err == nil {
+		deleteParams := commandParams(t, CommandDeleteParams{
+			Engine: "opencode", Scope: "global", Name: name,
+		})
+		if _, err := h.Handle(context.Background(), "command.delete", deleteParams); err == nil {
 			t.Fatalf("delete accepted invalid name %q", name)
 		}
 	}
@@ -283,6 +308,81 @@ func TestCommandValidationRejectsInvalidInput(t *testing.T) {
 	}
 	if string(data) != "Only body\n" {
 		t.Fatalf("content without description = %q", string(data))
+	}
+}
+
+func TestCommandProjectRejectsSymlinkedManagedDirectory(t *testing.T) {
+	tmp := isolateCommandDirs(t)
+	root := filepath.Join(tmp, "work")
+	project := filepath.Join(root, "proj")
+	outside := filepath.Join(tmp, "outside")
+	for _, dir := range []string{project, outside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(project, ".opencode")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	h := New(&fakeOpenCode{}, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	if _, err := h.Handle(context.Background(), "command.list", commandParams(t, CommandListParams{
+		Engine: "opencode", Scope: "project", Directory: project,
+	})); err == nil {
+		t.Fatal("command.list followed symlinked .opencode")
+	}
+	if _, err := h.Handle(context.Background(), "command.save", commandParams(t, CommandSaveParams{
+		Engine: "opencode", Scope: "project", Directory: project,
+		Name: "escape", Description: "d", Prompt: "p",
+	})); err == nil {
+		t.Fatal("command.save followed symlinked .opencode")
+	}
+	if _, err := h.Handle(context.Background(), "command.delete", commandParams(t, CommandDeleteParams{
+		Engine: "opencode", Scope: "project", Directory: project, Name: "victim",
+	})); err == nil {
+		t.Fatal("command.delete followed symlinked .opencode")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "commands", "escape.md")); !os.IsNotExist(err) {
+		t.Fatalf("outside file was created: %v", err)
+	}
+}
+
+func TestCommandSaveRefusesDanglingSymlink(t *testing.T) {
+	tmp := isolateCommandDirs(t)
+	dir := filepath.Join(tmp, "config", "opencode", "commands")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outsideTarget := filepath.Join(tmp, "outside-target.md")
+	if err := os.Symlink(outsideTarget, filepath.Join(dir, "dangling.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	if _, err := h.Handle(context.Background(), "command.save", commandParams(t, CommandSaveParams{
+		Engine: "opencode", Scope: "global", Name: "dangling", Description: "d", Prompt: "p",
+	})); !errors.Is(err, ErrCommandExists) {
+		t.Fatalf("save over dangling symlink error = %v, want ErrCommandExists", err)
+	}
+	if _, err := os.Stat(outsideTarget); !os.IsNotExist(err) {
+		t.Fatalf("dangling symlink target was created: %v", err)
+	}
+}
+
+func TestCommandListParsesCRLFDescription(t *testing.T) {
+	tmp := isolateCommandDirs(t)
+	dir := filepath.Join(tmp, "config", "opencode", "commands")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := "---\r\ndescription: \"Hello: world\"\r\n---\r\n\r\nBody\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "crlf.md"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := New(&fakeOpenCode{}, fakeSupervisor{})
+	list := commandEntryList(t, h, `{"engine":"opencode","scope":"global"}`)
+	entry, ok := findCommandEntry(list, "crlf")
+	if !ok || entry.Description != "Hello: world" {
+		t.Fatalf("crlf entry = %+v, found=%v", entry, ok)
 	}
 }
 

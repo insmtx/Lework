@@ -10,7 +10,7 @@ import {
 	validateCommandName,
 	validateCommandPrompt,
 } from "../src/commands/model";
-import { projectDisplayName, projectsOnNode } from "../src/projects/model";
+import { projectDirectoryOnNode, projectDisplayName, projectsOnNode } from "../src/projects/model";
 import { availableEngines, type Engine, engineLabel } from "../src/session/engine";
 import {
 	createSettingsStyles,
@@ -32,6 +32,7 @@ function errorMessage(caught: unknown): string {
 	if (caught instanceof ApiError) {
 		if (caught.code === "capability_unavailable") return "节点 agent 版本过旧，请升级";
 		if (caught.code === "command_exists") return "同名命令已存在";
+		if (caught.code === "not_found") return "命令不存在或已被删除";
 		if (caught.code === "node_offline") return "电脑离线，无法读取命令";
 		if (caught.status === 401) return "登录已过期，请重新登录";
 		return caught.message || "操作失败";
@@ -114,11 +115,14 @@ export default function CommandsScreen() {
 	});
 	const canQuery = Boolean(selectedNode && hasList && !baseNotice);
 	const notice = capabilityMissing ? "节点 agent 版本过旧，不支持自定义命令管理" : baseNotice;
-	const directory = scope === "project" ? selectedProject?.canonical : undefined;
+	const directory =
+		scope === "project" && selectedProject && selectedNodeID
+			? projectDirectoryOnNode(selectedProject, selectedNodeID)
+			: undefined;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reloadToken 只用于新增/删除后触发重拉，不参与请求本身
 	useEffect(() => {
-		if (!client || !selectedNode || !canQuery) {
+		if (!client || !selectedNodeID || !canQuery) {
 			setCommands([]);
 			setLoading(false);
 			setError(null);
@@ -130,7 +134,7 @@ export default function CommandsScreen() {
 		setError(null);
 		setCapabilityMissing(false);
 		client
-			.listNodeCommands(selectedNode.id, { engine, scope, directory })
+			.listNodeCommands(selectedNodeID, { engine, scope, directory })
 			.then((result) => {
 				if (!cancelled) setCommands(result.commands);
 			})
@@ -149,7 +153,7 @@ export default function CommandsScreen() {
 		return () => {
 			cancelled = true;
 		};
-	}, [client, selectedNode, canQuery, engine, scope, directory, reloadToken]);
+	}, [client, selectedNodeID, canQuery, engine, scope, directory, reloadToken]);
 
 	const refresh = useCallback(() => {
 		setReloadToken((value) => value + 1);
@@ -235,7 +239,7 @@ export default function CommandsScreen() {
 			return eligibleProjects.map((project) => ({
 				key: project.key,
 				label: projectDisplayName(project),
-				detail: project.canonical,
+				detail: projectDirectoryOnNode(project, selectedNodeID),
 				selected: project.key === selectedProject?.key,
 			}));
 		}

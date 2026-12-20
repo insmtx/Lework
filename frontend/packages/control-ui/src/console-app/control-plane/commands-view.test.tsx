@@ -37,7 +37,14 @@ const projects: ProjectSummary[] = [
 		key: "proj-1",
 		id: "p1",
 		canonical: "/work/demo",
-		nodes: [{ node_id: "n1", online: true, last_seen: "2026-12-01T00:00:00Z" }],
+		nodes: [
+			{
+				node_id: "n1",
+				online: true,
+				last_seen: "2026-12-01T00:00:00Z",
+				canonical: "/srv/demo",
+			},
+		],
 		last_seen: "2026-12-01T00:00:00Z",
 	},
 	{
@@ -109,7 +116,7 @@ describe("CommandsView", () => {
 			expect(client.listNodeCommands).toHaveBeenCalledWith("n1", {
 				engine: "pi",
 				scope: "project",
-				directory: "/work/demo",
+				directory: "/srv/demo",
 			}),
 		);
 

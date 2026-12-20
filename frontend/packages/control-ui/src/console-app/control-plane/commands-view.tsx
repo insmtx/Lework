@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { availableEngines, engineLabel } from "../../engines";
+import { projectNodeCanonical } from "./project-node";
 
 const commandNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -25,6 +26,7 @@ function errorMessage(caught: unknown): string {
 	if (caught instanceof ApiError) {
 		if (caught.code === "capability_unavailable") return "节点 agent 版本过旧，请升级";
 		if (caught.code === "command_exists") return "同名命令已存在";
+		if (caught.code === "not_found") return "命令不存在或已被删除";
 		if (caught.code === "node_offline") return "电脑离线，无法读取命令";
 		if (caught.status === 401) return "登录已过期，请重新登录";
 		return caught.message || "操作失败";
@@ -133,7 +135,10 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 	const canQuery = Boolean(
 		selectedNode && hasList && !engineUnsupported && !codexProject && !missingProject,
 	);
-	const directory = scope === "project" ? selectedProject?.canonical : undefined;
+	const directory =
+		scope === "project" && selectedProject && selectedNode
+			? (projectNodeCanonical(selectedProject, selectedNode.id) ?? undefined)
+			: undefined;
 
 	useEffect(() => {
 		if (!canQuery || !selectedNode) {
@@ -336,7 +341,7 @@ export function CommandsView({ nodeID, onBack }: { nodeID?: string; onBack?: () 
 									>
 										{eligibleProjects.map((project) => (
 											<option key={project.key} value={project.key}>
-												{project.canonical}
+												{projectNodeCanonical(project, selectedNodeID) ?? project.canonical}
 											</option>
 										))}
 									</select>

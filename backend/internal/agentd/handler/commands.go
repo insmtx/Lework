@@ -147,15 +147,13 @@ func (h *Handler) commandSave(ctx context.Context, p CommandSaveParams) (Command
 	if err != nil {
 		return CommandEntry{}, fmt.Errorf("command.save: %w", err)
 	}
-	if _, statErr := os.Stat(target); statErr == nil {
-		return CommandEntry{}, fmt.Errorf("command.save: %s: %w", p.Name, ErrCommandExists)
-	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return CommandEntry{}, fmt.Errorf("command.save: stat %s: %w", target, statErr)
-	}
 
 	description := normalizeCommandDescription(p.Description)
 	content := renderCommandFile(description, p.Prompt)
 	if err := atomicWriteCommandFile(dirs.write, target, content); err != nil {
+		if errors.Is(err, ErrCommandExists) {
+			return CommandEntry{}, fmt.Errorf("command.save: %s: %w", p.Name, ErrCommandExists)
+		}
 		return CommandEntry{}, fmt.Errorf("command.save: %w", err)
 	}
 	return CommandEntry{
@@ -236,6 +234,12 @@ func (h *Handler) resolveCommandDirs(method string, ctx context.Context, name, s
 		}
 		switch name {
 		case engine.OpenCode:
+			if err := ensureManagedSubpath(abs, ".opencode", "commands"); err != nil {
+				return commandDirs{}, fmt.Errorf("%s: %w", method, err)
+			}
+			if err := ensureManagedSubpath(abs, ".opencode", "command"); err != nil {
+				return commandDirs{}, fmt.Errorf("%s: %w", method, err)
+			}
 			base := filepath.Join(abs, ".opencode")
 			primary := filepath.Join(base, "commands")
 			return commandDirs{
@@ -246,6 +250,9 @@ func (h *Handler) resolveCommandDirs(method string, ctx context.Context, name, s
 				openCodeDirectory: abs,
 			}, nil
 		case engine.PI:
+			if err := ensureManagedSubpath(abs, ".pi", "prompts"); err != nil {
+				return commandDirs{}, fmt.Errorf("%s: %w", method, err)
+			}
 			prompts := filepath.Join(abs, ".pi", "prompts")
 			return commandDirs{engine: name, scope: scope, write: prompts, scan: []string{prompts}}, nil
 		}
@@ -292,6 +299,30 @@ func validateCommandName(method, name string) error {
 	}
 	if !commandNamePattern.MatchString(name) {
 		return fmt.Errorf("%s: name must start with a letter or digit and contain only letters, digits, hyphens or underscores", method)
+	}
+	return nil
+}
+
+// ensureManagedSubpath rejects symlinked or non-directory components between
+// the confined project root and a managed command directory. File entries are
+// checked separately; this guards the parent chain that MkdirAll/ReadDir follow.
+func ensureManagedSubpath(root string, parts ...string) error {
+	current := root
+	for _, part := range parts {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", current, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s must not be a symlink", current)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s must be a directory", current)
+		}
 	}
 	return nil
 }
@@ -344,10 +375,14 @@ func atomicWriteCommandFile(dir, target, content string) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temporary command file: %w", err)
 	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("replace command file: %w", err)
+	// Link publishes the complete file atomically and fails with EEXIST instead
+	// of overwriting, closing the check-then-rename race and dangling symlinks.
+	if err := os.Link(tmpPath, target); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s: %w", target, ErrCommandExists)
+		}
+		return fmt.Errorf("create command file: %w", err)
 	}
-	cleanup = false
 	return nil
 }
 
@@ -395,26 +430,31 @@ func readCommandDescription(path string) string {
 		return ""
 	}
 	rest := text[len("---\n"):]
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
-		return ""
-	}
-	for _, line := range strings.Split(rest[:end], "\n") {
+	description := ""
+	closed := false
+	for _, line := range strings.Split(rest, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if trimmed == "---" {
+			closed = true
+			break
+		}
 		if !strings.HasPrefix(trimmed, "description:") {
 			continue
 		}
 		raw := strings.TrimSpace(strings.TrimPrefix(trimmed, "description:"))
 		if raw == "" {
-			return ""
+			continue
 		}
 		if unquoted, err := strconv.Unquote(raw); err == nil {
-			return unquoted
+			description = unquoted
+		} else if len(raw) >= 2 && strings.HasPrefix(raw, "'") && strings.HasSuffix(raw, "'") {
+			description = strings.ReplaceAll(raw[1:len(raw)-1], "''", "'")
+		} else {
+			description = raw
 		}
-		if len(raw) >= 2 && strings.HasPrefix(raw, "'") && strings.HasSuffix(raw, "'") {
-			return strings.ReplaceAll(raw[1:len(raw)-1], "''", "'")
-		}
-		return raw
 	}
-	return ""
+	if !closed {
+		return ""
+	}
+	return description
 }

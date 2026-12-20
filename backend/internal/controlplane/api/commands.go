@@ -2,8 +2,20 @@ package api
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 )
+
+var nodeCommandNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+func validateNodeCommandName(w http.ResponseWriter, name string) bool {
+	if !nodeCommandNamePattern.MatchString(name) {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request",
+			"name must start with a letter or digit and contain only letters, digits, hyphens or underscores")
+		return false
+	}
+	return true
+}
 
 // nodeCommandListParams mirrors command.list without the browser-trusted path.
 type nodeCommandListParams struct {
@@ -119,6 +131,10 @@ func (a *API) handleNodeCommandSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	name := r.PathValue("name")
+	if !validateNodeCommandName(w, name) {
+		return
+	}
 	var req nodeCommandSaveRequest
 	if err := decodeRequest(w, r, &req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request body")
@@ -137,7 +153,7 @@ func (a *API) handleNodeCommandSave(w http.ResponseWriter, r *http.Request) {
 		Engine:      engine,
 		Scope:       scope,
 		Directory:   directory,
-		Name:        r.PathValue("name"),
+		Name:        name,
 		Description: req.Description,
 		Prompt:      req.Prompt,
 	})
@@ -153,6 +169,10 @@ func (a *API) handleNodeCommandDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	name := r.PathValue("name")
+	if !validateNodeCommandName(w, name) {
+		return
+	}
 	query := r.URL.Query()
 	engine, scope, directory, ok := normalizeCommandTarget(
 		w, query.Get("engine"), query.Get("scope"), query.Get("directory"))
@@ -163,7 +183,7 @@ func (a *API) handleNodeCommandDelete(w http.ResponseWriter, r *http.Request) {
 		Engine:    engine,
 		Scope:     scope,
 		Directory: directory,
-		Name:      r.PathValue("name"),
+		Name:      name,
 	})
 	if err != nil {
 		a.writeAgentError(w, err)

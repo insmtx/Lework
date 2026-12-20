@@ -103,6 +103,8 @@ func TestNodeCommandValidationAndCapabilityGate(t *testing.T) {
 		{http.MethodPut, "/api/nodes/" + rec2.ID + "/commands/x", `{"scope":"weird","description":"d","prompt":"p"}`},
 		{http.MethodPut, "/api/nodes/" + rec2.ID + "/commands/x", `{"scope":"project","description":"d","prompt":"p"}`},
 		{http.MethodPut, "/api/nodes/" + rec2.ID + "/commands/x", `{"scope":"global","description":"d","prompt":"  "}`},
+		{http.MethodPut, "/api/nodes/" + rec2.ID + "/commands/bad%20name", `{"scope":"global","description":"d","prompt":"p"}`},
+		{http.MethodDelete, "/api/nodes/" + rec2.ID + "/commands/bad%20name?scope=global", ""},
 		{http.MethodDelete, "/api/nodes/" + rec2.ID + "/commands/x", ""},
 		{http.MethodDelete, "/api/nodes/" + rec2.ID + "/commands/x?scope=project", ""},
 	} {
