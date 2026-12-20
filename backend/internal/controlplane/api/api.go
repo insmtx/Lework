@@ -217,6 +217,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/forms/{formID}/reply", a.handleReplySessionForm)
 	a.nodeRoute(mux, "DELETE /api/sessions/{nodeID}/{sessionID}/forms/{formID}", a.handleCancelSessionForm)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/catalog", a.handleNodeCatalog)
+	a.nodeRoute(mux, "GET /api/nodes/{id}/commands", a.handleNodeCommands)
+	a.nodeRoute(mux, "PUT /api/nodes/{id}/commands/{name}", a.handleNodeCommandSave)
+	a.nodeRoute(mux, "DELETE /api/nodes/{id}/commands/{name}", a.handleNodeCommandDelete)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/models", a.handleNodeModels)
 	a.nodeRoute(mux, "POST /api/sessions/{nodeID}/{sessionID}/model", a.handleSessionModel)
 	a.nodeRoute(mux, "GET /api/nodes/{id}/model-config", a.handleNodeModelConfig)
@@ -334,7 +337,16 @@ func (a *API) writeAgentError(w http.ResponseWriter, err error) {
 		if remote.Message != "" {
 			message = remote.Message
 		}
-		writeAPIError(w, http.StatusBadGateway, "agent_error", message)
+		switch remote.Code {
+		case "engine_unsupported":
+			writeAPIError(w, http.StatusConflict, "capability_unavailable", message)
+		case "command_exists":
+			writeAPIError(w, http.StatusConflict, "command_exists", message)
+		case "command_not_found":
+			writeAPIError(w, http.StatusNotFound, "not_found", message)
+		default:
+			writeAPIError(w, http.StatusBadGateway, "agent_error", message)
+		}
 	default:
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 	}
