@@ -40,6 +40,11 @@ export default function MenuScreen() {
 						onPress={() => router.push("/schedules")}
 					/>
 					<SettingsMenuRow
+						label="自定义命令"
+						value="管理斜杠命令"
+						onPress={() => router.push("/commands")}
+					/>
+					<SettingsMenuRow
 						label="我的电脑"
 						value="节点与配对"
 						onPress={() => router.push("/nodes")}
