@@ -5,8 +5,10 @@ import type {
 	Catalog,
 	ClaimCode,
 	ClaimPreview,
+	CommandScope,
 	Device,
 	DeviceRegistration,
+	Engine,
 	FileDiff,
 	FileInfo,
 	FileReadResult,
@@ -17,6 +19,7 @@ import type {
 	MessagePage,
 	ModelCatalog,
 	ModelRef,
+	NodeCommand,
 	NodeEngineStatus,
 	NodeHealth,
 	NodeModelConfig,
@@ -33,6 +36,7 @@ import type {
 	PromptSkill,
 	QueuedPrompt,
 	QueuePromptInput,
+	SaveNodeCommandInput,
 	Schedule,
 	ScheduleInput,
 	SchedulePatch,
@@ -147,6 +151,15 @@ export interface ApiClient {
 	cancelQueuedPrompt(node: string, session: string, queueID: string): Promise<unknown>;
 	sendQueuedPromptNow(node: string, session: string, queueID: string): Promise<QueuedPrompt>;
 	listCatalog(node: string, directory: string): Promise<Catalog>;
+	listNodeCommands(
+		node: string,
+		input: { engine: Engine; scope: CommandScope; directory?: string },
+	): Promise<{ commands: NodeCommand[] }>;
+	saveNodeCommand(node: string, input: SaveNodeCommandInput): Promise<NodeCommand>;
+	deleteNodeCommand(
+		node: string,
+		input: { engine: Engine; scope: CommandScope; directory?: string; name: string },
+	): Promise<{ name: string; scope: CommandScope }>;
 	listNodeModels(
 		node: string,
 		engine: "opencode" | "dsh" | "pi" | "codex",
@@ -546,6 +559,33 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 
 		listCatalog: (node, directory) =>
 			request<Catalog>(`/api/nodes/${encodeURIComponent(node)}/catalog${query({ directory })}`),
+
+		listNodeCommands: (node, input) =>
+			request<{ commands: NodeCommand[] }>(
+				`/api/nodes/${encodeURIComponent(node)}/commands${query({
+					engine: input.engine,
+					scope: input.scope,
+					directory: input.directory,
+				})}`,
+			),
+
+		saveNodeCommand: (node, input) => {
+			const { name, ...body } = input;
+			return request<NodeCommand>(
+				`/api/nodes/${encodeURIComponent(node)}/commands/${encodeURIComponent(name)}`,
+				{ method: "PUT", body: JSON.stringify(body) },
+			);
+		},
+
+		deleteNodeCommand: (node, input) =>
+			request<{ name: string; scope: CommandScope }>(
+				`/api/nodes/${encodeURIComponent(node)}/commands/${encodeURIComponent(input.name)}${query({
+					engine: input.engine,
+					scope: input.scope,
+					directory: input.directory,
+				})}`,
+				{ method: "DELETE" },
+			),
 
 		listNodeModels: (node, engine, directory) =>
 			request<ModelCatalog>(

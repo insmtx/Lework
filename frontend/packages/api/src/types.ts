@@ -508,6 +508,31 @@ export interface Catalog {
 	commands: CommandInfo[];
 }
 
+/** Engine 是节点上可切换的 Agent 引擎标识。 */
+export type Engine = "opencode" | "dsh" | "pi" | "codex";
+
+export type CommandScope = "global" | "project";
+
+export type NodeCommandSource = "custom" | "builtin";
+
+/** NodeCommand 是节点上一条可管理的斜杠命令；内置命令不可删除。 */
+export interface NodeCommand {
+	name: string;
+	description: string;
+	scope: CommandScope;
+	source: NodeCommandSource;
+	editable: boolean;
+}
+
+export interface SaveNodeCommandInput {
+	engine: Engine;
+	scope: CommandScope;
+	directory?: string;
+	name: string;
+	description: string;
+	prompt: string;
+}
+
 /** PromptSkill 是随 prompt 一起提交的技能引用；OpenCode V2 靠它加载技能正文。 */
 export interface PromptSkill {
 	id: string;

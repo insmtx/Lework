@@ -675,6 +675,43 @@ describe("技能与命令目录", () => {
 		);
 	});
 
+	it("命令管理方法编码路径与 query，保存体不带 name", async () => {
+		stubFetch(new Response(JSON.stringify({ commands: [] }), { status: 200 }));
+		const api = createApiClient({ baseUrl: "https://cp.example" });
+		await api.listNodeCommands("n1", { engine: "pi", scope: "project", directory: "/work" });
+		expect(fetchMock.mock.calls[0]?.[0]).toBe(
+			"https://cp.example/api/nodes/n1/commands?engine=pi&scope=project&directory=%2Fwork",
+		);
+
+		stubFetch(new Response("null", { status: 200 }));
+		await api.saveNodeCommand("n1", {
+			engine: "opencode",
+			scope: "global",
+			name: "fix it",
+			description: "Fix",
+			prompt: "Body",
+		});
+		const [saveUrl, saveInit] = fetchMock.mock.calls[1] ?? [];
+		expect(saveUrl).toBe("https://cp.example/api/nodes/n1/commands/fix%20it");
+		expect((saveInit as RequestInit).method).toBe("PUT");
+		expect(JSON.parse((saveInit as RequestInit).body as string)).toEqual({
+			engine: "opencode",
+			scope: "global",
+			description: "Fix",
+			prompt: "Body",
+		});
+
+		stubFetch(new Response("null", { status: 200 }));
+		await api.deleteNodeCommand("n1", {
+			engine: "codex",
+			scope: "global",
+			name: "explain",
+		});
+		expect(fetchMock.mock.calls[2]?.[0]).toBe(
+			"https://cp.example/api/nodes/n1/commands/explain?engine=codex&scope=global",
+		);
+	});
+
 	it("sendCommand 提交 name 与 text", async () => {
 		stubFetch(new Response("null", { status: 200 }));
 		const api = createApiClient({ baseUrl: "https://cp.example" });
