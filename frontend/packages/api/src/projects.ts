@@ -8,11 +8,36 @@ export interface ProjectFilter {
 	nodeID: string | null;
 }
 
-function projectDisplayName(project: Pick<ProjectSummary, "canonical" | "alias">): string {
+function isWindowsPath(value: string): boolean {
+	return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
+}
+
+function normalizeDir(value: string, windows: boolean): string {
+	let normalized = windows ? value.replace(/\\/g, "/").toLowerCase() : value;
+	while (normalized.length > 1 && normalized.endsWith("/")) {
+		normalized = normalized.slice(0, -1);
+	}
+	return normalized;
+}
+
+/** projectDisplayName 优先用用户别名，否则按路径所属平台取 canonical 最后一段。 */
+export function projectDisplayName(project: { canonical: string; alias?: string }): string {
 	const alias = project.alias?.trim();
 	if (alias) return alias;
-	const segments = project.canonical.replace(/\/+$/, "").split("/");
-	return segments[segments.length - 1] || project.canonical;
+	const canonical = project.canonical;
+	const segments = isWindowsPath(canonical)
+		? canonical.replace(/[\\/]+$/, "").split(/[\\/]/)
+		: canonical.replace(/\/+$/, "").split("/");
+	return segments[segments.length - 1] || canonical;
+}
+
+/** isPathPrefix 按路径所属平台的分隔符与大小写规则判断目录前缀。 */
+export function isPathPrefix(prefix: string, path: string): boolean {
+	const windows = isWindowsPath(prefix) || isWindowsPath(path);
+	const parent = normalizeDir(prefix, windows);
+	const target = normalizeDir(path, windows);
+	if (parent === "/") return target.startsWith("/");
+	return target === parent || target.startsWith(`${parent}/`);
 }
 
 function isOnline(project: ProjectSummary): boolean {

@@ -1,12 +1,7 @@
 import type { ProjectSummary, Session } from "@lework/api";
+import { isPathPrefix, projectDisplayName } from "@lework/api";
 
-/** projectDisplayName 优先用用户别名，否则取 canonical 的最后一段。 */
-export function projectDisplayName(project: { canonical: string; alias?: string }): string {
-	const alias = project.alias?.trim();
-	if (alias) return alias;
-	const segments = project.canonical.replace(/\/+$/, "").split("/");
-	return segments[segments.length - 1] || project.canonical;
-}
+export { isPathPrefix, projectDisplayName };
 
 /**
  * projectKeyOf 把 OpenCode 的 project id 转成聚合键。
@@ -37,15 +32,6 @@ export function projectNameError(name: string): string | null {
 		if (code < 0x20 || code === 0x7f) return "项目名不能包含控制字符";
 	}
 	return null;
-}
-
-/** isPathPrefix 判断 prefix 是否是 path 的目录前缀，按 / 分段避免 /w/rep 匹配 /w/repo。 */
-export function isPathPrefix(prefix: string, path: string): boolean {
-	const clean = (value: string) => value.replace(/\/+$/, "") || "/";
-	const parent = clean(prefix);
-	const target = clean(path);
-	if (parent === "/") return target.startsWith("/");
-	return target === parent || target.startsWith(`${parent}/`);
 }
 
 /**
@@ -283,8 +269,7 @@ export function shouldRouteTask(input: {
 
 	const inbox = input.dirByNode[input.target.nodeID]?.trim();
 	if (!inbox) return false;
-	const clean = (value: string) => value.replace(/\/+$/, "") || "/";
-	return clean(input.target.directory) === clean(inbox);
+	return isPathPrefix(input.target.directory, inbox) && isPathPrefix(inbox, input.target.directory);
 }
 
 /** 刚创建的空项目；OpenCode 要到第一条会话才登记它。 */ export interface PendingProject {

@@ -9,6 +9,7 @@ import {
 	nodeCanFork,
 	orderProjects,
 	projectDirectoryOnNode,
+	projectDisplayName,
 	projectKeyOf,
 	projectNameError,
 	projectsOnNode,
@@ -123,6 +124,13 @@ describe("shouldRouteTask", () => {
 	});
 });
 
+describe("projectDisplayName", () => {
+	it("Windows 路径按反斜杠取末段", () => {
+		expect(projectDisplayName({ canonical: "C:\\Users\\me\\repo" })).toBe("repo");
+		expect(projectDisplayName({ canonical: "C:\\Users\\me\\repo\\" })).toBe("repo");
+	});
+});
+
 describe("projectKeyOf", () => {
 	it("global 拼接 canonical，普通 id 原样返回", () => {
 		expect(projectKeyOf({ id: "abc", canonical: "/w/repo" })).toBe("abc");
@@ -165,6 +173,8 @@ describe("isPathPrefix", () => {
 		expect(isPathPrefix("/w/repo", "/w/repo/src")).toBe(true);
 		expect(isPathPrefix("/w/repo", "/w/repo")).toBe(true);
 		expect(isPathPrefix("/w/repo/", "/w/repo/src")).toBe(true);
+		expect(isPathPrefix("C:\\work\\repo", "c:\\work\\repo\\src")).toBe(true);
+		expect(isPathPrefix("C:\\work\\repo", "C:\\work\\rep")).toBe(false);
 	});
 });
 

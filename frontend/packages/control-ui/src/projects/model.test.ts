@@ -39,12 +39,16 @@ describe("projects/model", () => {
 	it("别名优先，否则取 canonical 末段", () => {
 		expect(projectDisplayName({ canonical: "/work/demo", alias: " 演示 " })).toBe("演示");
 		expect(projectDisplayName({ canonical: "/work/demo/" })).toBe("demo");
+		expect(projectDisplayName({ canonical: "C:\\Users\\me\\demo" })).toBe("demo");
+		expect(projectDisplayName({ canonical: "C:\\Users\\me\\demo\\" })).toBe("demo");
 	});
 
 	it("按 / 分段判断前缀，不把 /w/rep 当成 /w/repo", () => {
 		expect(isPathPrefix("/w/repo", "/w/repo/src")).toBe(true);
 		expect(isPathPrefix("/w/repo", "/w/repo")).toBe(true);
 		expect(isPathPrefix("/w/rep", "/w/repo")).toBe(false);
+		expect(isPathPrefix("C:\\work\\repo", "c:\\work\\repo\\src")).toBe(true);
+		expect(isPathPrefix("C:\\work\\repo", "C:\\work\\rep")).toBe(false);
 	});
 
 	it("不同节点使用各自的 canonical", () => {

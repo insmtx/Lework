@@ -1,17 +1,13 @@
+import { isPathPrefix, projectDisplayName } from "@lework/api";
+
 import type { NodeView, ProjectSummary, Session } from "../types";
+
+export { isPathPrefix, projectDisplayName };
 
 /** SessionRef 是一条会话及其所在节点，节点是会话身份的一部分。 */
 export interface SessionRef {
 	nodeID: string;
 	session: Session;
-}
-
-/** projectDisplayName 优先用用户别名，否则取 canonical 的最后一段。 */
-export function projectDisplayName(project: Pick<ProjectSummary, "canonical" | "alias">): string {
-	const alias = project.alias?.trim();
-	if (alias) return alias;
-	const segments = project.canonical.replace(/\/+$/, "").split("/");
-	return segments[segments.length - 1] || project.canonical;
 }
 
 /**
@@ -42,15 +38,6 @@ export function nodeCanCreateSession(
 	if (!node.connected) return false;
 	if (!node.capabilities || node.capabilities.length === 0) return true;
 	return node.capabilities.includes("session.create");
-}
-
-/** isPathPrefix 判断 prefix 是否是 path 的目录前缀，按 / 分段避免 /w/rep 匹配 /w/repo。 */
-export function isPathPrefix(prefix: string, path: string): boolean {
-	const clean = (value: string) => value.replace(/\/+$/, "") || "/";
-	const parent = clean(prefix);
-	const target = clean(path);
-	if (parent === "/") return target.startsWith("/");
-	return target === parent || target.startsWith(`${parent}/`);
 }
 
 /**

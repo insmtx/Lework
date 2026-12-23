@@ -100,7 +100,7 @@ func (r *Resolver) Key(projectID, directory string) (string, bool) {
 		// 其他引擎的 projectID 命名空间与 OpenCode 不同（如 Codex），索引里
 		// 查不到时按目录回落，否则它们的会话永远没有 project_key。
 	}
-	dir := strings.TrimRight(directory, "/")
+	dir := normalizePath(directory)
 	if dir == "" {
 		return "", false
 	}
@@ -150,13 +150,41 @@ func betterIndexCard(candidate, current indexCardPick) bool {
 	return candidate.project < current.project
 }
 
-// CanonicalContains 判断 dir 是否在 root 之内；按 / 分段，避免 /w/repo 匹配
-// 到 /w/repository。
+// isWindowsPath 只按路径形态判断平台：控制面可能跑在 Linux，但项目的
+// canonical 来自 Windows 节点，不能依赖控制面自己的 runtime.GOOS。
+func isWindowsPath(value string) bool {
+	if strings.HasPrefix(value, `\\`) {
+		return true
+	}
+	return len(value) >= 3 && isASCIILetter(value[0]) && value[1] == ':' &&
+		(value[2] == '\\' || value[2] == '/')
+}
+
+func isASCIILetter(char byte) bool {
+	return char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
+}
+
+// normalizePath 按路径所属平台统一分隔符、末尾分隔符与大小写。
+func normalizePath(value string) string {
+	if isWindowsPath(value) {
+		value = strings.ToLower(strings.ReplaceAll(value, `\`, "/"))
+	}
+	for len(value) > 1 && strings.HasSuffix(value, "/") {
+		value = value[:len(value)-1]
+	}
+	return value
+}
+
+// CanonicalContains 判断 dir 是否在 root 之内；按路径所属平台的分隔符分段，
+// 避免 /w/repo 匹配到 /w/repository，Windows 路径按大小写不敏感比较。
 func CanonicalContains(root, dir string) bool {
-	root = strings.TrimRight(root, "/")
-	dir = strings.TrimRight(dir, "/")
+	root = normalizePath(root)
+	dir = normalizePath(dir)
 	if root == "" || dir == "" {
 		return false
+	}
+	if root == "/" {
+		return strings.HasPrefix(dir, "/")
 	}
 	return dir == root || strings.HasPrefix(dir, root+"/")
 }

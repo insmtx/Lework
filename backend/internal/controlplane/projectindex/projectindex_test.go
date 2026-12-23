@@ -32,6 +32,42 @@ func TestKeyPrefersProjectIDAndFallsBackToDirectory(t *testing.T) {
 	}
 }
 
+func TestCanonicalContainsHandlesWindowsAndPosixPaths(t *testing.T) {
+	if !CanonicalContains(`C:\Work\Repo\`, `c:\work\repo\src`) {
+		t.Fatal("windows path should match case-insensitively and ignore trailing separator")
+	}
+	if CanonicalContains(`C:\Work\Repo`, `C:\Work\Repository`) {
+		t.Fatal("windows sibling prefix must not match")
+	}
+	if CanonicalContains(`C:\Work\Rep`, `C:\Work\Repo`) {
+		t.Fatal("windows partial segment must not match")
+	}
+	if !CanonicalContains(`C:\`, `C:\repo`) {
+		t.Fatal("windows drive root should match children")
+	}
+	if !CanonicalContains("/", "/repo") {
+		t.Fatal("posix root should match children")
+	}
+	if CanonicalContains("/w/Repo", "/w/repo/src") {
+		t.Fatal("posix path comparison must stay case-sensitive")
+	}
+	if !CanonicalContains(`C:\Work\My Repo #1 (copy)`, `c:\work\my repo #1 (copy)\src`) {
+		t.Fatal("windows paths with spaces and symbols should match")
+	}
+	if !CanonicalContains("/w/My Repo 100%", "/w/My Repo 100%/sub dir") {
+		t.Fatal("posix paths with spaces and symbols should match")
+	}
+}
+
+func TestKeyMatchesWindowsGlobalProjectByDirectory(t *testing.T) {
+	resolver := New(Seed{}, []store.ProjectIndex{
+		{ProjectKey: `global:C:\Work\Repo`, ProjectID: "global", Canonical: `C:\Work\Repo`, CardKey: "card-win"},
+	})
+	if key, ok := resolver.Key("global", `C:\Work\Repo\src`); !ok || key != "card-win" {
+		t.Fatalf("windows global key = %q, %v; want card-win", key, ok)
+	}
+}
+
 func TestNewKeepsSeedOverIndex(t *testing.T) {
 	resolver := New(Seed{
 		ByProjectID:   map[string]string{"prj_1": "live-card"},
