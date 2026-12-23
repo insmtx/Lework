@@ -54,6 +54,7 @@ export function buildDesktopConfigYAML(input: {
 		`  node_name: ${JSON.stringify(input.nodeName)}`,
 		"  workspace_roots:",
 		roots,
+		"  workspace_unrestricted: true",
 		"",
 	].join("\n");
 }
@@ -136,7 +137,7 @@ export interface LocalBackend {
 	stop(): Promise<void>;
 }
 
-interface SpawnOptions {
+export interface SpawnOptions {
 	windowsHide: boolean;
 	stdio: ["ignore", number, number];
 }
@@ -159,7 +160,7 @@ const PID_FILE = "sidecar.pid";
 const LOG_FILE = "lework-sidecar.log";
 
 /** 只把可解析的正整数当作 PID；文件缺失或内容损坏都按“没有记录”处理。 */
-function readPidFile(path: string): number | null {
+export function readPidFile(path: string): number | null {
 	try {
 		const pid = Number.parseInt(readFileSync(path, "utf8").trim(), 10);
 		return Number.isInteger(pid) && pid > 0 ? pid : null;
@@ -168,12 +169,12 @@ function readPidFile(path: string): number | null {
 	}
 }
 
-function removeFile(path: string): void {
+export function removeFile(path: string): void {
 	rmSync(path, { force: true });
 }
 
 /** EPERM 说明进程存在只是无权发信号，因此只有 ESRCH 才算已退出。 */
-function defaultIsAlive(pid: number): boolean {
+export function defaultIsAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
@@ -197,7 +198,7 @@ function taskkill(pid: number): Promise<void> {
 }
 
 /** 默认 killTree 先礼后兵：SIGTERM 等 5s，仍在就 SIGKILL；已经退出不算错误。 */
-function createKillTree(
+export function createKillTree(
 	platform: NodeJS.Platform,
 	isAlive: (pid: number) => boolean,
 	sleep: (ms: number) => Promise<void>,
@@ -232,7 +233,12 @@ function defaultSleep(ms: number): Promise<void> {
 }
 
 /** 生产 spawn 必须自己消费 'error'：ENOENT/EACCES 是异步触发的，否则会冒泡成主进程未捕获异常。 */
-function defaultSpawn(command: string, args: string[], options: SpawnOptions, logPath: string) {
+export function defaultSpawn(
+	command: string,
+	args: string[],
+	options: SpawnOptions,
+	logPath: string,
+) {
 	const child = spawn(command, args, options);
 	child.once("error", (error) => {
 		try {

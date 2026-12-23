@@ -34,6 +34,7 @@ describe("local backend helpers", () => {
 		expect(text).toContain("node.credential");
 		expect(text).toContain('node_name: "box"');
 		expect(text).toContain('- "/home/u"');
+		expect(text).toContain("  workspace_unrestricted: true");
 
 		ensureDesktopConfigFile(dir, { hostname: "other", homeDir: "/other" });
 		expect(readFileSync(join(dir, "desktop.yaml"), "utf8")).toBe(text);
@@ -56,6 +57,7 @@ describe("local backend helpers", () => {
 		});
 		expect(yaml).toContain('node_name: "desk\\"top"');
 		expect(yaml).toContain('    - "C:\\\\Users\\\\u"');
+		expect(yaml).toContain("  workspace_unrestricted: true");
 	});
 
 	it("resolves the packaged sidecar and the dev override", () => {
