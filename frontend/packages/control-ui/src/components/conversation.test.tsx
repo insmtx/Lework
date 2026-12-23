@@ -69,6 +69,34 @@ describe("Conversation links", () => {
 	});
 });
 
+describe("Conversation synthetic events", () => {
+	it("后台 shell 事件渲染成卡片而不是原始 XML", () => {
+		renderConversation([
+			{
+				id: "s1",
+				role: "synthetic",
+				text: [
+					'<background-result kind="shell" id="sh_1" state="completed" command="echo hi">',
+					"hi",
+					"</background-result>",
+				].join("\n"),
+			},
+		]);
+
+		expect(screen.getByText("Shell")).toBeTruthy();
+		expect(screen.getByText("echo hi")).toBeTruthy();
+		expect(screen.getByText("hi")).toBeTruthy();
+		expect(screen.queryByText(/<background-result/)).toBeNull();
+	});
+
+	it("普通 synthetic Markdown 仍然按正文渲染", () => {
+		renderConversation([{ id: "s2", role: "synthetic", text: "**提示**\n\n正文" }]);
+
+		expect(screen.getByText("提示").tagName).toBe("STRONG");
+		expect(screen.getByText("正文")).toBeTruthy();
+	});
+});
+
 describe("Conversation copy", () => {
 	it("复制完整内容时写入原始 Markdown", async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);

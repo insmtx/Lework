@@ -6,6 +6,7 @@ import {
 	formatMessageTime,
 	isTurnFinal,
 	type PromptSkill,
+	parseBackgroundResult,
 	type QueuedPrompt,
 	reasoningText,
 } from "@lework/api";
@@ -32,6 +33,7 @@ import { Composer } from "./composer";
 import { FormCard } from "./form-card";
 import { PermissionCard } from "./permission-card";
 import { ReasoningCard } from "./reasoning-card";
+import { SyntheticResultCard } from "./synthetic-result-card";
 import { ToolCardList } from "./tool-call/tool-card";
 
 interface ConversationProps {
@@ -106,6 +108,7 @@ function roleLabel(role: string): string {
 	if (role === "user") return "你";
 	if (role === "assistant") return "助手";
 	if (role === "idle") return "执行";
+	if (role === "synthetic") return "事件";
 	return role;
 }
 
@@ -160,6 +163,8 @@ function MessageTurn({
 	toolDisplay: "hidden" | "collapsed" | "expanded";
 	onFork?: () => void | Promise<void>;
 }) {
+	const backgroundResult =
+		message.role === "synthetic" ? parseBackgroundResult(message.text ?? "") : null;
 	const canSpeak = message.role === "assistant" && Boolean(message.text);
 	const speech = useSpeech({
 		key: message.id,
@@ -256,7 +261,21 @@ function MessageTurn({
 					</span>
 				) : null}
 			</div>
-			{message.text ? (
+			{backgroundResult ? (
+				<div className="space-y-2">
+					{backgroundResult.prefix ? (
+						<MarkdownRenderer
+							content={backgroundResult.prefix}
+							className="markdown-body text-sm text-muted-foreground"
+						/>
+					) : null}
+					<SyntheticResultCard
+						result={backgroundResult}
+						directory={directory}
+						onOpenFile={onOpenFile}
+					/>
+				</div>
+			) : message.text ? (
 				<div className="rounded-2xl rounded-tl-sm border bg-card px-4 py-3 text-[15px] leading-relaxed shadow-sm md:text-sm">
 					<MarkdownRenderer
 						content={message.text}
@@ -481,12 +500,7 @@ export function Conversation({
 					<div ref={observeContent} className={cn(CONTENT_COLUMN, "flex flex-col gap-4")}>
 						{hasOlder ? (
 							<div className="flex justify-center">
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={requestOlder}
-									disabled={loadingOlder}
-								>
+								<Button variant="ghost" size="sm" onClick={requestOlder} disabled={loadingOlder}>
 									{loadingOlder ? (
 										<Loader2 className="size-3.5 animate-spin" />
 									) : (

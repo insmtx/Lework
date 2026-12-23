@@ -1,5 +1,10 @@
 import type { Message } from "@lework/api";
-import { formatMessageTime, reasoningText, visibleReasoning } from "@lework/api";
+import {
+	formatMessageTime,
+	parseBackgroundResult,
+	reasoningText,
+	visibleReasoning,
+} from "@lework/api";
 import * as Clipboard from "expo-clipboard";
 import { Check, Copy, GitFork, Square, Volume2 } from "lucide-react-native";
 import { memo, useState } from "react";
@@ -12,6 +17,7 @@ import { useTheme, useThemedStyles } from "../theme/use-theme";
 import { ToolCallCard } from "../ui/tool-call/tool-call-card";
 import { MarkdownBody } from "./markdown";
 import { messageText, rendersMarkdown, visibleToolParts } from "./messages";
+import { SyntheticResultCard } from "./synthetic-result";
 
 /**
  * ReasoningCard 展示思考过程：brief 先给摘要，点开看完整；full 默认展开。
@@ -109,6 +115,7 @@ export const MessageRow = memo(function MessageRow({
 	}
 
 	const tools = visibleToolParts(message, preferences.toolDisplay);
+	const backgroundResult = message.role === "synthetic" ? parseBackgroundResult(text) : null;
 	// 非用户正文按 Markdown 渲染；用户输入保持纯文本。
 	const markdown = rendersMarkdown(message) && hasText;
 	const reasoning =
@@ -128,7 +135,21 @@ export const MessageRow = memo(function MessageRow({
 	return (
 		<View style={[styles.turn, isUser ? styles.userTurn : styles.assistantTurn]}>
 			{timeLabel ? <Text style={styles.messageTime}>{timeLabel}</Text> : null}
-			{hasText ? (
+			{backgroundResult ? (
+				<View style={styles.syntheticBlock}>
+					{backgroundResult.prefix ? (
+						<Text selectable style={styles.messageText}>
+							{backgroundResult.prefix}
+						</Text>
+					) : null}
+					<SyntheticResultCard
+						result={backgroundResult}
+						scheme={theme.scheme}
+						nodeID={nodeID}
+						directory={directory}
+					/>
+				</View>
+			) : hasText ? (
 				<View style={[styles.bubble, isUser ? styles.userBubble : styles.assistantBubble]}>
 					{body}
 				</View>
@@ -218,6 +239,7 @@ function createStyles(theme: Theme) {
 		userTurn: { alignItems: "flex-end" },
 		assistantTurn: { alignItems: "flex-start" },
 		bubble: { maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+		syntheticBlock: { alignSelf: "stretch", gap: 6 },
 		messageTime: { fontSize: 11, color: colors.textMuted, fontVariant: ["tabular-nums"] },
 		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 		actionButton: { paddingHorizontal: 6, paddingVertical: 4 },
