@@ -120,7 +120,7 @@ func TestPairRunReturnsCredentialFromResultFrame(t *testing.T) {
 		resultFrame(t, "cred-1"),
 	)
 	var gotCode string
-	cred, err := Run(context.Background(), conn, Options{
+	result, err := Run(context.Background(), conn, Options{
 		NodeName:        "work-mac",
 		PairKey:         "pk",
 		ControlPlaneURL: "ws://cp.example:8787/api/agent/connect",
@@ -129,8 +129,11 @@ func TestPairRunReturnsCredentialFromResultFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if cred != "cred-1" {
+	if result.Credential != "cred-1" {
 		t.Fatal("credential mismatch")
+	}
+	if result.NodeID != "node-1" {
+		t.Fatalf("node id = %q, want node-1", result.NodeID)
 	}
 	if gotCode != "AB234" {
 		t.Fatalf("code = %q", gotCode)
@@ -148,7 +151,7 @@ func TestPairRunWithCodeSkipsPendingPrint(t *testing.T) {
 		resultFrame(t, "cred-2"),
 	)
 
-	cred, err := Run(context.Background(), conn, Options{
+	result, err := Run(context.Background(), conn, Options{
 		NodeName: "work-mac",
 		PairKey:  "pk",
 		Code:     "AB234",
@@ -156,7 +159,7 @@ func TestPairRunWithCodeSkipsPendingPrint(t *testing.T) {
 			t.Fatal("pending printed for --code path")
 		},
 	})
-	if err != nil || cred != "cred-2" {
+	if err != nil || result.Credential != "cred-2" {
 		t.Fatalf("credential mismatch: %v", err)
 	}
 }
@@ -258,7 +261,7 @@ func TestRunWritesClaimFileThenRemovesIt(t *testing.T) {
 
 	conn := newScriptedConn(pendingFrame(t, "AB234", expires), resultFrame(t, "cred-3"))
 	var gotLink, gotCode string
-	cred, err := Run(context.Background(), conn, Options{
+	result, err := Run(context.Background(), conn, Options{
 		NodeName:        "work-mac",
 		PairKey:         "pk-claim-file",
 		ControlPlaneURL: "wss://cp.example/api/agent/connect",
@@ -270,7 +273,7 @@ func TestRunWritesClaimFileThenRemovesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if cred != "cred-3" {
+	if result.Credential != "cred-3" {
 		t.Fatal("credential mismatch")
 	}
 	if gotCode != "AB234" {
@@ -279,7 +282,7 @@ func TestRunWritesClaimFileThenRemovesIt(t *testing.T) {
 	if !strings.Contains(gotLink, "code=AB234") {
 		t.Fatalf("pending link = %q, want the short code", gotLink)
 	}
-	if strings.Contains(gotLink, cred) || strings.Contains(gotCode, cred) {
+	if strings.Contains(gotLink, result.Credential) || strings.Contains(gotCode, result.Credential) {
 		t.Fatal("pair.pending callback leaked the credential")
 	}
 
@@ -376,14 +379,14 @@ func TestRunIgnoresJunkFrames(t *testing.T) {
 		resultFrame(t, "cred-5"),
 	)
 
-	cred, err := Run(context.Background(), conn, Options{
+	result, err := Run(context.Background(), conn, Options{
 		PairKey:         "pk",
 		ControlPlaneURL: "ws://cp.example",
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if cred != "cred-5" {
+	if result.Credential != "cred-5" {
 		t.Fatal("credential mismatch")
 	}
 }
@@ -401,18 +404,18 @@ func TestRunSendsHeartbeatsWhileWaiting(t *testing.T) {
 	conn.gate = gate
 
 	type outcome struct {
-		cred string
-		err  error
+		result Result
+		err    error
 	}
 	pendingSeen := make(chan string, 1)
 	done := make(chan outcome, 1)
 	go func() {
-		cred, err := Run(context.Background(), conn, Options{
+		result, err := Run(context.Background(), conn, Options{
 			PairKey:         "pk-heartbeat",
 			ControlPlaneURL: "ws://cp.example",
 			OnPending:       func(code, _ string) { pendingSeen <- code },
 		})
-		done <- outcome{cred: cred, err: err}
+		done <- outcome{result: result, err: err}
 	}()
 
 	waitForFrameType(t, conn, protocol.FrameHello)
@@ -431,7 +434,7 @@ func TestRunSendsHeartbeatsWhileWaiting(t *testing.T) {
 	gate <- struct{}{} // release pair.result
 	select {
 	case got := <-done:
-		if got.err != nil || got.cred != "cred-6" {
+		if got.err != nil || got.result.Credential != "cred-6" {
 			t.Fatalf("Run failed: %v", got.err)
 		}
 	case <-time.After(3 * time.Second):

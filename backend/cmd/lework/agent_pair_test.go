@@ -560,3 +560,33 @@ func writeClaimForTest(t *testing.T, path string, claim pair.Claim) {
 		t.Fatalf("write claim: %v", err)
 	}
 }
+
+func TestSaveNodeIDAndResetCleanup(t *testing.T) {
+	dir := t.TempDir()
+	credentialPath := filepath.Join(dir, "node.credential")
+	if err := credential.Save(credentialPath, "cred-1"); err != nil {
+		t.Fatalf("save credential: %v", err)
+	}
+	if err := saveNodeID(credentialPath, "node_abc"); err != nil {
+		t.Fatalf("saveNodeID: %v", err)
+	}
+	raw, err := os.ReadFile(nodeIDPath(credentialPath))
+	if err != nil {
+		t.Fatalf("read node id: %v", err)
+	}
+	if strings.TrimSpace(string(raw)) != "node_abc" {
+		t.Fatalf("node id = %q, want node_abc", raw)
+	}
+	// 空节点 ID 不会清掉已有记录，也不会失败。
+	if err := saveNodeID(credentialPath, ""); err != nil {
+		t.Fatalf("saveNodeID empty: %v", err)
+	}
+	if err := resetCredentialState(credentialPath); err != nil {
+		t.Fatalf("resetCredentialState: %v", err)
+	}
+	for _, path := range []string{credentialPath, nodeIDPath(credentialPath)} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s still exists: %v", path, err)
+		}
+	}
+}

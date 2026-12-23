@@ -625,6 +625,29 @@ func saveCredential(path, raw string) error {
 	return nil
 }
 
+// nodeIDPath 把节点 ID 放在凭证同目录：桌面端主进程据此知道停止本机节点时
+// 该删除控制面上的哪条节点记录。
+func nodeIDPath(credentialPath string) string {
+	return filepath.Join(filepath.Dir(credentialPath), "node.id")
+}
+
+// saveNodeID 写入配对返回的节点 ID。节点 ID 不是秘密，但与凭证成对出现，
+// 只用于同一节点身份；空值按无需记录处理。
+func saveNodeID(credentialPath, nodeID string) error {
+	nodeID = strings.TrimSpace(nodeID)
+	if strings.TrimSpace(credentialPath) == "" || nodeID == "" {
+		return nil
+	}
+	path := nodeIDPath(credentialPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create node id directory: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(nodeID+"\n"), 0o600); err != nil {
+		return fmt.Errorf("write node id %s: %w", path, err)
+	}
+	return nil
+}
+
 // claimWriteError 包装配对文件写入失败，保留 errors.Is(err, pair.ErrClaimWrite)。
 func claimWriteError(claimPath string, err error) error {
 	return fmt.Errorf("lework-agent: 无法写入配对信息 %s%s，修复目录权限后重试：%w",
@@ -890,11 +913,13 @@ func resetCredentialState(credentialPath string) error {
 		return fmt.Errorf("remove node credential %s: %w", path, err)
 	}
 	claimPath := pair.ClaimPath(path)
-	if claimPath == "" {
-		return nil
+	if claimPath != "" {
+		if err := os.Remove(claimPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove pairing claim %s: %w", claimPath, err)
+		}
 	}
-	if err := os.Remove(claimPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove pairing claim %s: %w", claimPath, err)
+	if err := os.Remove(nodeIDPath(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove node id %s: %w", nodeIDPath(path), err)
 	}
 	return nil
 }
@@ -953,7 +978,7 @@ func pairWithCode(ctx context.Context, cfg *agentdconfig.Config, opts agentConne
 	}
 	defer func() { _ = conn.Close() }()
 
-	raw, pairErr := pair.Run(ctx, conn, pair.Options{
+	result, pairErr := pair.Run(ctx, conn, pair.Options{
 		NodeName:        cfg.NodeName,
 		AgentVersion:    version,
 		WorkspaceRoots:  cfg.WorkspaceRoots,
@@ -968,9 +993,13 @@ func pairWithCode(ctx context.Context, cfg *agentdconfig.Config, opts agentConne
 		// 同上：pair.Run 的错误只来自关闭原因与协议校验，不含码或凭证。
 		return "", fmt.Errorf("lework-agent: 使用 --code 配对失败：%s：%w", pairFailureGuidance(pairErr), pairErr)
 	}
-	if err := saveCredential(cfg.CredentialFile, raw); err != nil {
+	if err := saveCredential(cfg.CredentialFile, result.Credential); err != nil {
 		return "", err
 	}
+	if err := saveNodeID(cfg.CredentialFile, result.NodeID); err != nil {
+		logs.Warnf("lework-agent: 写入节点 ID 失败：%s", redact(err))
+	}
+	raw := result.Credential
 	// --code 模式不写 claim 文件；清掉上次崩溃遗留的旧码，避免 `lework agent
 	// claim` 重印一张已经无效的配对信息。仍在使用中的文件属于另一个待定 agent，
 	// 不能删。
@@ -1081,7 +1110,7 @@ func pairOnce(ctx context.Context, cfg *agentdconfig.Config, opts agentConnectOp
 		return "", fmt.Errorf("lework-agent: 连接配对端点失败：%w", err)
 	}
 
-	raw, pairErr := pair.Run(ctx, conn, pair.Options{
+	result, pairErr := pair.Run(ctx, conn, pair.Options{
 		NodeName:        cfg.NodeName,
 		AgentVersion:    version,
 		WorkspaceRoots:  cfg.WorkspaceRoots,
@@ -1097,11 +1126,14 @@ func pairOnce(ctx context.Context, cfg *agentdconfig.Config, opts agentConnectOp
 	if pairErr != nil {
 		return "", pairErr
 	}
-	if err := saveCredential(cfg.CredentialFile, raw); err != nil {
+	if err := saveCredential(cfg.CredentialFile, result.Credential); err != nil {
 		return "", err
 	}
+	if err := saveNodeID(cfg.CredentialFile, result.NodeID); err != nil {
+		logs.Warnf("lework-agent: 写入节点 ID 失败：%s", redact(err))
+	}
 	logs.Infof("lework-agent: 配对成功，已保存节点凭证到 %s", cfg.CredentialFile)
-	return raw, nil
+	return result.Credential, nil
 }
 
 // removeClaimFile 删除本进程某次尝试写下的 claim 文件。文件本来就不存在是

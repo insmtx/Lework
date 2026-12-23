@@ -106,7 +106,13 @@ type Claim struct {
 	ExpiresAt       time.Time `json:"expires_at"`
 }
 
-// Run 完成一次配对尝试，返回节点凭证明文。
+// Result 是一次配对的结果：节点 ID 与仅此一次明文下发的凭证。
+type Result struct {
+	NodeID     string
+	Credential string
+}
+
+// Run 完成一次配对尝试，返回节点 ID 与凭证明文。
 //
 // 它先写 hello，再同时收发：一个协程按 heartbeatInterval 发空帧维持待定连接
 // （写入永远只有这一个协程，hello 在它启动前已完成），主协程读帧。返回前会
@@ -115,16 +121,16 @@ type Claim struct {
 // 只有 pair.pending / pair.result 会被解码；未知帧类型（未来控制面新增的帧、
 // 心跳、事件）一律忽略，不能让一次协议扩展打断配对。任何读错误都按控制面的
 // 关闭原因归类后返回；断线重连由调用方负责。
-func Run(ctx context.Context, conn Conn, opts Options) (string, error) {
+func Run(ctx context.Context, conn Conn, opts Options) (Result, error) {
 	if conn == nil {
-		return "", errors.New("agentd: pair: connection is nil")
+		return Result{}, errors.New("agentd: pair: connection is nil")
 	}
 
 	pairKey := strings.TrimSpace(opts.PairKey)
 	if pairKey == "" {
 		generated, err := NewPairKey()
 		if err != nil {
-			return "", fmt.Errorf("agentd: pair: %w", err)
+			return Result{}, fmt.Errorf("agentd: pair: %w", err)
 		}
 		pairKey = generated
 	}
@@ -157,7 +163,7 @@ func Run(ctx context.Context, conn Conn, opts Options) (string, error) {
 		WorkspaceRoots: append([]string{}, opts.WorkspaceRoots...),
 	})
 	if err != nil {
-		return "", fmt.Errorf("agentd: pair: encode hello params: %w", err)
+		return Result{}, fmt.Errorf("agentd: pair: encode hello params: %w", err)
 	}
 
 	helloCtx, cancelHello := context.WithTimeout(ctx, helloTimeout)
@@ -168,7 +174,7 @@ func Run(ctx context.Context, conn Conn, opts Options) (string, error) {
 	})
 	cancelHello()
 	if err != nil {
-		return "", fmt.Errorf("agentd: pair: send hello: %w", err)
+		return Result{}, fmt.Errorf("agentd: pair: send hello: %w", err)
 	}
 
 	// 心跳与读循环共享这个上下文：心跳写失败时取消它，读循环立刻返回。
@@ -190,9 +196,9 @@ func Run(ctx context.Context, conn Conn, opts Options) (string, error) {
 		frame, readErr := conn.Read(runCtx)
 		if readErr != nil {
 			if writeErr := takeError(writeErrs); writeErr != nil {
-				return "", fmt.Errorf("agentd: pair: heartbeat: %w", writeErr)
+				return Result{}, fmt.Errorf("agentd: pair: heartbeat: %w", writeErr)
 			}
-			return "", fmt.Errorf("agentd: pair: %w", classify(readErr))
+			return Result{}, fmt.Errorf("agentd: pair: %w", classify(readErr))
 		}
 
 		// 不调用 Frame.Validate：它会对未知帧类型报错，而配对客户端应当忽略
@@ -205,14 +211,14 @@ func Run(ctx context.Context, conn Conn, opts Options) (string, error) {
 				continue
 			}
 			if len(frame.Result) == 0 {
-				return "", fmt.Errorf("agentd: pair: %s frame requires result", frame.Type)
+				return Result{}, fmt.Errorf("agentd: pair: %s frame requires result", frame.Type)
 			}
 			if err := handlePending(frame, opts, pairKey); err != nil {
-				return "", err
+				return Result{}, err
 			}
 		case protocol.FramePairResult:
 			if len(frame.Result) == 0 {
-				return "", fmt.Errorf("agentd: pair: %s frame requires result", frame.Type)
+				return Result{}, fmt.Errorf("agentd: pair: %s frame requires result", frame.Type)
 			}
 			return handleResult(frame, opts.ClaimPath)
 		}
@@ -404,20 +410,20 @@ func handlePending(frame protocol.Frame, opts Options, pairKey string) error {
 
 // handleResult 解析 pair.result 并清掉 claim 文件：凭证已经到手，重印短码
 // 只会误导用户再认领一次。
-func handleResult(frame protocol.Frame, claimPath string) (string, error) {
+func handleResult(frame protocol.Frame, claimPath string) (Result, error) {
 	var payload struct {
 		NodeID     string `json:"node_id"`
 		Credential string `json:"credential"`
 	}
 	if err := json.Unmarshal(frame.Result, &payload); err != nil {
-		return "", fmt.Errorf("agentd: pair: decode pair.result: %w", err)
+		return Result{}, fmt.Errorf("agentd: pair: decode pair.result: %w", err)
 	}
 	if strings.TrimSpace(payload.Credential) == "" {
 		// 不引用载荷本身：pair.result 里唯一的秘密字段就是凭证。
-		return "", errors.New("agentd: pair: pair.result carries an empty credential")
+		return Result{}, errors.New("agentd: pair: pair.result carries an empty credential")
 	}
 	removeClaim(claimPath)
-	return payload.Credential, nil
+	return Result{NodeID: payload.NodeID, Credential: payload.Credential}, nil
 }
 
 // writeClaim 原子写入 claim 文件：临时文件 + rename，权限 0600、目录 0700。
