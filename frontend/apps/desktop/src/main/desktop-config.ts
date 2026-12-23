@@ -44,6 +44,11 @@ export function writeDesktopConfig(dir: string, patch: Partial<DesktopConfig>): 
 	return next;
 }
 
+/** 全新安装（配置为空）才展示模式选择页；任何旧字段都按旧安装迁移。 */
+export function isModeUnconfigured(config: DesktopConfig): boolean {
+	return !config.backend && Object.keys(config).length === 0;
+}
+
 /** toAPIBaseURL 把用户输入的服务根地址补成 /v1；已有 /v1 时保持原样，重复调用不变。 */
 export function toAPIBaseURL(value: string): string {
 	const trimmed = value.trim().replace(/\/+$/, "");

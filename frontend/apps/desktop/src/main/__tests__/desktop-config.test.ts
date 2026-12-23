@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	isModeUnconfigured,
 	migrateBackendMode,
 	migrateControlPlaneBaseURL,
 	readDesktopConfig,
@@ -89,6 +90,13 @@ describe("backend mode", () => {
 		expect(migrateBackendMode({}, true)).toEqual({ backend: "local" });
 		expect(migrateBackendMode({}, false)).toEqual({ backend: "remote" });
 		expect(migrateBackendMode({}, true, true)).toEqual({ backend: "remote" });
+	});
+
+	it("treats an empty config as unconfigured and legacy config as configured", () => {
+		expect(isModeUnconfigured({})).toBe(true);
+		expect(isModeUnconfigured({ backend: "local" })).toBe(false);
+		expect(isModeUnconfigured({ apiBaseURL: "https://x/v1" })).toBe(false);
+		expect(isModeUnconfigured({ migratedFromFileOrigin: true })).toBe(false);
 	});
 
 	it("falls back to remote when local mode is configured but unavailable", () => {

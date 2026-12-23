@@ -14,9 +14,16 @@ import {
 } from "../shared/auto-update";
 import {
 	type DesktopConfigApi,
+	type DesktopMode,
+	desktopClearLocalNodeChannel,
+	desktopGetLocalNodeChannel,
+	desktopGetModeChannel,
 	desktopGetServerAddressChannel,
+	desktopJoinLocalNodeChannel,
 	desktopLocalBackendAvailableChannel,
 	desktopSetApiBaseURLChannel,
+	desktopSetModeChannel,
+	desktopStopLocalNodeChannel,
 	desktopTestServerConnectionChannel,
 	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
@@ -34,6 +41,12 @@ const desktopApi: DesktopUpdateApi & DesktopConfigApi = {
 		ipcRenderer.invoke(desktopTestServerConnectionChannel, url),
 	isLocalBackendAvailable: () => ipcRenderer.invoke(desktopLocalBackendAvailableChannel),
 	useLocalBackend: () => ipcRenderer.invoke(desktopUseLocalBackendChannel),
+	getMode: () => ipcRenderer.invoke(desktopGetModeChannel),
+	setMode: (mode: DesktopMode) => ipcRenderer.invoke(desktopSetModeChannel, mode),
+	getLocalNodeState: () => ipcRenderer.invoke(desktopGetLocalNodeChannel),
+	joinLocalNode: (code: string) => ipcRenderer.invoke(desktopJoinLocalNodeChannel, code),
+	stopLocalNode: () => ipcRenderer.invoke(desktopStopLocalNodeChannel),
+	clearLocalNode: () => ipcRenderer.invoke(desktopClearLocalNodeChannel),
 	subscribe: (listener) => {
 		const handler = (_event: IpcRendererEvent, state: DesktopUpdateState) => {
 			listener(state);
