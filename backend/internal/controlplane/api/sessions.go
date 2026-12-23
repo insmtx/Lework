@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -269,7 +268,7 @@ func (a *API) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
 		return
 	}
-	if !filepath.IsAbs(req.Directory) {
+	if !absoluteDirectory(req.Directory) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}
@@ -342,7 +341,7 @@ func (a *API) handleNodeModels(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
 		return
 	}
-	if !filepath.IsAbs(directory) {
+	if !absoluteDirectory(directory) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}
@@ -780,7 +779,7 @@ func (a *API) handleSessionDiff(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
 		return
 	}
-	if !filepath.IsAbs(directory) {
+	if !absoluteDirectory(directory) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}
@@ -839,7 +838,7 @@ func (a *API) handlePTYCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory is required")
 		return
 	}
-	if !filepath.IsAbs(req.Directory) {
+	if !absoluteDirectory(req.Directory) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}

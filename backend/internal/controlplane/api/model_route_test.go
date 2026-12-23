@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,22 @@ func TestAPINodeModelsForwardsEngineAndDirectory(t *testing.T) {
 		httpRec := env.do(http.MethodGet, "/api/nodes/"+rec.ID+"/models?engine=other&directory=%2Fwork", "")
 		requireErrorCode(t, httpRec, http.StatusBadRequest, "invalid_request")
 	})
+}
+
+func TestAPINodeModelsAcceptsWindowsDirectory(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	rec, agent, conn := env.addNodeWithCapabilities("win-box", []string{"model.list"})
+
+	got := replyOK(t, agent, conn, `{"models":[]}`)
+	target := "/api/nodes/" + rec.ID + "/models?engine=opencode&directory=" + url.QueryEscape(`C:\repo`)
+	httpRec := env.do(http.MethodGet, target, "")
+	requireStatus(t, httpRec, http.StatusOK)
+
+	frame := waitFrame(t, got)
+	params := decodeParams(t, frame)
+	if params["directory"] != `C:\repo` {
+		t.Fatalf("directory = %q, want C:\\repo", params["directory"])
+	}
 }
 
 func TestAPINodeModelsRequiresCapability(t *testing.T) {

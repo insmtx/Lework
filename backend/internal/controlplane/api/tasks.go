@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"path/filepath"
 	"strings"
 )
 
@@ -31,7 +30,7 @@ func (a *API) handleRouteTask(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "node_id is required")
 		return
 	}
-	if req.Directory == "" || !filepath.IsAbs(req.Directory) {
+	if req.Directory == "" || !absoluteDirectory(req.Directory) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "directory must be absolute")
 		return
 	}
