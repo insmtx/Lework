@@ -132,6 +132,8 @@ jobs:
       - frontend
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # macOS arm64 为可选项，失败不阻塞后续发布。
+    continue-on-error: ${{ matrix.goos == 'darwin' && matrix.goarch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -410,6 +412,8 @@ jobs:
     needs: prepare
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # macOS arm64 为可选项，失败不阻塞后续发布。
+    continue-on-error: ${{ matrix.optional == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -417,6 +421,7 @@ jobs:
           - name: mac-arm64
             os: macos-15
             command: dist:desktop:mac:arm64
+            optional: true
           - name: mac-x64
             os: macos-15-intel
             command: dist:desktop:mac:x64
