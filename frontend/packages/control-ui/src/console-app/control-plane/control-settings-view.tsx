@@ -20,6 +20,10 @@ import { Switch } from "@lework/ui/components/ui/switch";
 import { Download, Loader2, RefreshCcw, Server } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { ControlServerAddressDialog } from "../../components/control-server-address-dialog";
+import {
+	clearDesktopLocalNodeIdentity,
+	DesktopModeSettings,
+} from "../../components/desktop-mode-settings";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
 import { useDisplayPreferences } from "../../display-preferences";
@@ -196,6 +200,7 @@ export function ControlSettingsView({
 		} catch {
 			// 会话可能已过期；退出后仍要刷新回登录态。
 		}
+		await clearDesktopLocalNodeIdentity();
 		if (onReload) onReload();
 		else window.location.reload();
 	};
@@ -254,6 +259,8 @@ export function ControlSettingsView({
 					</div>
 				</section>
 
+				<DesktopModeSettings onReload={onReload} />
+
 				{status === "connected" ? (
 					<section className="lework-card max-w-2xl space-y-3 p-5">
 						<div>
@@ -263,7 +270,7 @@ export function ControlSettingsView({
 							</p>
 						</div>
 						<form className="space-y-3" onSubmit={submitPassword}>
-							<label className="block space-y-1 text-sm">
+							<div className="block space-y-1 text-sm">
 								<span className="text-[var(--lework-text-muted)]">当前密码</span>
 								<Input
 									aria-label="当前密码"
@@ -275,8 +282,8 @@ export function ControlSettingsView({
 									}
 									disabled={passwordBusy}
 								/>
-							</label>
-							<label className="block space-y-1 text-sm">
+							</div>
+							<div className="block space-y-1 text-sm">
 								<span className="text-[var(--lework-text-muted)]">新密码</span>
 								<Input
 									aria-label="新密码"
@@ -288,8 +295,8 @@ export function ControlSettingsView({
 									}
 									disabled={passwordBusy}
 								/>
-							</label>
-							<label className="block space-y-1 text-sm">
+							</div>
+							<div className="block space-y-1 text-sm">
 								<span className="text-[var(--lework-text-muted)]">确认新密码</span>
 								<Input
 									aria-label="确认新密码"
@@ -301,7 +308,7 @@ export function ControlSettingsView({
 									}
 									disabled={passwordBusy}
 								/>
-							</label>
+							</div>
 							{passwordStatus ? (
 								<p
 									className={
@@ -476,14 +483,14 @@ export function ControlSettingsView({
 								页面在后台时，用系统通知提醒任务完成，并在标题上显示未读数量。
 							</p>
 						</div>
-						<label className="flex items-center justify-between gap-3 text-sm">
+						<div className="flex items-center justify-between gap-3 text-sm">
 							<span>执行完成时通知</span>
 							<Switch
 								aria-label="执行完成时通知"
 								checked={notifyEnabled}
 								onCheckedChange={(checked) => void updateNotifications(checked)}
 							/>
-						</label>
+						</div>
 					</section>
 				) : null}
 

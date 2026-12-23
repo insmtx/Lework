@@ -3,6 +3,7 @@
 import { LogOut, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useControlApi } from "../context";
+import { clearDesktopLocalNodeIdentity } from "./desktop-mode-settings";
 
 /**
  * ControlAccountMenu 是五入口侧栏底部的账号区。
@@ -35,6 +36,7 @@ export function ControlAccountMenu() {
 		} catch {
 			// 会话可能已过期；退出后仍要刷新回登录态。
 		}
+		await clearDesktopLocalNodeIdentity();
 		window.location.reload();
 	};
 

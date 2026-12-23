@@ -64,7 +64,12 @@ const idleState = {
 	canRestart: false,
 };
 
-function installBridge(overrides: { getState?: ReturnType<typeof vi.fn> } = {}) {
+function installBridge(
+	overrides: {
+		getState?: ReturnType<typeof vi.fn>;
+		clearLocalNode?: ReturnType<typeof vi.fn>;
+	} = {},
+) {
 	const bridge = {
 		getState: vi.fn().mockResolvedValue(idleState),
 		checkForUpdates: vi
@@ -174,9 +179,9 @@ describe("ControlSettingsView", () => {
 		render(<ControlSettingsView />);
 
 		fireEvent.click(await screen.findByRole("button", { name: "完整" }));
-		expect(
-			JSON.parse(window.localStorage.getItem("lework-display-prefs") ?? "null"),
-		).toMatchObject({ processDisplay: "full" });
+		expect(JSON.parse(window.localStorage.getItem("lework-display-prefs") ?? "null")).toMatchObject(
+			{ processDisplay: "full" },
+		);
 
 		fireEvent.click(screen.getByRole("button", { name: "大" }));
 		await waitFor(() => expect(document.documentElement.style.fontSize).toBe("18px"));
@@ -196,6 +201,18 @@ describe("ControlSettingsView", () => {
 
 		expect(await screen.findByText("离线（账号信息不可用）")).toBeTruthy();
 		expect(screen.getByText("当前离线")).toBeTruthy();
+	});
+
+	it("clears desktop local node identity on logout", async () => {
+		const clearLocalNode = vi.fn().mockResolvedValue(undefined);
+		installBridge({ clearLocalNode });
+		const onReload = vi.fn();
+		render(<ControlSettingsView onReload={onReload} />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "退出登录" }));
+
+		await waitFor(() => expect(clearLocalNode).toHaveBeenCalledTimes(1));
+		expect(onReload).toHaveBeenCalledTimes(1);
 	});
 
 	it("hides manual update check in web builds", () => {
