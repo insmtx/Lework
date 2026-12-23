@@ -106,26 +106,26 @@ export function ControlAuthGate({
 						<Button className="mt-4 w-full" variant="outline" onClick={() => void check()}>
 							<RefreshCw className="size-4" /> 重试
 						</Button>
-						{canEditServerAddress === true ? (
-							<>
-								<Button
-									className="mt-2 w-full"
-									variant="ghost"
-									onClick={() => setAddressDialogOpen(true)}
-								>
-									修改服务地址
-								</Button>
-								<ControlServerAddressDialog
-									open={addressDialogOpen}
-									onOpenChange={setAddressDialogOpen}
-									onSaved={onReload}
-								/>
-							</>
-						) : null}
 					</>
 				) : (
 					<LoginForm onAuthenticated={() => setStatus("authenticated")} />
 				)}
+				{canEditServerAddress === true ? (
+					<>
+						<Button
+							className="mt-2 w-full"
+							variant="ghost"
+							onClick={() => setAddressDialogOpen(true)}
+						>
+							修改服务地址
+						</Button>
+						<ControlServerAddressDialog
+							open={addressDialogOpen}
+							onOpenChange={setAddressDialogOpen}
+							onSaved={onReload}
+						/>
+					</>
+				) : null}
 			</div>
 		</div>
 	);
@@ -148,7 +148,9 @@ export function formatAuthError(caught: unknown): string {
 				return "操作失败，请稍后重试";
 		}
 	}
-	return caught instanceof Error && caught.message.trim() !== "" ? caught.message : "操作失败，请稍后重试";
+	return caught instanceof Error && caught.message.trim() !== ""
+		? caught.message
+		: "操作失败，请稍后重试";
 }
 
 function LoginForm({ onAuthenticated }: { onAuthenticated: () => void }) {

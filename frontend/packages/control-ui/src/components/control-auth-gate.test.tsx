@@ -119,6 +119,27 @@ describe("ControlAuthGate 离线分支", () => {
 		expect(container.textContent).toContain("注册并登录");
 	});
 
+	it("匿名登录态也显示修改服务地址入口", async () => {
+		await act(async () => {
+			root.render(
+				<ControlApiProvider
+					client={fakeClient(async () => {
+						throw new ApiError(401, "unauthorized", "unauthorized");
+					})}
+					cache={fakeCache(false)}
+				>
+					<ControlAuthGate canEditServerAddress>离线内容</ControlAuthGate>
+				</ControlApiProvider>,
+			);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		expect(container.textContent).toContain("登录控制面");
+		expect(container.textContent).toContain("修改服务地址");
+	});
+
 	it("closed 模式不显示注册入口", async () => {
 		await render(
 			fakeClient(
