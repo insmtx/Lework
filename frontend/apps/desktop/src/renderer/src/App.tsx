@@ -21,6 +21,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { HashRouter, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { DesktopUpdateState } from "../../shared/auto-update";
+import { DesktopModeGate } from "./components/desktop-mode-picker";
 import { AppRoutes } from "./routes";
 import { reloadDesktopRenderer } from "./utils/reload";
 
@@ -43,10 +44,12 @@ export default function App() {
 		<HashRouter>
 			<ThemeProvider>
 				<MacTitleBarDragRegion />
-				<DesktopShell>
-					<AppRoutes />
-					{isPrivateDeployment ? null : <ClientUpdateGate />}
-				</DesktopShell>
+				<DesktopModeGate>
+					<DesktopShell>
+						<AppRoutes />
+						{isPrivateDeployment ? null : <ClientUpdateGate />}
+					</DesktopShell>
+				</DesktopModeGate>
 				<GlobalErrorToast />
 				<Toaster />
 			</ThemeProvider>
