@@ -1444,6 +1444,30 @@ func TestFileListPathsAreRelativeToRequestedPath(t *testing.T) {
 	}
 }
 
+// Windows 节点的 OpenCode 用反斜杠返回相对路径与目录尾分隔符；未转换时
+// 前缀裁剪会失败，前端再把路径拼一遍就把目录名重复成了 captures/captures/。
+func TestFileListNormalizesWindowsEntryPaths(t *testing.T) {
+	root := t.TempDir()
+	oc := &fakeOpenCode{files: []opencode.FileInfo{
+		{Path: `captures\taskbar_now.png`, Type: "file"},
+		{Path: `captures\sub\`, Type: "directory"},
+	}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root))
+
+	params, _ := json.Marshal(FileListParams{Directory: root, Path: "captures"})
+	result, err := h.Handle(context.Background(), "file.list", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, ok := result.([]opencode.FileInfo)
+	if !ok || len(files) != 2 {
+		t.Fatalf("result = %#v", result)
+	}
+	if files[0].Path != "taskbar_now.png" || files[1].Path != "sub/" {
+		t.Fatalf("paths = %q/%q, want taskbar_now.png/sub/", files[0].Path, files[1].Path)
+	}
+}
+
 func TestFileListRejectsTraversal(t *testing.T) {
 	root := t.TempDir()
 	oc := &fakeOpenCode{}

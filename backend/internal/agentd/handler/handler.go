@@ -1015,13 +1015,14 @@ func (h *Handler) listFiles(ctx context.Context, params json.RawMessage) (any, e
 		return nil, err
 	}
 	// OpenCode 返回的条目路径相对 location 根，而不是相对本次请求的 path；
-	// 转成相对 path，客户端才能直接把它拼到当前目录后面。
+	// 转成相对 path，客户端才能直接把它拼到当前目录后面。Windows 节点上
+	// OpenCode 用反斜杠返回路径和目录尾分隔符，必须统一成 / 后再裁剪。
 	prefix := filepath.ToSlash(rel)
-	if prefix == "" {
-		return files, nil
+	if prefix != "" {
+		prefix += "/"
 	}
-	prefix += "/"
 	for i := range files {
+		files[i].Path = strings.ReplaceAll(files[i].Path, "\\", "/")
 		files[i].Path = strings.TrimPrefix(files[i].Path, prefix)
 	}
 	return files, nil
