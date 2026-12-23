@@ -1,3 +1,4 @@
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { electronApp, is, optimizer } from "@electron-toolkit/utils";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
@@ -7,9 +8,18 @@ import {
 	desktopOpenPolicyPdfChannel,
 } from "../shared/auto-update";
 import {
+	type DesktopConfig,
+	type DesktopMode,
+	type DesktopModeState,
+	desktopClearLocalNodeChannel,
+	desktopGetLocalNodeChannel,
+	desktopGetModeChannel,
 	desktopGetServerAddressChannel,
+	desktopJoinLocalNodeChannel,
 	desktopLocalBackendAvailableChannel,
 	desktopSetApiBaseURLChannel,
+	desktopSetModeChannel,
+	desktopStopLocalNodeChannel,
 	desktopTestServerConnectionChannel,
 	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
@@ -22,6 +32,7 @@ import {
 } from "./app-lifecycle";
 import { getDesktopUpdateState, registerDesktopAutoUpdate } from "./auto-update";
 import {
+	isModeUnconfigured,
 	migrateBackendMode,
 	migrateControlPlaneBaseURL,
 	readDesktopConfig,
@@ -45,6 +56,13 @@ import {
 	parseLocalStorageSnapshot,
 	runBestEffortMigration,
 } from "./local-storage-migration";
+import {
+	getRemoteNodeState,
+	joinRemoteNode,
+	startExistingRemoteNode,
+	stopRemoteNode,
+	stopRemoteNodeProcess,
+} from "./remote-node";
 import { configureTrayInteractions } from "./tray-interactions";
 import { resolveUpstreams } from "./upstreams";
 
@@ -273,6 +291,7 @@ function formatAvailableVersion(version: string | undefined): string {
 async function quitApp(): Promise<void> {
 	markAppQuitting();
 	await prepareForAppQuit();
+	if (configDir) await stopRemoteNodeProcess(configDir).catch(() => undefined);
 	await shutdownLocalBackend();
 	await shutdownLocalOrigin();
 	app.quit();
@@ -384,6 +403,70 @@ function localBackendAvailable(): boolean {
 	return !is.dev && currentLocalBinary() !== null;
 }
 
+function desktopModeState(): DesktopModeState {
+	const config = readDesktopConfig(configDir);
+	const localAvailable = localBackendAvailable();
+	if (isModeUnconfigured(config)) {
+		return { mode: "unconfigured", localAvailable, platform: process.platform };
+	}
+	return {
+		mode: resolveBackendMode(config, localAvailable),
+		localAvailable,
+		platform: process.platform,
+	};
+}
+
+function unsupportedModeMessage(): string {
+	return process.platform === "darwin"
+		? "macOS 暂不支持单机模式，请使用连接服务器模式"
+		: "本机后端不可用";
+}
+
+function remoteServerURLFromConfig(config: DesktopConfig): string {
+	return resolveUpstreams({ ...config, backend: "remote" }, null, process.env).controlPlaneBaseURL;
+}
+
+/** 切换运行模式：停用另一模式进程、切换上游并保留各自数据。 */
+async function switchDesktopMode(next: DesktopMode): Promise<void> {
+	if (next === "local") {
+		if (is.dev) throw new Error("开发模式不支持本机内置服务");
+		const binary = currentLocalBinary();
+		if (!binary) throw new Error(unsupportedModeMessage());
+		// 只停远程本机节点进程，保留凭证，切回远程且同服务器时可恢复。
+		await stopRemoteNodeProcess(configDir);
+		const backend = await ensureLocalBackendStarted(binary);
+		if (isAppQuitting()) throw new Error("应用正在退出");
+		if (!backend) throw new Error("本机后端启动失败");
+		writeDesktopConfig(configDir, { backend: "local" });
+		localOrigin?.setUpstreams(
+			resolveUpstreams(
+				{ ...readDesktopConfig(configDir), backend: "local" },
+				backend.baseURL,
+				process.env,
+			),
+		);
+		return;
+	}
+
+	await shutdownLocalBackend();
+	writeDesktopConfig(configDir, { backend: "remote" });
+	const config = readDesktopConfig(configDir);
+	localOrigin?.setUpstreams(resolveUpstreams({ ...config, backend: "remote" }, null, process.env));
+	const binary = currentLocalBinary();
+	if (localBackendAvailable() && binary) {
+		try {
+			await startExistingRemoteNode({
+				binary,
+				userDataDir: configDir,
+				controlPlaneBaseURL: remoteServerURLFromConfig(config),
+				homeDir: homedir(),
+			});
+		} catch (error) {
+			console.error("[desktop] 恢复远程本机节点失败", error);
+		}
+	}
+}
+
 /** currentUpstreams 按当前配置与 sidecar 状态解析上游，避免各 IPC 各自拼优先级。 */
 function currentUpstreams(): { apiBaseURL: string; controlPlaneBaseURL: string } {
 	const config = readDesktopConfig(configDir);
@@ -455,24 +538,47 @@ ipcMain.handle(desktopGetServerAddressChannel, () => currentUpstreams().controlP
 ipcMain.handle(desktopLocalBackendAvailableChannel, () => localBackendAvailable());
 
 ipcMain.handle(desktopUseLocalBackendChannel, async () => {
-	if (is.dev) throw new Error("开发模式不支持本机内置服务");
+	await switchDesktopMode("local");
+});
 
+ipcMain.handle(desktopGetModeChannel, () => desktopModeState());
+
+ipcMain.handle(desktopSetModeChannel, async (_event, raw: unknown) => {
+	if (raw !== "local" && raw !== "remote") throw new Error("无效的运行模式");
+	await switchDesktopMode(raw);
+});
+
+ipcMain.handle(desktopGetLocalNodeChannel, () => {
+	const mode = desktopModeState().mode;
+	if (mode !== "remote") return { phase: "idle" as const };
+	return getRemoteNodeState(configDir);
+});
+
+ipcMain.handle(desktopJoinLocalNodeChannel, async (_event, raw: unknown) => {
+	if (typeof raw !== "string" || !raw.trim()) throw new Error("配对码不能为空");
+	if (desktopModeState().mode !== "remote") {
+		throw new Error("只有连接服务器模式才能加入本机节点");
+	}
 	const binary = currentLocalBinary();
-	if (!binary) throw new Error("本机后端不可用");
+	if (!localBackendAvailable() || !binary) {
+		throw new Error(
+			process.platform === "darwin" ? "macOS 暂不支持启动本机节点" : "当前构建未内置本机节点程序",
+		);
+	}
+	return joinRemoteNode({
+		binary,
+		userDataDir: configDir,
+		controlPlaneBaseURL: currentUpstreams().controlPlaneBaseURL,
+		code: raw,
+		nodeName: hostname(),
+		homeDir: homedir(),
+	});
+});
 
-	const backend = await ensureLocalBackendStarted(binary);
-	if (isAppQuitting()) throw new Error("应用正在退出");
-	if (!backend) throw new Error("本机后端启动失败");
+ipcMain.handle(desktopStopLocalNodeChannel, () => stopRemoteNode(configDir));
 
-	// 先确认 sidecar 起来再写配置，失败时保留用户原来的远程模式。
-	writeDesktopConfig(configDir, { backend: "local" });
-	localOrigin?.setUpstreams(
-		resolveUpstreams(
-			{ ...readDesktopConfig(configDir), backend: "local" },
-			backend.baseURL,
-			process.env,
-		),
-	);
+ipcMain.handle(desktopClearLocalNodeChannel, async () => {
+	await stopRemoteNode(configDir);
 });
 
 ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
@@ -492,6 +598,13 @@ ipcMain.handle(desktopSetApiBaseURLChannel, async (_event, raw: unknown) => {
 		apiBaseURL,
 		controlPlaneBaseURL: toControlPlaneBaseURL(apiBaseURL),
 	};
+	const previousServer = currentUpstreams().controlPlaneBaseURL;
+	if (previousServer !== upstreams.controlPlaneBaseURL) {
+		// 本机节点身份只属于当前服务器：换地址后停进程并清理本地凭证。
+		await stopRemoteNode(configDir).catch((error) => {
+			console.error("[desktop] 清理本机节点身份失败", error);
+		});
+	}
 	// 切到远程必须落盘 backend，否则下次启动仍按 local 解析、新地址被忽略。
 	writeDesktopConfig(configDir, { ...upstreams, backend: "remote" });
 	localOrigin?.setUpstreams(upstreams);
@@ -540,26 +653,46 @@ app.whenReady().then(async () => {
 
 	configDir = app.getPath("userData");
 
-	// 旧安装只存了 /v1 地址：先补齐控制面 origin，再启动本地源，否则 /api
-	// 会继续反代到默认的 127.0.0.1:8787。
-	const migration = migrateControlPlaneBaseURL(readDesktopConfig(configDir));
-	if (migration) writeDesktopConfig(configDir, migration);
+	const initialConfig = readDesktopConfig(configDir);
+	const modeUnconfigured = isModeUnconfigured(initialConfig);
+	if (!modeUnconfigured) {
+		// 旧安装只存了 /v1 地址：先补齐控制面 origin，再启动本地源，否则 /api
+		// 会继续反代到默认的 127.0.0.1:8787。
+		const migration = migrateControlPlaneBaseURL(initialConfig);
+		if (migration) writeDesktopConfig(configDir, migration);
+	}
 
 	// 开发模式默认不拉起 sidecar；本机模式只在打包且二进制存在时可用。
 	const binary = currentLocalBinary();
 	const localAvailable = !is.dev && binary !== null;
-	const migrated = migrateBackendMode(
-		readDesktopConfig(configDir),
-		localAvailable,
-		Boolean(process.env.LEWORK_CONTROL_PLANE_URL),
-	);
-	if (migrated) writeDesktopConfig(configDir, migrated);
+	if (!modeUnconfigured) {
+		const migrated = migrateBackendMode(
+			readDesktopConfig(configDir),
+			localAvailable,
+			Boolean(process.env.LEWORK_CONTROL_PLANE_URL),
+		);
+		if (migrated) writeDesktopConfig(configDir, migrated);
+	}
 	const mode = resolveBackendMode(readDesktopConfig(configDir), localAvailable);
 
 	if (!is.dev && mode === "local") {
 		await ensureLocalBackendStarted(binary);
 		// OpenCode 弹窗选择「退出」时不再创建本地源、窗口和托盘。
 		if (isAppQuitting()) return;
+	}
+
+	if (!is.dev && !modeUnconfigured && mode === "remote" && localAvailable && binary) {
+		const config = readDesktopConfig(configDir);
+		try {
+			await startExistingRemoteNode({
+				binary,
+				userDataDir: configDir,
+				controlPlaneBaseURL: remoteServerURLFromConfig(config),
+				homeDir: homedir(),
+			});
+		} catch (error) {
+			console.error("[desktop] 恢复远程本机节点失败", error);
+		}
 	}
 
 	if (!is.dev) {
@@ -585,7 +718,7 @@ app.whenReady().then(async () => {
 			app.quit();
 			return;
 		}
-		await runBestEffortMigration(migrateFromFileOrigin);
+		if (!modeUnconfigured) await runBestEffortMigration(migrateFromFileOrigin);
 	}
 
 	createWindow();
@@ -620,6 +753,7 @@ app.on("before-quit", (event) => {
 	event.preventDefault();
 	void prepareForAppQuit()
 		.then(async () => {
+			if (configDir) await stopRemoteNodeProcess(configDir).catch(() => undefined);
 			await shutdownLocalBackend();
 			await shutdownLocalOrigin();
 		})
