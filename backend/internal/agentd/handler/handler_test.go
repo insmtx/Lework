@@ -1032,6 +1032,24 @@ func TestSessionCreateRejectsOutsideWorkspaceRoot(t *testing.T) {
 	}
 }
 
+func TestSessionCreateAllowsOutsideWorkspaceRootWhenUnrestricted(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	oc := &fakeOpenCode{createSession: opencode.Session{ID: "ses_new"}}
+	h := New(oc, fakeSupervisor{}, WithWorkspaceRoots(root), WithUnrestrictedWorkspace())
+
+	params, err := json.Marshal(SessionCreateParams{Directory: outside})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Handle(context.Background(), "session.create", params); err != nil {
+		t.Fatalf("Handle() error = %v, want nil when workspace is unrestricted", err)
+	}
+	if oc.createCalls != 1 || oc.createdDirectory != outside {
+		t.Fatalf("create = %d/%q, want 1/%q", oc.createCalls, oc.createdDirectory, outside)
+	}
+}
+
 func TestSessionCreateAllowsExistingProjectOutsideWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	project := t.TempDir()

@@ -49,6 +49,10 @@ type Config struct {
 	// WorkspaceRoots lists the absolute directories the agent may serve.
 	// session.create rejects an empty or out-of-root directory when it is set.
 	WorkspaceRoots []string `yaml:"workspace_roots"`
+	// WorkspaceUnrestricted disables the workspace_roots boundary so any
+	// absolute directory can be used. WorkspaceRoots may still be set to give
+	// the browser a default directory.
+	WorkspaceUnrestricted bool `yaml:"workspace_unrestricted"`
 	// OpenCode configures the local opencode process.
 	OpenCode OpenCodeConfig `yaml:"opencode"`
 	// Codex configures the optional local codex app-server.
@@ -234,7 +238,7 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.NodeName) == "" {
 		return fmt.Errorf("config: node_name is required")
 	}
-	if len(c.WorkspaceRoots) == 0 {
+	if len(c.WorkspaceRoots) == 0 && !c.WorkspaceUnrestricted {
 		return fmt.Errorf("config: workspace_roots must list at least one directory")
 	}
 	for _, root := range c.WorkspaceRoots {

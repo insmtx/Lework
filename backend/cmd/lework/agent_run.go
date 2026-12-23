@@ -264,6 +264,9 @@ func buildAgent(ctx context.Context, cfg *agentdconfig.Config) (*agentRuntime, e
 		AttachOnly: endpoint.Attach,
 	})
 	handlerOpts := []handler.Option{handler.WithWorkspaceRoots(cfg.WorkspaceRoots...)}
+	if cfg.WorkspaceUnrestricted {
+		handlerOpts = append(handlerOpts, handler.WithUnrestrictedWorkspace())
+	}
 	if path, err := servicefile.ManagedConfigPath(); err == nil {
 		handlerOpts = append(handlerOpts, handler.WithModelConfig(path, endpoint.ManagedConfig, endpoint.Attach))
 	} else {
@@ -529,8 +532,10 @@ func runAgent(ctx context.Context, configPath string, configExplicit bool, opts 
 		return fmt.Errorf("control plane url is not configured: pass --control-plane-url or set control_plane_url in %s", configPath)
 	}
 	// 独立 agent 不进入本地模式，默认目录仍是 /opt；显式目录不受影响。
-	if err := applyDefaultWorkspaceRoots(cfg, false); err != nil {
-		return fmt.Errorf("%w (set workspace_roots in %s or pass --workspace-root)", err, configPath)
+	if !cfg.WorkspaceUnrestricted {
+		if err := applyDefaultWorkspaceRoots(cfg, false); err != nil {
+			return fmt.Errorf("%w (set workspace_roots in %s or pass --workspace-root)", err, configPath)
+		}
 	}
 	// agentdconfig.Load fills defaults but deliberately does not validate; the
 	// daemon must reject an incomplete file before dialing.

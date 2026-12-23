@@ -65,7 +65,7 @@ func defaultWorkspaceRoot(useHome bool) (string, error) {
 // 只在 /opt 默认目录的分支创建：本地模式的主目录本就存在，不该由进程创建；
 // 显式配置的目录同样保持原样，不替用户创建、也不迁移已有目录。
 func applyDefaultWorkspaceRoots(cfg *agentdconfig.Config, useHome bool) error {
-	if cfg == nil || len(cfg.WorkspaceRoots) > 0 {
+	if cfg == nil || cfg.WorkspaceUnrestricted || len(cfg.WorkspaceRoots) > 0 {
 		return nil
 	}
 	root, err := defaultWorkspaceRoot(useHome)
@@ -124,7 +124,7 @@ func resolveAgentConfig(serveCfg controlplaneconfig.Config, ov agentOverrides) (
 	if cfg.NodeName == "" {
 		cfg.NodeName = resolveNodeName()
 	}
-	if len(cfg.WorkspaceRoots) == 0 && len(ov.workspaceRoots) == 0 {
+	if !cfg.WorkspaceUnrestricted && len(cfg.WorkspaceRoots) == 0 && len(ov.workspaceRoots) == 0 {
 		if err := applyDefaultWorkspaceRoots(cfg, serveCfg.Local); err != nil {
 			return nil, fmt.Errorf("%w (pass --workspace-root to set it explicitly)", err)
 		}

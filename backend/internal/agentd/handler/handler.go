@@ -384,6 +384,9 @@ type Handler struct {
 	// Roots come from config.Config.WorkspaceRoots, which Validate already
 	// required to be absolute.
 	workspaceRoots []string
+	// unrestrictedWorkspace disables the workspaceRoots boundary while keeping
+	// the roots as defaults for the browser.
+	unrestrictedWorkspace bool
 	// engines and engineSupers are populated before serving; they need no lock.
 	engines      map[string]engine.SessionBackend
 	engineSupers map[string]SupervisorAPI
@@ -427,6 +430,14 @@ func WithWorkspaceRoots(roots ...string) Option {
 // WithModelConfig attaches the overlay the agent injected via OPENCODE_CONFIG.
 // managedConfig and attachOnly tell the settings page whether config writes can
 // work at all.
+// WithUnrestrictedWorkspace disables workspace_roots confinement; any absolute
+// directory is accepted while the roots remain available as UI defaults.
+func WithUnrestrictedWorkspace() Option {
+	return func(h *Handler) {
+		h.unrestrictedWorkspace = true
+	}
+}
+
 func WithModelConfig(path string, managedConfig, attachOnly bool) Option {
 	return func(h *Handler) {
 		h.modelStore = modelconfig.New(path)
@@ -1420,7 +1431,7 @@ func validateProjectName(name string) error {
 // confineDirectory enforces the directory boundary. It returns no error when no
 // roots are configured, preserving the I0 pass-through behavior.
 func (h *Handler) confineDirectory(ctx context.Context, directory string) error {
-	if len(h.workspaceRoots) == 0 {
+	if h.unrestrictedWorkspace || len(h.workspaceRoots) == 0 {
 		return nil
 	}
 	if directory == "" {
@@ -1439,7 +1450,7 @@ func (h *Handler) resolveWorkspaceDirectory(ctx context.Context, directory strin
 	if err != nil {
 		return "", fmt.Errorf("resolve directory: %w", err)
 	}
-	if len(h.workspaceRoots) == 0 {
+	if h.unrestrictedWorkspace || len(h.workspaceRoots) == 0 {
 		return abs, nil
 	}
 	if h.insideWorkspaceRoot(abs) || h.insideKnownProject(abs) {
@@ -1538,7 +1549,7 @@ func (h *Handler) confinePath(ctx context.Context, root, path string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("resolve root: %w", err)
 	}
-	if len(h.workspaceRoots) > 0 {
+	if !h.unrestrictedWorkspace && len(h.workspaceRoots) > 0 {
 		if _, err := h.resolveWorkspaceDirectory(ctx, absRoot); err != nil {
 			return "", err
 		}

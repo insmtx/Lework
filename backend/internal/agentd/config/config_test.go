@@ -57,6 +57,38 @@ func TestDefaultFillsDocumentedValues(t *testing.T) {
 	}
 }
 
+func TestValidateAllowsUnrestrictedWorkspaceWithoutRoots(t *testing.T) {
+	cfg := Config{
+		ControlPlaneURL:       "ws://127.0.0.1:8787/api/agent/connect",
+		NodeName:              "host",
+		WorkspaceUnrestricted: true,
+		OpenCode:              OpenCodeConfig{Port: 4096, ServiceMode: "shared"},
+		Codex:                 CodexConfig{Port: 4097},
+		Dsh:                   DshConfig{Port: 4098},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil for unrestricted workspace", err)
+	}
+}
+
+func TestLoadParsesUnrestrictedWorkspace(t *testing.T) {
+	path := writeConfig(t, `
+control_plane_url: ws://127.0.0.1:7443/api/agent/connect
+node_name: dev
+workspace_unrestricted: true
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.WorkspaceUnrestricted {
+		t.Fatal("workspace_unrestricted = false, want true")
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil", err)
+	}
+}
+
 func TestDefaultBecomesValidAfterConnectionFields(t *testing.T) {
 	cfg := Default()
 	cfg.ControlPlaneURL = "ws://127.0.0.1:8787/api/agent/connect"
