@@ -575,9 +575,14 @@ ipcMain.handle(desktopJoinLocalNodeChannel, async (_event, raw: unknown) => {
 	});
 });
 
-ipcMain.handle(desktopStopLocalNodeChannel, () => stopRemoteNode(configDir));
+ipcMain.handle(desktopStopLocalNodeChannel, async () => {
+	if (desktopModeState().mode !== "remote") return {};
+	return stopRemoteNode(configDir);
+});
 
 ipcMain.handle(desktopClearLocalNodeChannel, async () => {
+	// 单机模式下保留远程节点身份，切换回远程且同服务器时仍可自动上线。
+	if (desktopModeState().mode !== "remote") return;
 	await stopRemoteNode(configDir);
 });
 
