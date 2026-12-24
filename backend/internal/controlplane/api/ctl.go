@@ -139,15 +139,25 @@ func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
 		return
 	}
+	merges, err := loadProjectMerges(r.Context(), a.store, p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
 	out := make([]ctlapi.Project, 0, len(rows))
 	for _, row := range rows {
 		if row.NodeID != p.NodeID {
 			continue
 		}
-		if row.CardKey != "" && row.ProjectKey != row.CardKey {
+		if row.CardKey != "" && row.ProjectKey != row.CardKey &&
+			resolveProjectMerge(merges, row.ProjectKey) != row.CardKey {
 			continue // 别名行由代表行代表，避免同一路径出现两次
 		}
-		out = append(out, ctlapi.Project{Key: row.ProjectKey, Path: row.Canonical, VCS: row.VCS})
+		key := row.CardKey
+		if key == "" {
+			key = row.ProjectKey
+		}
+		out = append(out, ctlapi.Project{Key: resolveProjectMerge(merges, key), Path: row.Canonical, VCS: row.VCS})
 	}
 	writeCtlData(w, out)
 }
@@ -179,7 +189,12 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
 		return
 	}
-	if project != "" && !ctlProjectKnown(rows, project) {
+	merges, err := loadProjectMerges(r.Context(), a.store, p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if project != "" && !ctlProjectKnown(rows, project, merges) {
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
 		return
 	}
@@ -196,7 +211,7 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 			return
 		}
 	}
-	annotateProjectKeys(views, rows)
+	annotateProjectKeys(views, rows, merges)
 
 	tasks := make([]ctlapi.Task, 0, len(views))
 	for _, view := range views {
@@ -251,9 +266,9 @@ func ctlInWindow(at, since, until time.Time) bool {
 	return true
 }
 
-func ctlProjectKnown(rows []store.ProjectIndex, key string) bool {
+func ctlProjectKnown(rows []store.ProjectIndex, key string, merges map[string]string) bool {
 	for _, row := range rows {
-		if row.ProjectKey == key {
+		if row.ProjectKey == key || row.CardKey == key || resolveProjectMerge(merges, row.ProjectKey) == key {
 			return true
 		}
 	}

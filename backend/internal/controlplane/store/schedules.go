@@ -421,10 +421,13 @@ func (s *Store) ListScheduleRunsFor(ctx context.Context, scheduleID string, limi
 }
 
 // ListProjectIndexByKey 返回见过某个项目的全部节点索引，最新出现的排在前面。
+//
+// 手动合并的项目把源节点行留在 project_key=源 key、card_key=目标 key；
+// 目标项目的查询必须同时命中卡片别名，否则计划会漏掉源节点。
 func (s *Store) ListProjectIndexByKey(ctx context.Context, projectKey string) ([]ProjectIndex, error) {
 	rows := make([]ProjectIndex, 0)
 	if err := s.db.WithContext(ctx).
-		Where("project_key = ?", projectKey).
+		Where("project_key = ? OR card_key = ?", projectKey, projectKey).
 		Order("last_seen DESC, node_id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list project index %q: %w", projectKey, err)

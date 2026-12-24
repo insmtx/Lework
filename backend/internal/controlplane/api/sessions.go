@@ -88,7 +88,7 @@ type sessionView struct {
 
 // annotateProjectKeys 用项目索引给会话补 project_key；无法解析的会话留空，
 // 由客户端旧逻辑兜底。
-func annotateProjectKeys(sessions []sessionView, rows []store.ProjectIndex) {
+func annotateProjectKeys(sessions []sessionView, rows []store.ProjectIndex, merges map[string]string) {
 	alias := buildProjectAlias(nil, nil, rows)
 	for i := range sessions {
 		key, ok := alias.keyFor(sessionRecord{
@@ -96,7 +96,7 @@ func annotateProjectKeys(sessions []sessionView, rows []store.ProjectIndex) {
 			Directory: sessions[i].Directory,
 		})
 		if ok {
-			sessions[i].ProjectKey = key
+			sessions[i].ProjectKey = resolveProjectMerge(merges, key)
 		}
 	}
 }
@@ -234,7 +234,8 @@ func (a *API) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rows, err := a.store.ListProjectIndexByNode(r.Context(), nodeID); err == nil {
-		annotateProjectKeys(sessions, rows)
+		merges, _ := loadProjectMerges(r.Context(), a.store, a.principal(r).UserID)
+		annotateProjectKeys(sessions, rows, merges)
 	}
 	writeJSON(w, http.StatusOK, sessions)
 }

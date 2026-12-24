@@ -50,6 +50,59 @@ func TestListProjectsMergesSameIDAcrossNodes(t *testing.T) {
 	}
 }
 
+// TestListProjectsAppliesProjectMergePreference 固化手动合并：两个节点上的
+// 不同 projectID 按偏好归到同一张项目卡，并把源索引行的 card_key 指向目标卡。
+func TestListProjectsAppliesProjectMergePreference(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	win, winAgent, winConn := env.addNode("node-win")
+	_, linuxAgent, linuxConn := env.addNode("node-linux")
+	if err := env.store.SetPreference(context.Background(), "project.merge.src-win", "dst-linux"); err != nil {
+		t.Fatalf("set merge preference: %v", err)
+	}
+
+	replyProjectListAndSessions(t, winAgent, winConn,
+		`[{"id":"src-win","canonical":"C:\\Work\\repo"}]`,
+		`[{"id":"s1","projectID":"src-win","directory":"C:\\Work\\repo","title":"Win","updatedAt":"2026-12-05T08:00:00Z"}]`)
+	replyProjectListAndSessions(t, linuxAgent, linuxConn,
+		`[{"id":"dst-linux","canonical":"/w/repo","vcs":"git"}]`,
+		`[{"id":"s2","projectID":"dst-linux","directory":"/w/repo","title":"Linux","updatedAt":"2026-12-05T09:00:00Z"}]`)
+
+	rec := env.do(http.MethodGet, "/api/projects", "")
+	requireStatus(t, rec, http.StatusOK)
+	body := decodeBody[projectListResponse](t, rec)
+	if len(body.Projects) != 1 {
+		t.Fatalf("projects = %#v, want one merged card", body.Projects)
+	}
+	project := body.Projects[0]
+	if project.Key != "dst-linux" || len(project.Nodes) != 2 {
+		t.Fatalf("project = %#v, want dst-linux with both nodes", project)
+	}
+	if project.Activity == nil || project.Activity.SessionCount != 2 || project.Activity.RecentTitle != "Linux" {
+		t.Fatalf("activity = %#v, want sessions from both nodes", project.Activity)
+	}
+
+	rows, err := env.store.ListProjectIndexByNode(context.Background(), win.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ProjectKey != "src-win" || rows[0].CardKey != "dst-linux" {
+		t.Fatalf("source index rows = %#v, want card_key dst-linux", rows)
+	}
+}
+
+func TestResolveProjectMerge(t *testing.T) {
+	merges := map[string]string{"a": "b", "b": "c", "x": "y", "y": "x"}
+	if got := resolveProjectMerge(merges, "a"); got != "c" {
+		t.Fatalf("chain = %q, want c", got)
+	}
+	if got := resolveProjectMerge(merges, "x"); got != "x" {
+		t.Fatalf("cycle = %q, want x", got)
+	}
+	if got := resolveProjectMerge(merges, "none"); got != "none" {
+		t.Fatalf("unmapped = %q, want none", got)
+	}
+}
+
 func TestListProjectsSeparatesGlobalSentinel(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	_, agent, conn := env.addNode("node-a")

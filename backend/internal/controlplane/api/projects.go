@@ -539,6 +539,11 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
+	merges, err := loadProjectMerges(ctx, a.store, principal.UserID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
 
 	type nodeResult struct {
 		node        nodeView
@@ -597,8 +602,9 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		seenNode[result.node.ID] = true
 		for _, project := range result.projects {
-			key := projectKeyOf(project.ID, project.Canonical)
-			addProjectNode(aggregated, key, project, result.node.ID, true, result.node.LastSeen)
+			rawKey := projectKeyOf(project.ID, project.Canonical)
+			key := resolveProjectMerge(merges, rawKey)
+			addProjectNode(aggregated, key, project, result.node.ID, true, result.node.LastSeen, key == rawKey)
 		}
 		for _, raw := range result.rawProjects {
 			key := projectKeyOf(raw.ID, raw.Canonical)
@@ -608,11 +614,12 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 				ProjectID:  raw.ID,
 				Canonical:  raw.Canonical,
 				VCS:        raw.VCS,
-				CardKey:    result.cardKeys[key],
+				CardKey:    resolveProjectMerge(merges, result.cardKeys[key]),
 				LastSeen:   now,
 			})
 		}
 		for cardKey, activity := range result.activity {
+			cardKey = resolveProjectMerge(merges, cardKey)
 			if view, ok := aggregated[cardKey]; ok {
 				addProjectActivity(view, activity)
 				continue
@@ -626,7 +633,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 				ID:        row.ProjectID,
 				Canonical: row.Canonical,
 				VCS:       row.VCS,
-			}, result.node.ID, true, row.LastSeen)
+			}, result.node.ID, true, row.LastSeen, row.ProjectKey == cardKey)
 			if view, ok := aggregated[cardKey]; ok {
 				addProjectActivity(view, activity)
 			}
@@ -647,7 +654,8 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		if seenNode[row.NodeID] {
 			continue
 		}
-		if row.CardKey != "" && row.ProjectKey != row.CardKey {
+		if row.CardKey != "" && row.ProjectKey != row.CardKey &&
+			resolveProjectMerge(merges, row.ProjectKey) != row.CardKey {
 			continue // 别名行由代表行代表，不能在离线兜底里重复出卡
 		}
 		key := row.CardKey
@@ -655,6 +663,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			// 改造前的索引行没有代表卡：沿用按 project key 出卡的旧语义。
 			key = row.ProjectKey
 		}
+		key = resolveProjectMerge(merges, key)
 		dirKey := row.Canonical
 		if dirKey == "" {
 			dirKey = key
@@ -668,7 +677,7 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			ID:        row.ProjectID,
 			Canonical: row.Canonical,
 			VCS:       row.VCS,
-		}, row.NodeID, online[row.NodeID], row.LastSeen)
+		}, row.NodeID, online[row.NodeID], row.LastSeen, row.ProjectKey == key)
 	}
 
 	for _, pref := range prefs {
@@ -704,6 +713,7 @@ func addProjectNode(
 	nodeID string,
 	online bool,
 	lastSeen time.Time,
+	preferIdentity bool,
 ) {
 	view, ok := aggregated[key]
 	if !ok {
@@ -715,6 +725,10 @@ func addProjectNode(
 			Nodes:     make([]projectNodeView, 0, 2),
 		}
 		aggregated[key] = view
+	} else if preferIdentity {
+		view.ID = project.ID
+		view.Canonical = project.Canonical
+		view.VCS = project.VCS
 	}
 	if lastSeen.After(view.LastSeen) {
 		view.LastSeen = lastSeen
