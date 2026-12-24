@@ -14,7 +14,6 @@ import {
 	ChevronRight,
 	FolderGit2,
 	MessageSquare,
-	MessagesSquare,
 	Network,
 	RefreshCcw,
 	Server,
@@ -50,7 +49,6 @@ const primaryNav: NavItem[] = [
 ];
 
 const secondaryNav: NavItem[] = [
-	{ route: "console", label: "会话", icon: <MessagesSquare className="size-5" /> },
 	{ route: "schedules", label: "定时任务", icon: <CalendarClock className="size-5" /> },
 	{ route: "nodes", label: "我的电脑", icon: <Server className="size-5" /> },
 	{ route: "pending", label: "待处理", icon: <ShieldCheck className="size-5" /> },
@@ -317,23 +315,7 @@ export function LeftRail({
 							</button>
 						))}
 					</div>
-					<div className="mt-2 space-y-1 border-t border-[var(--lework-sidebar-border)] pt-2">
-						<button
-							type="button"
-							onClick={() => setSecondaryOpen((open) => !open)}
-							aria-expanded={secondaryOpen}
-							aria-controls="left-rail-secondary-nav"
-							className="lework-nav-item"
-						>
-							<span className="lework-nav-icon">
-								{secondaryOpen ? (
-									<ChevronDown className="size-5" />
-								) : (
-									<ChevronRight className="size-5" />
-								)}
-							</span>
-							<span className="flex-1 truncate font-medium">{secondaryOpen ? "收起" : "展开"}</span>
-						</button>
+					<div className="mt-2 space-y-1 pt-1">
 						{secondaryOpen ? (
 							<div id="left-rail-secondary-nav" className="space-y-1">
 								{secondaryNav.map((item) => (
@@ -353,6 +335,24 @@ export function LeftRail({
 								))}
 							</div>
 						) : null}
+						<button
+							type="button"
+							onClick={() => setSecondaryOpen((open) => !open)}
+							aria-expanded={secondaryOpen}
+							aria-controls="left-rail-secondary-nav"
+							className="group flex w-full items-center gap-2 py-1 text-xs text-[var(--lework-text-subtle)] transition-colors hover:text-[var(--lework-text-strong)]"
+						>
+							<span aria-hidden="true" className="h-px flex-1 bg-[var(--lework-sidebar-border)]" />
+							<span className="flex items-center gap-1 rounded-full px-2 py-0.5 font-medium transition-colors group-hover:bg-[color-mix(in_srgb,var(--lework-text)_8%,transparent)]">
+								{secondaryOpen ? "收起" : "展开"}
+								{secondaryOpen ? (
+									<ChevronDown aria-hidden="true" className="size-3.5" />
+								) : (
+									<ChevronRight aria-hidden="true" className="size-3.5" />
+								)}
+							</span>
+							<span aria-hidden="true" className="h-px flex-1 bg-[var(--lework-sidebar-border)]" />
+						</button>
 					</div>
 				</nav>
 				<div ref={slotRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" />

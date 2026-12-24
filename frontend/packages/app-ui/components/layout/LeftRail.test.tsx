@@ -42,7 +42,7 @@ describe("LeftRail", () => {
 		for (const label of ["新任务", "项目", "使用量", "设置"]) {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		}
-		for (const label of ["会话", "定时任务", "我的电脑", "待处理"]) {
+		for (const label of ["定时任务", "我的电脑", "待处理"]) {
 			expect(screen.queryByText(label)).not.toBeInTheDocument();
 		}
 	});
@@ -58,10 +58,25 @@ describe("LeftRail", () => {
 			.getAllByRole("button")
 			.map((button) => button.textContent?.trim() ?? "")
 			.filter((label) =>
-				["新任务", "项目", "使用量", "会话", "定时任务", "我的电脑", "待处理"].includes(label),
+				["新任务", "项目", "使用量", "定时任务", "我的电脑", "待处理"].includes(label),
 			);
 
-		expect(labels).toEqual(["新任务", "项目", "使用量", "会话", "定时任务", "我的电脑", "待处理"]);
+		expect(labels).toEqual(["新任务", "项目", "使用量", "定时任务", "我的电脑", "待处理"]);
+	});
+
+	it("展开后收起按钮跟在次级入口末尾", () => {
+		renderRail();
+
+		fireEvent.click(screen.getByRole("button", { name: "展开" }));
+
+		const buttons = screen.getAllByRole("button");
+		const pending = buttons.find((button) => button.textContent?.trim() === "待处理");
+		const collapse = buttons.find((button) => button.textContent?.trim() === "收起");
+		expect(pending).toBeDefined();
+		expect(collapse).toBeDefined();
+		expect(
+			pending!.compareDocumentPosition(collapse!) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 	});
 
 	it("当前路由属于次级入口时自动展开", () => {
@@ -75,9 +90,9 @@ describe("LeftRail", () => {
 		renderRail();
 
 		fireEvent.click(screen.getByRole("button", { name: "展开" }));
-		fireEvent.click(screen.getByText("会话"));
+		fireEvent.click(screen.getByText("定时任务"));
 
-		expect(goToRoute).toHaveBeenCalledWith("console");
+		expect(goToRoute).toHaveBeenCalledWith("schedules");
 	});
 
 	it("keeps model management inside the nodes entry", () => {
@@ -86,10 +101,10 @@ describe("LeftRail", () => {
 		expect(screen.queryByText("模型管理")).not.toBeInTheDocument();
 	});
 
-	it("控制台路径只高亮会话入口", () => {
+	it("不显示会话菜单入口", () => {
 		renderRail("/workspaces/console");
 
-		expect(screen.getByText("会话").closest("button")).toHaveAttribute("aria-current", "page");
+		expect(screen.queryByText("会话")).not.toBeInTheDocument();
 		expect(screen.getByText("项目").closest("button")).not.toHaveAttribute("aria-current");
 	});
 
