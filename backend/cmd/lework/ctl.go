@@ -126,9 +126,11 @@ credential are resolved in this order:
 Examples:
   lework ctl meta
   lework ctl node
+  lework ctl node list
   lework ctl project list
   lework ctl project archive demo
   lework ctl task list
+  lework ctl task list --all-nodes --date 2026-12-07
   lework ctl schedule list --project demo
   lework ctl schedule create --project demo --name 巡检 --instruction 检查 --every 2h
   lework ctl schedule run sch_1 --json`,
@@ -375,14 +377,59 @@ func runCtlMeta(cmd *cobra.Command, o *ctlOptions) error {
 }
 
 func newCtlNodeCommand(o *ctlOptions) *cobra.Command {
-	return silence(&cobra.Command{
+	cmd := silence(&cobra.Command{
 		Use:   "node",
-		Short: "Show this node",
+		Short: "Show this node or list nodes owned by this owner",
 		Args:  o.exactArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.report(cmd, runCtlNode(cmd, o))
 		},
 	})
+	cmd.AddCommand(newCtlNodeListCommand(o))
+	return cmd
+}
+
+func newCtlNodeListCommand(o *ctlOptions) *cobra.Command {
+	return silence(&cobra.Command{
+		Use:   "list",
+		Short: "List all nodes owned by this owner",
+		Args:  o.exactArgs(0),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.report(cmd, runCtlNodeList(cmd, o))
+		},
+	})
+}
+
+func runCtlNodeList(cmd *cobra.Command, o *ctlOptions) error {
+	if o.dryRun {
+		return o.printDryRun(cmd, http.MethodGet, "/api/ctl/v1/nodes", nil)
+	}
+	client, err := o.session(0)
+	if err != nil {
+		return err
+	}
+	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureNodes); err != nil {
+		return err
+	}
+	nodes, err := client.Nodes(cmd.Context())
+	if err != nil {
+		return err
+	}
+	if o.json {
+		return o.writeJSON(cmd, nodes)
+	}
+	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\t名称\t系统\tAgent\t状态\t最后心跳")
+	for _, node := range nodes {
+		lastSeen := "-"
+		if !node.LastSeen.IsZero() {
+			lastSeen = node.LastSeen.Local().Format("2006-01-02 15:04:05")
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s\t%s\t%s\n",
+			node.ID, node.Name, orDash(node.OS), orDash(node.Arch), orDash(node.AgentVersion),
+			map[bool]string{true: "在线", false: "离线"}[node.Connected], lastSeen)
+	}
+	return tw.Flush()
 }
 
 func runCtlNode(cmd *cobra.Command, o *ctlOptions) error {
@@ -516,6 +563,7 @@ func newCtlTaskCommand(o *ctlOptions) *cobra.Command {
 
 func newCtlTaskListCommand(o *ctlOptions) *cobra.Command {
 	var date, project string
+	var allNodes bool
 	cmd := silence(&cobra.Command{
 		Use:   "list",
 		Short: "List tasks with activity on a day (default today)",
@@ -524,18 +572,22 @@ func newCtlTaskListCommand(o *ctlOptions) *cobra.Command {
 Days are interpreted in the timezone of the machine running this command; the
 control plane only receives an absolute window (since inclusive, until exclusive).
 A task is included when its last update falls inside the window, so sessions
-started yesterday and continued today also show up.`,
+started yesterday and continued today also show up.
+
+With --all-nodes, tasks from all nodes owned by this owner are merged and each
+task carries node_id. Offline nodes are skipped when other nodes answer.`,
 		Args: o.exactArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return o.report(cmd, runCtlTaskList(cmd, o, date, project))
+			return o.report(cmd, runCtlTaskList(cmd, o, date, project, allNodes))
 		},
 	})
 	cmd.Flags().StringVar(&date, "date", "", "day in YYYY-MM-DD (default today, local timezone)")
 	cmd.Flags().StringVar(&project, "project", "", "only tasks for this project key")
+	cmd.Flags().BoolVar(&allNodes, "all-nodes", false, "aggregate tasks from all nodes owned by this owner")
 	return cmd
 }
 
-func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) error {
+func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string, allNodes bool) error {
 	now := time.Now()
 	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	if date != "" {
@@ -553,6 +605,9 @@ func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) err
 	if project != "" {
 		query.Set("project", project)
 	}
+	if allNodes {
+		query.Set("all_nodes", "true")
+	}
 	path := "/api/ctl/v1/tasks?" + query.Encode()
 	if o.dryRun {
 		return o.printDryRun(cmd, http.MethodGet, path, nil)
@@ -561,10 +616,14 @@ func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) err
 	if err != nil {
 		return err
 	}
-	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureTasks); err != nil {
+	required := []string{ctlapi.FeatureTasks}
+	if allNodes {
+		required = append(required, ctlapi.FeatureNodes)
+	}
+	if err := ensureMeta(cmd.Context(), client, required...); err != nil {
 		return err
 	}
-	tasks, err := client.ListTasks(cmd.Context(), since, until, project)
+	tasks, err := client.ListTasks(cmd.Context(), since, until, project, allNodes)
 	if err != nil {
 		return err
 	}
@@ -572,7 +631,11 @@ func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) err
 		return o.writeJSON(cmd, tasks)
 	}
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "时间\t项目\t状态\t标题")
+	if allNodes {
+		fmt.Fprintln(tw, "节点\t时间\t项目\t状态\t标题")
+	} else {
+		fmt.Fprintln(tw, "时间\t项目\t状态\t标题")
+	}
 	for _, task := range tasks {
 		title := task.Title
 		if !task.CreatedAt.IsZero() && !task.CreatedAt.Before(since) && task.CreatedAt.Before(until) {
@@ -582,8 +645,13 @@ func runCtlTaskList(cmd *cobra.Command, o *ctlOptions, date, project string) err
 		if outcome == "" {
 			outcome = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
-			task.UpdatedAt.Local().Format("15:04"), task.ProjectKey, outcome, title)
+		if allNodes {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+				orDash(task.NodeID), task.UpdatedAt.Local().Format("15:04"), task.ProjectKey, outcome, title)
+		} else {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
+				task.UpdatedAt.Local().Format("15:04"), task.ProjectKey, outcome, title)
+		}
 	}
 	return tw.Flush()
 }

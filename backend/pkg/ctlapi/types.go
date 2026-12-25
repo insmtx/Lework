@@ -20,6 +20,7 @@ const (
 	FeatureRuns           = "runs"
 	FeatureOutput         = "output"
 	FeatureTasks          = "tasks"
+	FeatureNodes          = "nodes"
 )
 
 const (
@@ -134,6 +135,7 @@ type ScheduleOutput struct {
 // 不一致时把日期算错。
 type Task struct {
 	ID         string    `json:"id"`
+	NodeID     string    `json:"node_id,omitempty"`
 	Title      string    `json:"title"`
 	ProjectKey string    `json:"project_key,omitempty"`
 	Directory  string    `json:"directory,omitempty"`

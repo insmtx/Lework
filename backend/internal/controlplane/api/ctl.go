@@ -40,6 +40,7 @@ var ctlFeatures = []string{
 	ctlapi.FeatureRuns,
 	ctlapi.FeatureOutput,
 	ctlapi.FeatureTasks,
+	ctlapi.FeatureNodes,
 }
 
 // RegisterCtl 挂载节点凭证认证的 ctl 路由。
@@ -49,6 +50,7 @@ var ctlFeatures = []string{
 func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ctl/v1/meta", a.ctl(a.handleCtlMeta))
 	mux.HandleFunc("GET /api/ctl/v1/node", a.ctl(a.handleCtlNode))
+	mux.HandleFunc("GET /api/ctl/v1/nodes", a.ctl(a.handleCtlNodes))
 	mux.HandleFunc("GET /api/ctl/v1/projects", a.ctl(a.handleCtlProjects))
 	mux.HandleFunc("PUT /api/ctl/v1/projects/{key}/archived", a.ctl(a.handleCtlProjectArchived))
 	mux.HandleFunc("GET /api/ctl/v1/tasks", a.ctl(a.handleCtlTasks))
@@ -121,15 +123,37 @@ func (a *API) handleCtlNode(w http.ResponseWriter, r *http.Request, p authz.Prin
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "node not found")
 		return
 	}
-	writeCtlData(w, ctlapi.Node{
+	writeCtlData(w, ctlNodeOf(rec, a.nodeConnected(rec)))
+}
+
+// handleCtlNodes 列出 owner 账号名下的全部节点；只返回公开元数据，不含凭证。
+func (a *API) handleCtlNodes(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlNodeRead) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	records, err := a.store.ListNodesForUser(r.Context(), p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	out := make([]ctlapi.Node, 0, len(records))
+	for _, rec := range records {
+		out = append(out, ctlNodeOf(rec, a.nodeConnected(rec)))
+	}
+	writeCtlData(w, out)
+}
+
+func ctlNodeOf(rec store.Node, connected bool) ctlapi.Node {
+	return ctlapi.Node{
 		ID:           rec.ID,
 		Name:         rec.Name,
 		OS:           rec.OS,
 		Arch:         rec.Arch,
 		AgentVersion: rec.AgentVersion,
-		Connected:    a.nodeConnected(rec),
+		Connected:    connected,
 		LastSeen:     rec.LastSeen,
-	})
+	}
 }
 
 // handleCtlProjects 只返回本节点索引里的项目；索引不按节点分区，过滤在这里做。
@@ -231,7 +255,8 @@ func (a *API) handleCtlProjectArchived(w http.ResponseWriter, r *http.Request, p
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleCtlTasks 列出本节点在时间窗内更新过的顶层会话。
+// handleCtlTasks 列出本节点（all_nodes=true 时为 owner 名下全部节点）在时间窗内
+// 更新过的顶层会话。
 //
 // 时间窗用绝对时间（RFC3339），由调用方按自己的时区算好「今天」；控制面不做
 // 时区推断，否则跨时区的 CLI 会拿到偏移一天的列表。
@@ -251,12 +276,42 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "until must be RFC3339")
 		return
 	}
+	allNodes := false
+	if raw := strings.TrimSpace(query.Get("all_nodes")); raw != "" {
+		allNodes, err = strconv.ParseBool(raw)
+		if err != nil {
+			writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "all_nodes must be a boolean")
+			return
+		}
+	}
 
 	project := strings.TrimSpace(query.Get("project"))
-	rows, err := a.store.ListProjectIndexByNode(r.Context(), p.NodeID)
-	if err != nil {
-		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
-		return
+	nodeIDs := []string{p.NodeID}
+	if allNodes {
+		nodes, err := a.store.ListNodesForUser(r.Context(), p.UserID)
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		nodeIDs = make([]string, 0, len(nodes))
+		for _, rec := range nodes {
+			nodeIDs = append(nodeIDs, rec.ID)
+		}
+	}
+	type taskNode struct {
+		id   string
+		rows []store.ProjectIndex
+	}
+	targets := make([]taskNode, 0, len(nodeIDs))
+	var allRows []store.ProjectIndex
+	for _, id := range nodeIDs {
+		rows, err := a.store.ListProjectIndexByNode(r.Context(), id)
+		if err != nil {
+			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+			return
+		}
+		targets = append(targets, taskNode{id: id, rows: rows})
+		allRows = append(allRows, rows...)
 	}
 	merges, err := loadProjectMerges(r.Context(), a.store, p.UserID)
 	if err != nil {
@@ -269,52 +324,65 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 		return
 	}
 	archived := projectpref.ArchivedSet(prefs, merges)
-	if project != "" && !ctlProjectKnown(rows, project, merges) {
+	if project != "" && !ctlProjectKnown(allRows, project, merges) {
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
 		return
 	}
 
-	result, err := a.callAgent(r.Context(), p.NodeID, "session.list", sessionListParams{})
-	if err != nil {
-		writeCtlAgentError(w, err)
+	tasks := make([]ctlapi.Task, 0)
+	succeeded := 0
+	var lastErr error
+	for _, target := range targets {
+		result, err := a.callAgent(r.Context(), target.id, "session.list", sessionListParams{})
+		if err != nil {
+			if !allNodes {
+				writeCtlAgentError(w, err)
+				return
+			}
+			lastErr = err
+			continue
+		}
+		var views []sessionView
+		if len(result) > 0 && string(result) != "null" {
+			if err := json.Unmarshal(result, &views); err != nil {
+				writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+				return
+			}
+		}
+		succeeded++
+		annotateProjectKeys(views, target.rows, merges)
+		for _, view := range views {
+			if view.ParentID != "" {
+				continue // 子代理会话属于父任务内部执行，不是独立任务
+			}
+			if project != "" && view.ProjectKey != project {
+				continue
+			}
+			if project == "" && projectpref.IsArchived(archived, merges, view.ProjectKey) {
+				continue // 日常任务列表隐藏归档项目；显式按项目查询仍可参考
+			}
+			updated, _ := time.Parse(time.RFC3339, view.UpdatedAt)
+			if !ctlInWindow(updated, since, until) {
+				continue
+			}
+			created, _ := time.Parse(time.RFC3339, view.CreatedAt)
+			tasks = append(tasks, ctlapi.Task{
+				ID:         view.ID,
+				NodeID:     target.id,
+				Title:      view.Title,
+				ProjectKey: view.ProjectKey,
+				Directory:  view.Directory,
+				Engine:     view.Engine,
+				Outcome:    view.Outcome,
+				Running:    view.Running,
+				CreatedAt:  created,
+				UpdatedAt:  updated,
+			})
+		}
+	}
+	if allNodes && len(targets) > 0 && succeeded == 0 && lastErr != nil {
+		writeCtlAgentError(w, lastErr)
 		return
-	}
-	var views []sessionView
-	if len(result) > 0 && string(result) != "null" {
-		if err := json.Unmarshal(result, &views); err != nil {
-			writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
-			return
-		}
-	}
-	annotateProjectKeys(views, rows, merges)
-
-	tasks := make([]ctlapi.Task, 0, len(views))
-	for _, view := range views {
-		if view.ParentID != "" {
-			continue // 子代理会话属于父任务内部执行，不是独立任务
-		}
-		if project != "" && view.ProjectKey != project {
-			continue
-		}
-		if project == "" && projectpref.IsArchived(archived, merges, view.ProjectKey) {
-			continue // 日常任务列表隐藏归档项目；显式按项目查询仍可参考
-		}
-		updated, _ := time.Parse(time.RFC3339, view.UpdatedAt)
-		if !ctlInWindow(updated, since, until) {
-			continue
-		}
-		created, _ := time.Parse(time.RFC3339, view.CreatedAt)
-		tasks = append(tasks, ctlapi.Task{
-			ID:         view.ID,
-			Title:      view.Title,
-			ProjectKey: view.ProjectKey,
-			Directory:  view.Directory,
-			Engine:     view.Engine,
-			Outcome:    view.Outcome,
-			Running:    view.Running,
-			CreatedAt:  created,
-			UpdatedAt:  updated,
-		})
 	}
 	sort.SliceStable(tasks, func(i, j int) bool {
 		if tasks[i].UpdatedAt.IsZero() != tasks[j].UpdatedAt.IsZero() {

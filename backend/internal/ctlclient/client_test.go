@@ -121,14 +121,15 @@ func TestClientListTasksBuildsTimeWindow(t *testing.T) {
 	since := time.Date(2026, 12, 7, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
 	until := since.Add(24 * time.Hour)
 	c := ctlclient.New(srv.URL, "secret")
-	tasks, err := c.ListTasks(context.Background(), since, until, "p1")
+	tasks, err := c.ListTasks(context.Background(), since, until, "p1", true)
 	if err != nil {
 		t.Fatalf("ListTasks: %v", err)
 	}
 	if gotPath != "/api/ctl/v1/tasks" {
 		t.Fatalf("path = %q", gotPath)
 	}
-	if !strings.Contains(gotQuery, "project=p1") || !strings.Contains(gotQuery, "since=") || !strings.Contains(gotQuery, "until=") {
+	if !strings.Contains(gotQuery, "project=p1") || !strings.Contains(gotQuery, "since=") ||
+		!strings.Contains(gotQuery, "until=") || !strings.Contains(gotQuery, "all_nodes=true") {
 		t.Fatalf("query = %q", gotQuery)
 	}
 	if len(tasks) != 1 || tasks[0].Title != "日报" {

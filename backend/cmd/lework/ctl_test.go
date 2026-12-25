@@ -324,6 +324,65 @@ func TestCtlTaskListSendsLocalDayWindow(t *testing.T) {
 	}
 }
 
+func TestCtlTaskListAllNodesSendsFlag(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["tasks","nodes"]}}`))
+		case "/api/ctl/v1/tasks":
+			gotQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"data":[{"id":"ses_1","node_id":"n2","title":"日报","updated_at":"2026-12-07T19:24:31+08:00"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"task", "list", "--all-nodes", "--date", "2026-12-07",
+		"--server", srv.URL, "--credential", writeTempCredential(t, "secret"), "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(gotQuery, "all_nodes=true") {
+		t.Fatalf("query = %q, want all_nodes=true", gotQuery)
+	}
+	if !strings.Contains(out.String(), `"node_id":"n2"`) {
+		t.Fatalf("output = %s", out.String())
+	}
+}
+
+func TestCtlNodeListReturnsOwnerNodes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["nodes"]}}`))
+		case "/api/ctl/v1/nodes":
+			_, _ = w.Write([]byte(`{"data":[{"id":"n1","name":"笔记本","connected":true},{"id":"n2","name":"台式机","connected":false}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newCtlCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"node", "list", "--server", srv.URL,
+		"--credential", writeTempCredential(t, "secret"), "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(out.String(), `"id":"n1"`) || !strings.Contains(out.String(), `"id":"n2"`) {
+		t.Fatalf("output = %s", out.String())
+	}
+}
+
 func TestCtlTaskListRejectsBadDate(t *testing.T) {
 	cmd := newCtlCommand()
 	cmd.SetOut(io.Discard)

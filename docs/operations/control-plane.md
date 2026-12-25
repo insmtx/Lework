@@ -429,11 +429,11 @@ lework opencode /home/me/projects
 `node.credential`，服务端只接受这类凭证访问 `/api/ctl/v1/**`；浏览器
 `/api/**` 的认证顺序不变。
 
-作用域固定为「本节点 + owner 名下」：可以读节点、项目、本节点任务列表与计划，
-可以增删改本节点
+作用域固定为「本节点 + owner 名下」：可以读本节点、项目、本节点任务列表与计划，
+也可以只读列出 owner 名下全部节点并按其任务做跨节点日期汇总；可以增删改本节点
 上的计划并立即执行，可以读取本节点上计划运行的最终回复；不能认领/删除节点、
-不能管理设备或偏好、不能看其他节点的计划或会话内容。凭证无效返回
-`unauthenticated`，节点未归属账号返回 `node_unclaimed`，两者退出码都是 3。
+不能管理设备或偏好、不能用节点凭证管理其他节点、不能看其他节点的计划或会话正文。
+凭证无效返回 `unauthenticated`，节点未归属账号返回 `node_unclaimed`，两者退出码都是 3。
 
 服务端地址解析顺序 `--server` > `LEWORK_SERVER` > agent 发布的
 `$XDG_STATE_HOME/lework/control-plane.json`（裸 `lework` 组合启动也会发布）。
@@ -446,9 +446,11 @@ secret，不能走明文 HTTP。
 ```bash
 lework ctl meta                       # API 版本、节点、owner、能力
 lework ctl node
+lework ctl node list                  # owner 名下全部节点（只读）
 lework ctl project list
 lework ctl task list                  # 本节点今天跑过的任务（OpenCode/Codex 会话）
 lework ctl task list --date 2026-12-06
+lework ctl task list --all-nodes --date 2026-12-06  # 汇总 owner 名下所有节点/项目
 lework ctl task list --project KEY --json
 lework ctl schedule list --project demo
 lework ctl schedule get sch_1
@@ -467,7 +469,8 @@ lework ctl schedule delete sch_1
 多次运行可能复用同一会话，也有很多会话由人直接在 OpenCode 里发起。默认取本机
 时区的今天，按会话最后更新时间落在当天判断（昨天创建、今天继续的也算），标题前
 标 `新` 的是当天创建的。时间窗以绝对时间发给控制面（`since` 含、`until` 不含），
-所以节点与控制面时区不同也不会错位。
+所以节点与控制面时区不同也不会错位。`--all-nodes` 会合并 owner 名下各节点的任务，
+每条任务带 `node_id`；个别节点离线时跳过它继续返回其余节点，全部不可达才报错。
 
 日报/周报这类场景可以只用 CLI 校验与取件：`schedule runs` 核对是否按点触发、
 是否 `skipped`/`failed`，`schedule output` 打印该次运行所用会话的最后一条助手回复

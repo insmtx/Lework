@@ -206,6 +206,15 @@ func (c *Client) Node(ctx context.Context) (ctlapi.Node, error) {
 	return node, nil
 }
 
+// Nodes 列出 owner 名下的全部节点。
+func (c *Client) Nodes(ctx context.Context) ([]ctlapi.Node, error) {
+	var nodes []ctlapi.Node
+	if err := c.do(ctx, http.MethodGet, "/api/ctl/v1/nodes", nil, &nodes); err != nil {
+		return nil, err
+	}
+	return nodes, nil
+}
+
 func (c *Client) Projects(ctx context.Context) ([]ctlapi.Project, error) {
 	var projects []ctlapi.Project
 	if err := c.do(ctx, http.MethodGet, "/api/ctl/v1/projects", nil, &projects); err != nil {
@@ -269,7 +278,8 @@ func (c *Client) RunSchedule(ctx context.Context, id string) (ctlapi.Run, error)
 }
 
 // ListTasks 读取本节点在时间窗内更新过的任务；零值时间表示该端不加限制。
-func (c *Client) ListTasks(ctx context.Context, since, until time.Time, project string) ([]ctlapi.Task, error) {
+// allNodes 为 true 时由服务端汇总 owner 名下全部节点。
+func (c *Client) ListTasks(ctx context.Context, since, until time.Time, project string, allNodes bool) ([]ctlapi.Task, error) {
 	query := url.Values{}
 	if !since.IsZero() {
 		query.Set("since", since.Format(time.RFC3339))
@@ -279,6 +289,9 @@ func (c *Client) ListTasks(ctx context.Context, since, until time.Time, project 
 	}
 	if project != "" {
 		query.Set("project", project)
+	}
+	if allNodes {
+		query.Set("all_nodes", "true")
 	}
 	path := "/api/ctl/v1/tasks"
 	if encoded := query.Encode(); encoded != "" {

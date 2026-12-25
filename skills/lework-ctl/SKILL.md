@@ -1,7 +1,7 @@
 ---
 name: lework-ctl
 version: 0.3.0
-description: "Use when driving the lework control plane from a node shell with `lework ctl`: inspect this node, its projects, and today's OpenCode tasks; create/list/update/delete/run scheduled OpenCode tasks (定时任务, 巡检, 日报/周报); and read run history or a run's final report text. Covers cadence syntax, --json envelope, exit codes, and destructive-operation safety."
+description: "Use when driving the lework control plane from a node shell with `lework ctl`: inspect this node, owner nodes, projects, and today's OpenCode tasks (including read-only cross-node daily summaries); create/list/update/delete/run scheduled OpenCode tasks (定时任务, 巡检, 日报/周报); and read run history or a run's final report text. Covers cadence syntax, --json envelope, exit codes, and destructive-operation safety."
 metadata:
   requires:
     bins: ["lework"]
@@ -9,15 +9,16 @@ metadata:
 
 # lework ctl
 
-`lework ctl` 以**本节点身份**调用控制面 `/api/ctl/v1`：只能看到本节点的项目，只能管理自己 owner 名下的计划任务。计划任务到点后把 `instruction` 发给该节点上的 OpenCode 执行。
+`lework ctl` 以**本节点身份**调用控制面 `/api/ctl/v1`：只能操作本节点的项目与计划，只能管理自己 owner 名下的计划任务；可以只读列出 owner 名下全部节点并按日期跨节点汇总任务。计划任务到点后把 `instruction` 发给该节点上的 OpenCode 执行。
 
 ## 何时使用
 
 - 用户说"每天 9 点 / 每隔两小时 / 每周一三五 … 让 OpenCode 做某事"→ `schedule create`
 - 查看本节点、本节点项目、已有计划 → `meta` / `node` / `project list` / `schedule list`
-- 查看今天或某一天跑过哪些任务（哪些 OpenCode 会话有活动）→ `task list`
+- 列出 owner 名下所有节点 → `node list`
+- 查看今天或某一天跑过哪些任务（哪些 OpenCode 会话有活动）→ `task list`；跨节点/跨项目汇总加 `--all-nodes`
 - 修改、停用、立即试跑、删除计划 → `schedule update|run|delete`
-- 不要用它做：节点认领/改名/删除、其他节点的资源、会话消息正文浏览、账号或偏好设置（服务端会 `forbidden`/`not_found`）
+- 不要用它做：节点认领/改名/删除、其他节点的写操作或管理、会话消息正文浏览、账号或偏好设置（服务端会 `forbidden`/`not_found`）
 
 ## 前提
 
@@ -39,8 +40,9 @@ metadata:
 ```
 lework ctl meta                          # API 版本、node_id、owner、scopes、features、warnings
 lework ctl node                          # 本节点：ID/名称/系统/agent 版本/在线/最后心跳
+lework ctl node list                     # owner 名下全部节点（只读，含在线状态）
 lework ctl project list                  # 本节点项目：KEY、路径、VCS
-lework ctl task list [--date 2026-12-06] [--project KEY]  # 某天有活动的任务（默认今天）
+lework ctl task list [--date 2026-12-06] [--project KEY] [--all-nodes]  # 某天有活动的任务（默认今天）
 lework ctl schedule list [--project KEY]
 lework ctl schedule get ID
 lework ctl schedule create --project KEY --name NAME --instruction TEXT
@@ -100,6 +102,10 @@ lework ctl schedule create --project demo --name 日报 \
 lework ctl task list
 lework ctl task list --json | jq -r '.data[] | [.updated_at, .project_key, .outcome, .title] | @tsv'
 
+# 汇总 owner 名下所有节点与项目的一天
+lework ctl node list
+lework ctl task list --all-nodes --date 2026-12-07 --json | jq -r '.data[] | [.node_id, .updated_at, .project_key, .outcome, .title] | @tsv'
+
 # 核对今天是否跑过、状态与失败原因（新的在前）
 lework ctl schedule runs sch_1 --limit 7
 
@@ -133,8 +139,9 @@ lework ctl schedule output sch_1 --run 42
 - `schedule` 的 `data` 字段：`id`、`project_key`、`name`、`instruction`、`timezone`、`cadence`(`interval|daily|weekly`)、`days_of_week`、`hour`、`minute`、`interval_minutes`、`enabled`、`notify_mode`、`notify_keyword`、`next_run_at`、`last_run`（`id/trigger/status/at/node_id/session_id/error`）。
 - `schedule delete --json` 返回 `{"id":"..."}`；`schedule run --json` 返回一次 `Run`；`schedule runs --json` 返回 `Run` 数组（新的在前）。
 - `schedule output --json` 返回 `{run_id,status,at,node_id,session_id,reply}`；`reply` 保留换行与 Markdown 格式。
-- `task list --json` 返回 `Task` 数组（按 `updated_at` 倒序）：`id`、`title`、`project_key`、`directory`、`engine`、`outcome`、`running`、`created_at`、`updated_at`。任务就是顶层会话，不含子代理会话。
-- 除 `meta` 外，CLI 每次先请求 `/meta` 校验必需 features：增删改查需要 `projects`、`schedules`、`run`，`runs` 需要 `runs`，`output` 需要 `output`，`task list` 需要 `tasks`；缺失就本地报 `unsupported`，不会盲发。
+- `node list --json` 返回 `Node` 数组：`id`、`name`、`os`、`arch`、`agent_version`、`connected`、`last_seen`；不包含节点凭证。只读列出 owner 名下节点，个别节点离线不影响其余结果。
+- `task list --json` 返回 `Task` 数组（按 `updated_at` 倒序）：`id`、`node_id`、`title`、`project_key`、`directory`、`engine`、`outcome`、`running`、`created_at`、`updated_at`。任务就是顶层会话，不含子代理会话。`--all-nodes` 合并 owner 名下所有节点/项目的任务；个别节点离线时跳过，全部不可达才报 `unavailable`。
+- 除 `meta` 外，CLI 每次先请求 `/meta` 校验必需 features：增删改查需要 `projects`、`schedules`、`run`，`runs` 需要 `runs`，`output` 需要 `output`，`task list` 需要 `tasks`，`node list` 与跨节点任务需要 `nodes`；缺失就本地报 `unsupported`，不会盲发。
 
 ## 退出码
 

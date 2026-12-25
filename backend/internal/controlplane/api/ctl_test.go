@@ -219,6 +219,30 @@ func TestCtlMetaReturnsNodeAndFeatures(t *testing.T) {
 	if !slices.Contains(meta.Features, ctlapi.FeatureProjectArchive) {
 		t.Fatalf("features = %v, want %s", meta.Features, ctlapi.FeatureProjectArchive)
 	}
+	if !slices.Contains(meta.Features, ctlapi.FeatureNodes) {
+		t.Fatalf("features = %v, want %s", meta.Features, ctlapi.FeatureNodes)
+	}
+}
+
+func TestCtlNodesListsOwnerNodesOnly(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	first, raw := env.claimNodeForUser("n1", "u1")
+	second, _ := env.claimNodeForUser("n2", "u1")
+	foreign, foreignRaw := env.claimNodeForUser("foreign", "u2")
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/nodes", "")
+	requireStatus(t, resp, http.StatusOK)
+	body := resp.Body.String()
+	if strings.Contains(body, foreign.ID) || strings.Contains(body, foreignRaw) || strings.Contains(body, raw) {
+		t.Fatalf("nodes leaked foreign node or credentials: %s", body)
+	}
+	var nodes []ctlapi.Node
+	if err := json.Unmarshal(decodeCtlEnvelope(t, resp.Body.Bytes()).Data, &nodes); err != nil {
+		t.Fatalf("decode nodes: %v", err)
+	}
+	if len(nodes) != 2 || nodes[0].ID != first.ID || nodes[1].ID != second.ID {
+		t.Fatalf("nodes = %+v, want only owner's two nodes", nodes)
+	}
 }
 
 func TestCtlMetaRejectsUnclaimedNode(t *testing.T) {
@@ -579,6 +603,66 @@ func TestCtlArchivedProjectRejectsNewAndManualRun(t *testing.T) {
 	if envelope := decodeCtlEnvelope(t, run.Body.Bytes()); envelope.Error == nil || envelope.Error.Code != ctlapi.CodeProjectArchived {
 		t.Fatalf("envelope = %+v", envelope)
 	}
+}
+
+func TestCtlTasksAllNodesAggregatesOwnerNodes(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	n1, agent1, conn1, raw := env.claimNodeForUserWithAgent("n1", "u1")
+	n2, agent2, conn2, _ := env.claimNodeForUserWithAgent("n2", "u1")
+	now := time.Now()
+	foreign, err := env.store.UpsertLegacyNode(context.Background(), store.Node{Name: "foreign", LastSeen: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.AddNodeMember(context.Background(), store.NodeMember{
+		NodeID: foreign.ID, UserID: "u2", Role: store.NodeRoleOwner,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: n1.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: n2.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replyNextAgentRequest(agent1, conn1, `[
+		{"id":"task-a","title":"节点一","projectID":"p1","directory":"/w/p1","updatedAt":"2026-12-07T10:00:00Z"},
+		{"id":"task-old","title":"昨天","projectID":"p1","directory":"/w/p1","updatedAt":"2026-12-06T10:00:00Z"}
+	]`)
+	replyNextAgentRequest(agent2, conn2, `[
+		{"id":"task-b","title":"节点二","projectID":"p2","directory":"/w/p2","updatedAt":"2026-12-07T11:00:00Z"}
+	]`)
+	window := "since=2026-12-07T00:00:00%2B08:00&until=2026-12-08T00:00:00%2B08:00"
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?"+window+"&all_nodes=true", "")
+	requireStatus(t, resp, http.StatusOK)
+	var tasks []ctlapi.Task
+	if err := json.Unmarshal(decodeCtlEnvelope(t, resp.Body.Bytes()).Data, &tasks); err != nil {
+		t.Fatalf("decode tasks: %v", err)
+	}
+	if len(tasks) != 2 || tasks[0].ID != "task-b" || tasks[0].NodeID != n2.ID ||
+		tasks[1].ID != "task-a" || tasks[1].NodeID != n1.ID {
+		t.Fatalf("tasks = %+v, want both owner nodes newest first", tasks)
+	}
+
+	replyNextAgentRequest(agent1, conn1, `[
+		{"id":"task-a","title":"节点一","projectID":"p1","directory":"/w/p1","updatedAt":"2026-12-07T10:00:00Z"}
+	]`)
+	replyNextAgentRequest(agent2, conn2, `[
+		{"id":"task-b","title":"节点二","projectID":"p2","directory":"/w/p2","updatedAt":"2026-12-07T11:00:00Z"}
+	]`)
+	filtered := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?"+window+"&all_nodes=true&project=p2", "")
+	requireStatus(t, filtered, http.StatusOK)
+	tasks = nil
+	if err := json.Unmarshal(decodeCtlEnvelope(t, filtered.Body.Bytes()).Data, &tasks); err != nil {
+		t.Fatalf("decode filtered: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != "task-b" || tasks[0].NodeID != n2.ID {
+		t.Fatalf("filtered = %+v, want only p2 task", tasks)
+	}
+
+	bad := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?all_nodes=maybe", "")
+	requireStatus(t, bad, http.StatusBadRequest)
 }
 
 func TestCtlTasksRejectsBadWindowAndProject(t *testing.T) {
