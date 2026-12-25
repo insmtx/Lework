@@ -350,6 +350,34 @@ func TestTimingNormalizerExecutionTerminalClosesChildren(t *testing.T) {
 		t.Fatalf("execution failed timing = %+v, want 100..400 duration 300", execFailed)
 	}
 
+	interrupted := make(map[string]messaging.EventTiming)
+	for range 2 {
+		ev := readTimingTestEvent(t, h.out)
+		if ev.Type != timingInterruptedEventType || ev.SessionID != "s1" {
+			t.Fatalf("interrupted child event = %+v", ev)
+		}
+		timing := mustTiming(t, ev)
+		if timing.Status != messaging.TimingStatusInterrupted {
+			t.Fatalf("interrupted child status = %q, want interrupted", timing.Status)
+		}
+		if timing.CompletedAt != 0 || timing.DurationMS != 0 {
+			t.Fatalf("interrupted child fabricated completion: %+v", timing)
+		}
+		interrupted[timing.ID] = timing
+	}
+	toolInterrupted, ok := interrupted["c1"]
+	if !ok || toolInterrupted.Kind != messaging.TimingKindTool ||
+		toolInterrupted.StartedAt != 200 || toolInterrupted.Category != "shell" ||
+		toolInterrupted.Source != messaging.TimingSourceDerived {
+		t.Fatalf("interrupted tool timing = %+v, ok=%v", toolInterrupted, ok)
+	}
+	reasoningInterrupted, ok := interrupted["m1:reasoning:0"]
+	if !ok || reasoningInterrupted.Kind != messaging.TimingKindReasoning ||
+		reasoningInterrupted.ParentID != "m1" || reasoningInterrupted.StartedAt != 300 ||
+		reasoningInterrupted.Source != messaging.TimingSourceDerived {
+		t.Fatalf("interrupted reasoning timing = %+v, ok=%v", reasoningInterrupted, ok)
+	}
+
 	h.setClock(1000)
 	toolAfter := mustTiming(t, h.send(timingTestEvent("session.tool.success", "s1", map[string]any{"id": "c1"})))
 	if toolAfter.StartedAt != 0 || toolAfter.DurationMS != 0 {

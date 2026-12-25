@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,10 @@ import (
 // timingSpanWindow bounds how long an unclosed derived span may live so a lost
 // terminal event cannot leak memory across a long-lived agent process.
 const timingSpanWindow = 30 * time.Minute
+
+// timingInterruptedEventType carries synthetic interrupted timings for child
+// spans left open when an execution reaches a terminal state.
+const timingInterruptedEventType = "session.timing.interrupted"
 
 // TimingNormalizer pairs engine start/progress/end events into EventTiming
 // spans. It wraps a single EventSource so span keys stay isolated per engine and
@@ -101,11 +106,12 @@ func (n *TimingNormalizer) SubscribeEvents(ctx context.Context) (<-chan opencode
 				if !ok {
 					return
 				}
-				ev = n.normalize(ev, generation)
-				select {
-				case out <- ev:
-				case <-ctx.Done():
-					return
+				for _, normalized := range n.normalize(ev, generation) {
+					select {
+					case out <- normalized:
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}
@@ -137,18 +143,45 @@ func (n *TimingNormalizer) pruneLocked(now time.Time) {
 	}
 }
 
-func (n *TimingNormalizer) clearSessionLocked(sessionID string) {
+func (n *TimingNormalizer) interruptSessionLocked(sessionID string) []opencode.Event {
+	keys := make([]timingSpanKey, 0)
 	for key := range n.open {
 		if key.engine == n.engine && key.sessionID == sessionID {
-			delete(n.open, key)
+			keys = append(keys, key)
 		}
 	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].kind != keys[j].kind {
+			return keys[i].kind < keys[j].kind
+		}
+		return keys[i].id < keys[j].id
+	})
+	events := make([]opencode.Event, 0, len(keys))
+	for _, key := range keys {
+		span := n.open[key]
+		delete(n.open, key)
+		timing := messaging.NormalizeTiming(messaging.EventTiming{
+			Kind:      key.kind,
+			ID:        key.id,
+			ParentID:  span.parentID,
+			Category:  span.category,
+			StartedAt: span.startedAt,
+			Status:    messaging.TimingStatusInterrupted,
+			Source:    span.source,
+		})
+		events = append(events, opencode.Event{
+			Type:      timingInterruptedEventType,
+			SessionID: sessionID,
+			Timing:    &timing,
+		})
+	}
+	return events
 }
 
-func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) opencode.Event {
+func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) []opencode.Event {
 	kind, phase, status, ok := classifyTimingEvent(ev.Type)
 	if !ok {
-		return ev
+		return []opencode.Event{ev}
 	}
 
 	var payload timingEventPayload
@@ -157,7 +190,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 	}
 	timing, sessionID, ok := timingSkeleton(ev, kind, payload, ev.Timing)
 	if !ok {
-		return ev
+		return []opencode.Event{ev}
 	}
 
 	var hint messaging.EventTiming
@@ -199,7 +232,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.generation != generation {
-		return ev
+		return []opencode.Event{ev}
 	}
 	if n.open == nil {
 		n.open = make(map[timingSpanKey]timingSpan)
@@ -230,7 +263,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 		}
 		timing = messaging.NormalizeTiming(timing)
 		ev.Timing = &timing
-		return ev
+		return []opencode.Event{ev}
 	}
 
 	switch phase {
@@ -268,7 +301,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 		timing.Source = source
 		timing = messaging.NormalizeTiming(timing)
 		ev.Timing = &timing
-		return ev
+		return []opencode.Event{ev}
 
 	case timingPhaseProgress:
 		startedAt := nowMS
@@ -302,12 +335,13 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 		timing.Source = source
 		timing = messaging.NormalizeTiming(timing)
 		ev.Timing = &timing
-		return ev
+		return []opencode.Event{ev}
 
 	default:
 		delete(n.open, key)
+		var interrupted []opencode.Event
 		if kind == messaging.TimingKindExecution {
-			n.clearSessionLocked(sessionID)
+			interrupted = n.interruptSessionLocked(sessionID)
 		}
 
 		var startedAt, completedAt, explicitDuration int64
@@ -370,7 +404,7 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) openc
 			timing.DurationMS = 0
 		}
 		ev.Timing = &timing
-		return ev
+		return append([]opencode.Event{ev}, interrupted...)
 	}
 }
 
