@@ -1211,6 +1211,45 @@ func TestApplyFollowFrameBroadcastsToolOutcomeTiming(t *testing.T) {
 	}
 }
 
+func TestApplyFollowFrameBroadcastsAllAssistantStreamEndEvents(t *testing.T) {
+	b := NewBackend(&fakeClient{})
+	sub := &eventSub{ch: make(chan opencode.Event, 8)}
+	b.mu.Lock()
+	b.subs[1] = sub
+	b.follows["session-1"] = &followState{}
+	b.mu.Unlock()
+
+	frames := []json.RawMessage{
+		json.RawMessage(`{"type":"event","event":{"type":"turn/start","seq":1,"data":{}}}`),
+		json.RawMessage(`{"type":"assistant-stream","frame":{"type":"start","attemptId":"a1","index":0}}`),
+		json.RawMessage(`{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"text-delta","index":0,"text":"hi"}}}`),
+		json.RawMessage(`{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":3,"chunk":{"type":"reasoning-delta","index":1,"text":"think"}}}`),
+		json.RawMessage(`{"type":"assistant-stream","frame":{"type":"end","attemptId":"a1","index":4,"outcome":{"kind":"committed","eventType":"assistant/message","seq":3}}}`),
+	}
+	for _, frame := range frames {
+		b.applyFollowFrame("session-1", frame)
+	}
+
+	want := []string{
+		"session.execution.started",
+		"session.execution.started",
+		"session.text.delta",
+		"session.reasoning.delta",
+		"session.text.ended",
+		"session.reasoning.ended",
+	}
+	for i, eventType := range want {
+		select {
+		case ev := <-sub.ch:
+			if ev.Type != eventType || ev.SessionID != "session-1" {
+				t.Fatalf("event %d = %+v, want %s on session-1", i, ev, eventType)
+			}
+		default:
+			t.Fatalf("event %d (%s) not broadcast", i, eventType)
+		}
+	}
+}
+
 func TestBackendListSessionModelsMapsGroupsAndDefault(t *testing.T) {
 	fake := &fakeClient{catalog: ModelCatalog{
 		Default: ModelSelection{Provider: "p", Model: "m"},

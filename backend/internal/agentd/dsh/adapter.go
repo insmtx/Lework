@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/pkg/messaging"
@@ -556,38 +557,111 @@ type frameEnvelope struct {
 	Value json.RawMessage `json:"value"`
 }
 
-// EventFromFrame 把 $events / follow 的一帧翻译成控制面事件。
-// 返回 nil 表示这一帧不需要下发（例如 step 内部事件）。
-//
-// Stream.Next 已经把 item 的 value 解出来，这里同时接受带 item 包装的
-// 外层帧和裸 value，调用方不用关心具体读的是哪条流。
-func EventFromFrame(frame json.RawMessage) *opencode.Event {
+// FrameTranslator 把 $events / follow 的帧翻译成控制面事件，并在 attempt 内
+// 维护 text/reasoning 的 ordinal 分配以对齐历史投影；状态仅属于当前实例。
+type FrameTranslator struct {
+	mu       sync.Mutex
+	attempts map[string]*attemptOrdinals
+}
+
+type attemptOrdinals struct {
+	textNext        int
+	reasoningNext   int
+	textChunks      map[int]int
+	reasoningChunks map[int]int
+}
+
+// NewFrameTranslator 创建独立的帧翻译器，避免不同会话流共享 attempt 状态。
+func NewFrameTranslator() *FrameTranslator {
+	return &FrameTranslator{attempts: make(map[string]*attemptOrdinals)}
+}
+
+// Translate 把一帧翻译成零个或多个控制面事件。
+func (t *FrameTranslator) Translate(frame json.RawMessage) []opencode.Event {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.translateLocked(frame)
+}
+
+func (t *FrameTranslator) translateLocked(frame json.RawMessage) []opencode.Event {
 	var envelope frameEnvelope
 	if err := json.Unmarshal(frame, &envelope); err != nil {
 		return nil
 	}
 	switch envelope.Type {
 	case "item":
-		return EventFromFrame(envelope.Value)
+		return t.translateLocked(envelope.Value)
 	case "event":
 		var value followValue
 		if err := json.Unmarshal(frame, &value); err != nil {
 			return nil
 		}
-		return eventFromFollow(value.Event)
+		return eventSlice(eventFromFollow(value.Event))
 	case "assistant-stream":
 		var value followValue
 		if err := json.Unmarshal(frame, &value); err != nil {
 			return nil
 		}
-		return eventFromAssistantStream(value.Frame)
+		return t.assistantStreamLocked(value.Frame)
 	case "emit":
-		return eventFromEmit(frame)
+		return eventSlice(eventFromEmit(frame))
 	case "waterfall":
-		return eventFromWaterfall(frame)
+		return eventSlice(eventFromWaterfall(frame))
 	default:
 		return nil
 	}
+}
+
+// EventFromFrame 把 $events / follow 的一帧翻译成控制面事件。
+// 返回 nil 表示这一帧不需要下发（例如 step 内部事件）。
+//
+// Stream.Next 已经把 item 的 value 解出来，这里同时接受带 item 包装的
+// 外层帧和裸 value，调用方不用关心具体读的是哪条流。
+func EventFromFrame(frame json.RawMessage) *opencode.Event {
+	events := NewFrameTranslator().Translate(frame)
+	if len(events) == 0 {
+		return nil
+	}
+	return &events[0]
+}
+
+func eventSlice(ev *opencode.Event) []opencode.Event {
+	if ev == nil {
+		return nil
+	}
+	return []opencode.Event{*ev}
+}
+
+func (t *FrameTranslator) attemptLocked(attemptID string) *attemptOrdinals {
+	state, ok := t.attempts[attemptID]
+	if !ok {
+		state = &attemptOrdinals{
+			textChunks:      make(map[int]int),
+			reasoningChunks: make(map[int]int),
+		}
+		t.attempts[attemptID] = state
+	}
+	return state
+}
+
+func (a *attemptOrdinals) assignText(chunkIndex int) int {
+	if ordinal, ok := a.textChunks[chunkIndex]; ok {
+		return ordinal
+	}
+	ordinal := a.textNext
+	a.textNext++
+	a.textChunks[chunkIndex] = ordinal
+	return ordinal
+}
+
+func (a *attemptOrdinals) assignReasoning(chunkIndex int) int {
+	if ordinal, ok := a.reasoningChunks[chunkIndex]; ok {
+		return ordinal
+	}
+	ordinal := a.reasoningNext
+	a.reasoningNext++
+	a.reasoningChunks[chunkIndex] = ordinal
+	return ordinal
 }
 
 // followValue 是 follow 的 item value：持久事件或 assistant-stream 帧。
@@ -617,7 +691,7 @@ type assistantFrame struct {
 	Index     int    `json:"index"`
 	Chunk     struct {
 		Type  string `json:"type"`
-		Index int    `json:"index"`
+		Index *int   `json:"index"`
 		Text  string `json:"text"`
 	} `json:"chunk"`
 	Outcome struct {
@@ -944,39 +1018,71 @@ func turnEndEventType(kind string) string {
 	}
 }
 
-// eventFromAssistantStream 处理流式增量；start 每个 attempt 一次。
-func eventFromAssistantStream(raw json.RawMessage) *opencode.Event {
+// assistantStreamLocked 处理流式增量；start 每个 attempt 一次。
+func (t *FrameTranslator) assistantStreamLocked(raw json.RawMessage) []opencode.Event {
 	var frame assistantFrame
 	if err := json.Unmarshal(raw, &frame); err != nil {
 		return nil
 	}
 	switch frame.Type {
 	case "start":
-		return newEvent("session.execution.started", "", nil)
+		t.attempts[frame.AttemptID] = &attemptOrdinals{
+			textChunks:      make(map[int]int),
+			reasoningChunks: make(map[int]int),
+		}
+		return eventSlice(newEvent("session.execution.started", "", nil))
 	case "chunk":
+		state := t.attemptLocked(frame.AttemptID)
+		chunkIndex := frame.Index
+		if frame.Chunk.Index != nil {
+			chunkIndex = *frame.Chunk.Index
+		}
 		delta := textDeltaData{
 			AssistantMessageID: frame.AttemptID,
-			Ordinal:            frame.Index,
 			Delta:              frame.Chunk.Text,
 		}
 		switch frame.Chunk.Type {
 		case "text-delta":
-			return newEvent("session.text.delta", "", delta)
+			delta.Ordinal = state.assignText(chunkIndex)
+			return eventSlice(newEvent("session.text.delta", "", delta))
 		case "reasoning-delta":
-			return newEvent("session.reasoning.delta", "", delta)
+			delta.Ordinal = state.assignReasoning(chunkIndex)
+			return eventSlice(newEvent("session.reasoning.delta", "", delta))
 		}
 		return nil
 	case "end":
+		state := t.attempts[frame.AttemptID]
+		delete(t.attempts, frame.AttemptID)
 		if frame.Outcome.Kind == "abandoned" {
-			return newEvent("session.execution.failed", "", nil)
+			return eventSlice(newEvent("session.execution.failed", "", nil))
 		}
-		if frame.Outcome.Kind == "committed" && frame.Outcome.EventType == "assistant/message" {
-			return newEvent("session.text.ended", "", textEndedData{
+		if frame.Outcome.Kind != "committed" || frame.Outcome.EventType != "assistant/message" {
+			return nil
+		}
+		if state == nil || (state.textNext == 0 && state.reasoningNext == 0) {
+			return eventSlice(newEvent("session.text.ended", "", textEndedData{
 				AssistantMessageID: frame.AttemptID,
-				Ordinal:            frame.Index,
-			})
+				Ordinal:            0,
+			}))
 		}
-		return nil
+		events := make([]opencode.Event, 0, state.textNext+state.reasoningNext)
+		for ordinal := 0; ordinal < state.textNext; ordinal++ {
+			if ev := newEvent("session.text.ended", "", textEndedData{
+				AssistantMessageID: frame.AttemptID,
+				Ordinal:            ordinal,
+			}); ev != nil {
+				events = append(events, *ev)
+			}
+		}
+		for ordinal := 0; ordinal < state.reasoningNext; ordinal++ {
+			if ev := newEvent("session.reasoning.ended", "", textEndedData{
+				AssistantMessageID: frame.AttemptID,
+				Ordinal:            ordinal,
+			}); ev != nil {
+				events = append(events, *ev)
+			}
+		}
+		return events
 	default:
 		return nil
 	}

@@ -158,6 +158,7 @@ type Backend struct {
 	pendingPermissions map[string]pendingPermission
 	pendingForms       map[string]pendingForm
 	terminals          map[string]terminalState
+	frameTranslator    *FrameTranslator
 }
 
 // 编译期确认会话操作与事件源都完整。
@@ -178,6 +179,7 @@ func NewBackend(client rpcClient) *Backend {
 		pendingPermissions: make(map[string]pendingPermission),
 		pendingForms:       make(map[string]pendingForm),
 		terminals:          make(map[string]terminalState),
+		frameTranslator:    NewFrameTranslator(),
 		retryDelay:         time.Second,
 	}
 }
@@ -995,12 +997,10 @@ func (b *Backend) handleEventFrame(frame json.RawMessage) {
 	}
 
 	b.applyExecutionEmit(frame)
-	ev := EventFromFrame(frame)
-	if ev == nil {
-		return
+	for _, ev := range b.frameTranslator.Translate(frame) {
+		b.cacheEvent(ev, frame)
+		b.publish(ev)
 	}
-	b.cacheEvent(*ev, frame)
-	b.publish(*ev)
 }
 
 // applyExecutionEmit 消费 $events 的 api-session/status；running=false 时
@@ -1406,12 +1406,9 @@ func (b *Backend) applyFollowFrame(sessionID string, frame json.RawMessage) {
 	var record pageRecord
 	_ = json.Unmarshal(frame, &record)
 
-	ev := EventFromFrame(frame)
-	if ev == nil {
+	events := b.frameTranslator.Translate(frame)
+	if len(events) == 0 {
 		return
-	}
-	if ev.SessionID == "" {
-		ev.SessionID = sessionID
 	}
 
 	if record.Type == "event" {
@@ -1443,7 +1440,12 @@ func (b *Backend) applyFollowFrame(sessionID string, frame json.RawMessage) {
 			}
 		}
 	}
-	b.publish(*ev)
+	for _, ev := range events {
+		if ev.SessionID == "" {
+			ev.SessionID = sessionID
+		}
+		b.publish(ev)
+	}
 }
 
 // ReplyPermission 把审批决定作为裸字符串回传；once/always 都映射到 allowed-once。

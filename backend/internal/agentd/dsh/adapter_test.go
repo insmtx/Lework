@@ -392,10 +392,139 @@ func TestEventFromFrameStreamDeltas(t *testing.T) {
 		if err := json.Unmarshal(got.Data, &data); err != nil {
 			t.Fatal(err)
 		}
-		if data.AssistantMessageID != "a1" || data.Ordinal != 2 || data.Delta == "" {
+		if data.AssistantMessageID != "a1" || data.Ordinal != 0 || data.Delta == "" {
 			t.Errorf("%s data = %+v", c.name, data)
 		}
 	}
+}
+
+func TestFrameTranslatorAlignsTimingIDsWithHistory(t *testing.T) {
+	raw, err := os.ReadFile("testdata/page_records_timing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []json.RawMessage
+	if err := json.Unmarshal(raw, &records); err != nil {
+		t.Fatal(err)
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	historyIDs := make(map[string]string)
+	for _, msg := range page.Messages {
+		if msg.ID != "a1" {
+			continue
+		}
+		for _, part := range msg.Parts {
+			if part.Timing == nil {
+				continue
+			}
+			if part.Type == "reasoning" || part.Type == "text" {
+				historyIDs[part.Type] = part.Timing.ID
+			}
+		}
+	}
+	if historyIDs["reasoning"] == "" || historyIDs["text"] == "" {
+		t.Fatalf("fixture missing a1 timing IDs: %+v", historyIDs)
+	}
+
+	translator := NewFrameTranslator()
+	frames := []string{
+		`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"start","attemptId":"a1","index":0},"ordinal":1}}`,
+		`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"text-delta","index":0,"text":"检查完成"}},"ordinal":2}}`,
+		`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":3,"chunk":{"type":"reasoning-delta","index":1,"text":"先分析"}},"ordinal":3}}`,
+		`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"end","attemptId":"a1","index":4,"outcome":{"kind":"committed","eventType":"assistant/message","seq":3}},"ordinal":4}}`,
+	}
+	var events []opencode.Event
+	for _, frame := range frames {
+		events = append(events, translator.Translate(json.RawMessage(frame))...)
+	}
+
+	deltaOrdinals := make(map[string]int)
+	for _, ev := range events {
+		var kind string
+		switch ev.Type {
+		case "session.text.delta":
+			kind = "text"
+		case "session.reasoning.delta":
+			kind = "reasoning"
+		default:
+			continue
+		}
+		data := decodeTextDelta(t, ev)
+		if got := messaging.PartTimingID(data.AssistantMessageID, messaging.TimingKind(kind), data.Ordinal); got != historyIDs[kind] {
+			t.Fatalf("%s delta timing id = %s, want %s", kind, got, historyIDs[kind])
+		}
+		deltaOrdinals[kind] = data.Ordinal
+	}
+	if len(deltaOrdinals) != 2 {
+		t.Fatalf("delta events = %+v, want text and reasoning", events)
+	}
+
+	endedOrdinals := make(map[string]int)
+	for _, ev := range events {
+		var kind string
+		switch ev.Type {
+		case "session.text.ended":
+			kind = "text"
+		case "session.reasoning.ended":
+			kind = "reasoning"
+		default:
+			continue
+		}
+		data := decodeTextEnded(t, ev)
+		if data.AssistantMessageID != "a1" || data.Ordinal != deltaOrdinals[kind] {
+			t.Fatalf("%s ended = %+v, want ordinal %d", kind, data, deltaOrdinals[kind])
+		}
+		endedOrdinals[kind] = data.Ordinal
+	}
+	if len(endedOrdinals) != 2 {
+		t.Fatalf("ended events = %+v, want text and reasoning", events)
+	}
+}
+
+func TestFrameTranslatorOrdinalsMultipleParts(t *testing.T) {
+	translator := NewFrameTranslator()
+	translator.Translate(json.RawMessage(`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"start","attemptId":"a1","index":0}}}`))
+
+	cases := []struct {
+		frame string
+		want  int
+	}{
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":1,"chunk":{"type":"text-delta","index":0,"text":"a"}}}}`, 0},
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":2,"chunk":{"type":"reasoning-delta","index":1,"text":"r"}}}}`, 0},
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":3,"chunk":{"type":"text-delta","index":2,"text":"b"}}}}`, 1},
+		{`{"type":"item","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"a1","index":4,"chunk":{"type":"text-delta","text":"c"}}}}`, 2},
+	}
+	for i, c := range cases {
+		events := translator.Translate(json.RawMessage(c.frame))
+		if len(events) != 1 {
+			t.Fatalf("case %d events = %+v", i, events)
+		}
+		data := decodeTextDelta(t, events[0])
+		if data.AssistantMessageID != "a1" || data.Ordinal != c.want {
+			t.Fatalf("case %d data = %+v, want ordinal %d", i, data, c.want)
+		}
+	}
+}
+
+func decodeTextDelta(t *testing.T, ev opencode.Event) textDeltaData {
+	t.Helper()
+	var data textDeltaData
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func decodeTextEnded(t *testing.T, ev opencode.Event) textEndedData {
+	t.Helper()
+	var data textEndedData
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func TestEventFromFrameStreamEnd(t *testing.T) {
