@@ -33,6 +33,7 @@ type TimingNormalizer struct {
 
 	mu         sync.Mutex
 	open       map[timingSpanKey]timingSpan
+	toolNames  map[timingSpanKey]cachedToolName
 	generation uint64
 }
 
@@ -41,6 +42,11 @@ type timingSpanKey struct {
 	sessionID string
 	kind      messaging.TimingKind
 	id        string
+}
+
+type cachedToolName struct {
+	name   string
+	seenAt time.Time
 }
 
 type timingSpan struct {
@@ -75,10 +81,11 @@ type timingEventPayload struct {
 // cannot collide on session/tool IDs.
 func NewTimingNormalizer(engineName string, source EventSource) *TimingNormalizer {
 	return &TimingNormalizer{
-		engine: engineName,
-		source: source,
-		now:    time.Now,
-		open:   make(map[timingSpanKey]timingSpan),
+		engine:    engineName,
+		source:    source,
+		now:       time.Now,
+		open:      make(map[timingSpanKey]timingSpan),
+		toolNames: make(map[timingSpanKey]cachedToolName),
 	}
 }
 
@@ -124,6 +131,7 @@ func (n *TimingNormalizer) resetSpans() uint64 {
 	defer n.mu.Unlock()
 	n.generation++
 	n.open = make(map[timingSpanKey]timingSpan)
+	n.toolNames = make(map[timingSpanKey]cachedToolName)
 	return n.generation
 }
 
@@ -132,6 +140,7 @@ func (n *TimingNormalizer) clearSpans(generation uint64) {
 	defer n.mu.Unlock()
 	if n.generation == generation {
 		n.open = make(map[timingSpanKey]timingSpan)
+		n.toolNames = make(map[timingSpanKey]cachedToolName)
 	}
 }
 
@@ -141,6 +150,39 @@ func (n *TimingNormalizer) pruneLocked(now time.Time) {
 			delete(n.open, key)
 		}
 	}
+	for key, cached := range n.toolNames {
+		if now.Sub(cached.seenAt) > timingSpanWindow {
+			delete(n.toolNames, key)
+		}
+	}
+}
+
+func (n *TimingNormalizer) recordToolName(
+	ev opencode.Event,
+	payload timingEventPayload,
+	nowTime time.Time,
+	generation uint64,
+) {
+	sessionID := ev.SessionID
+	if sessionID == "" {
+		sessionID = payload.SessionID
+	}
+	key := timingSpanKey{
+		engine:    n.engine,
+		sessionID: sessionID,
+		kind:      messaging.TimingKindTool,
+		id:        payload.ID,
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.generation != generation {
+		return
+	}
+	if n.toolNames == nil {
+		n.toolNames = make(map[timingSpanKey]cachedToolName)
+	}
+	n.pruneLocked(nowTime)
+	n.toolNames[key] = cachedToolName{name: timingToolName(payload), seenAt: nowTime}
 }
 
 func (n *TimingNormalizer) interruptSessionLocked(sessionID string) []opencode.Event {
@@ -178,16 +220,31 @@ func (n *TimingNormalizer) interruptSessionLocked(sessionID string) []opencode.E
 	return events
 }
 
+func (n *TimingNormalizer) currentTime() time.Time {
+	if n.now != nil {
+		return n.now()
+	}
+	return time.Now()
+}
+
 func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) []opencode.Event {
 	kind, phase, status, ok := classifyTimingEvent(ev.Type)
+	isToolEvent := strings.HasPrefix(ev.Type, "session.tool.")
+	var payload timingEventPayload
+	if len(ev.Data) > 0 && (ok || isToolEvent) {
+		_ = json.Unmarshal(ev.Data, &payload)
+	}
+	var nowTime time.Time
+	nowReady := false
+	if isToolEvent && payload.ID != "" && timingToolName(payload) != "" {
+		nowTime = n.currentTime()
+		nowReady = true
+		n.recordToolName(ev, payload, nowTime, generation)
+	}
 	if !ok {
 		return []opencode.Event{ev}
 	}
 
-	var payload timingEventPayload
-	if len(ev.Data) > 0 {
-		_ = json.Unmarshal(ev.Data, &payload)
-	}
 	timing, sessionID, ok := timingSkeleton(ev, kind, payload, ev.Timing)
 	if !ok {
 		return []opencode.Event{ev}
@@ -216,9 +273,8 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) []ope
 		}
 	}
 
-	nowTime := time.Now()
-	if n.now != nil {
-		nowTime = n.now()
+	if !nowReady {
+		nowTime = n.currentTime()
 	}
 	nowMS := nowTime.UnixMilli()
 
@@ -238,6 +294,12 @@ func (n *TimingNormalizer) normalize(ev opencode.Event, generation uint64) []ope
 		n.open = make(map[timingSpanKey]timingSpan)
 	}
 	n.pruneLocked(nowTime)
+
+	if kind == messaging.TimingKindTool && timingToolName(payload) == "" {
+		if cached, found := n.toolNames[key]; found && !(hasHint && hint.Category != "") {
+			timing.Category = messaging.ToolCategory(cached.name)
+		}
+	}
 
 	span, hasSpan := n.open[key]
 	if hasSpan {

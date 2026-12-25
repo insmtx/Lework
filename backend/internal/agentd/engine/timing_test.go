@@ -155,6 +155,35 @@ func TestTimingNormalizerPairsToolSpan(t *testing.T) {
 	}
 }
 
+func TestTimingNormalizerResolvesOpenCodeToolNameFromInputStarted(t *testing.T) {
+	h := newTimingTestHarness(t, 1000)
+
+	inputStarted := h.send(timingTestEvent("session.tool.input.started", "s1", map[string]any{
+		"id": "c1", "name": "bash",
+	}))
+	if inputStarted.Timing != nil {
+		t.Fatalf("input.started timing = %+v, want nil", inputStarted.Timing)
+	}
+
+	h.setClock(1100)
+	called := mustTiming(t, h.send(timingTestEvent("session.tool.called", "s1", map[string]any{"id": "c1"})))
+	if called.Category != "shell" || called.Status != messaging.TimingStatusRunning {
+		t.Fatalf("called timing = %+v, want shell running", called)
+	}
+	if called.StartedAt != 1100 {
+		t.Fatalf("called StartedAt = %d, want 1100", called.StartedAt)
+	}
+
+	h.setClock(1600)
+	success := mustTiming(t, h.send(timingTestEvent("session.tool.success", "s1", map[string]any{"id": "c1"})))
+	if success.Category != "shell" || success.Status != messaging.TimingStatusCompleted {
+		t.Fatalf("success timing = %+v, want shell completed", success)
+	}
+	if success.DurationMS != 500 {
+		t.Fatalf("success DurationMS = %d, want 500", success.DurationMS)
+	}
+}
+
 func TestTimingNormalizerParallelToolsAndOrdinals(t *testing.T) {
 	h := newTimingTestHarness(t, 100)
 
