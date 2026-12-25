@@ -140,14 +140,42 @@ describe("sessionRows", () => {
 			message({
 				id: "m1",
 				parts: [
-					{ type: "reasoning", text: "先看目录" },
-					{ type: "tool", tool: "bash" },
+					{
+						type: "reasoning",
+						text: "先看目录",
+						timing: { kind: "reasoning", duration_ms: 800 },
+					},
+					{
+						type: "tool",
+						tool: "bash",
+						timing: { kind: "tool", category: "shell", duration_ms: 1200 },
+					},
 				],
 			}),
-			message({ id: "m2", parts: [{ type: "tool", tool: "read" }] }),
+			message({
+				id: "m2",
+				parts: [
+					{
+						type: "tool",
+						tool: "read",
+						timing: { kind: "tool", category: "read", duration_ms: 300 },
+					},
+				],
+			}),
 		];
 		expect(sessionRows(messages, hidden)).toEqual([
-			{ kind: "process", id: "process:m1", label: "1 次命令 · 1 段思考 · 1 次读取" },
+			{
+				kind: "process",
+				id: "process:m1",
+				label: "1 次读取 300ms · 1 次命令 1.2s · 1 段思考 800ms",
+			},
+		]);
+	});
+
+	it("无 timing 的工具仍按类别计数，不标耗时未知", () => {
+		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] })];
+		expect(sessionRows(messages, hidden)).toEqual([
+			{ kind: "process", id: "process:m1", label: "1 个工具" },
 		]);
 	});
 

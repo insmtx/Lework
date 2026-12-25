@@ -16,6 +16,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
 	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/agentd/supervisor"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // fakeTransport is a two-channel transport: reads carries frames from the fake
@@ -535,6 +536,40 @@ func TestRunnerForwardsEvents(t *testing.T) {
 	}
 	if frame.Event.Time.IsZero() {
 		t.Fatal("event time is zero")
+	}
+
+	cancel()
+	if err := waitRun(t, done); err != nil {
+		t.Fatalf("Run() = %v, want nil after cancel", err)
+	}
+}
+
+func TestRunnerForwardsEventTiming(t *testing.T) {
+	r, transport, events := testRunner(t, 0)
+	cancel, done := runAsync(t, r)
+
+	completeHandshake(t, transport)
+	want := &messaging.EventTiming{
+		Kind:       messaging.TimingKindTool,
+		ID:         "call_1",
+		Category:   "shell",
+		DurationMS: 42,
+		Status:     messaging.TimingStatusCompleted,
+		Source:     messaging.TimingSourceEngine,
+	}
+	events.events <- opencode.Event{
+		Type:      "message.part.updated",
+		SessionID: "ses_9",
+		Data:      json.RawMessage(`{"text":"hi"}`),
+		Timing:    want,
+	}
+
+	frame := readFrame(t, transport)
+	if frame.Type != protocol.FrameEvent || frame.Event == nil {
+		t.Fatalf("frame = %+v, want event frame", frame)
+	}
+	if frame.Event.Timing == nil || *frame.Event.Timing != *want {
+		t.Fatalf("event timing = %+v, want %+v", frame.Event.Timing, want)
 	}
 
 	cancel()

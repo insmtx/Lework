@@ -2,10 +2,12 @@ package dsh
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 func TestPageRecordsMapsTimesUsageAndModel(t *testing.T) {
@@ -335,7 +337,7 @@ func TestEventFromFrameMapsOuterFrames(t *testing.T) {
 		{"status", `{"type":"emit","event":"api-session/status","args":["s1",true]}`, "session.updated"},
 		{"activity", `{"type":"emit","event":"api-session/activity","args":["s1",123]}`, "session.updated"},
 		{"tool-call", `{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":2,"data":{"callId":"c1"}}}}`, "session.tool.called"},
-		{"tool-result", `{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"message":{"toolCallId":"c1","content":[{"type":"text","text":"out"}]}}}}}`, "session.tool.progress"},
+		{"tool-result", `{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"data":{"turn":1,"step":1,"message":{"toolCallId":"c1","content":[{"type":"text","text":"out"}]}}}}}`, "session.tool.success"},
 		{"changes", `{"type":"item","value":{"type":"event","event":{"type":"workspace/changes","seq":9,"data":{"turn":2}}}}`, "session.updated"},
 		{"assistant-message", `{"type":"item","value":{"type":"event","event":{"type":"assistant/message","seq":4,"data":{}}}}`, "session.updated"},
 		{"turn-start", `{"type":"item","value":{"type":"event","event":{"type":"turn/start","seq":5,"data":{}}}}`, "session.execution.started"},
@@ -593,6 +595,311 @@ func TestEventFromFrameQuestions(t *testing.T) {
 	if payload.Form.Title != "需要你的回答" {
 		t.Fatalf("title = %q", payload.Form.Title)
 	}
+}
+
+func TestPageRecordsTiming(t *testing.T) {
+	raw, err := os.ReadFile("testdata/page_records_timing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []json.RawMessage
+	if err := json.Unmarshal(raw, &records); err != nil {
+		t.Fatal(err)
+	}
+	page, err := PageRecords("s", records, 100)
+	if err != nil || len(page.Messages) != 3 {
+		t.Fatalf("page = %+v, err = %v", page, err)
+	}
+
+	findMessage := func(id string) opencode.Message {
+		t.Helper()
+		for _, msg := range page.Messages {
+			if msg.ID == id {
+				return msg
+			}
+		}
+		t.Fatalf("message %q not found", id)
+		return opencode.Message{}
+	}
+	findPart := func(msg opencode.Message, partType string) opencode.ContentPart {
+		t.Helper()
+		for _, part := range msg.Parts {
+			if part.Type == partType {
+				return part
+			}
+		}
+		t.Fatalf("message %q missing %s part: %+v", msg.ID, partType, msg.Parts)
+		return opencode.ContentPart{}
+	}
+	findTool := func(msg opencode.Message, callID string) opencode.ContentPart {
+		t.Helper()
+		for _, part := range msg.Parts {
+			if part.Type == "tool" && part.CallID == callID {
+				return part
+			}
+		}
+		t.Fatalf("message %q missing tool %q: %+v", msg.ID, callID, msg.Parts)
+		return opencode.ContentPart{}
+	}
+
+	assistant := findMessage("a1")
+	if len(assistant.Parts) != 3 {
+		t.Fatalf("assistant parts = %+v", assistant.Parts)
+	}
+	reasoning := findPart(assistant, "reasoning")
+	if reasoning.Text != "先分析" || reasoning.Timing == nil {
+		t.Fatalf("reasoning part = %+v", reasoning)
+	}
+	if reasoning.Timing.Kind != messaging.TimingKindReasoning ||
+		reasoning.Timing.ID != "a1:reasoning:0" ||
+		reasoning.Timing.ParentID != "a1" ||
+		reasoning.Timing.StartedAt != 2000 ||
+		reasoning.Timing.CompletedAt != 5000 ||
+		reasoning.Timing.DurationMS != 3000 ||
+		reasoning.Timing.Status != messaging.TimingStatusCompleted ||
+		reasoning.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("reasoning timing = %+v", reasoning.Timing)
+	}
+
+	text := findPart(assistant, "text")
+	if text.Timing == nil {
+		t.Fatalf("text part = %+v", text)
+	}
+	if text.Timing.Kind != messaging.TimingKindText ||
+		text.Timing.ID != "a1:text:0" ||
+		text.Timing.ParentID != "a1" ||
+		text.Timing.StartedAt != 2000 ||
+		text.Timing.CompletedAt != 5000 ||
+		text.Timing.DurationMS != 3000 {
+		t.Fatalf("text timing = %+v", text.Timing)
+	}
+
+	tool := findTool(assistant, "c1")
+	if tool.Timing == nil {
+		t.Fatalf("tool part = %+v", tool)
+	}
+	if tool.Timing.Kind != messaging.TimingKindTool ||
+		tool.Timing.ID != "c1" ||
+		tool.Timing.ParentID != "a1" ||
+		tool.Timing.Category != "shell" ||
+		tool.Timing.StartedAt != 2100 ||
+		tool.Timing.CompletedAt != 2600 ||
+		tool.Timing.DurationMS != 500 ||
+		tool.Timing.Status != messaging.TimingStatusCompleted ||
+		tool.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("tool timing = %+v", tool.Timing)
+	}
+	var state struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(tool.State, &state); err != nil || state.Status != "completed" {
+		t.Fatalf("tool state = %s, err = %v", tool.State, err)
+	}
+
+	// 缺少 result 的调用保持 running，没有结束时间与时长。
+	second := findMessage("a2")
+	if len(second.Parts) != 1 {
+		t.Fatalf("second message parts = %+v", second.Parts)
+	}
+	running := findTool(second, "c2")
+	if running.Timing == nil {
+		t.Fatalf("running tool part = %+v", running)
+	}
+	if running.Timing.Status != messaging.TimingStatusRunning ||
+		running.Timing.StartedAt != 5300 ||
+		running.Timing.CompletedAt != 0 ||
+		running.Timing.DurationMS != 0 ||
+		running.Timing.Category != "read" ||
+		running.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("running tool timing = %+v", running.Timing)
+	}
+
+	// 找不到 call 的 result 不生成 part，也不伪造开始时间。
+	for _, msg := range page.Messages {
+		for _, part := range msg.Parts {
+			if part.CallID == "ghost" || (part.Timing != nil && part.Timing.ID == "ghost") {
+				t.Fatalf("orphan tool result produced part: %+v", part)
+			}
+		}
+	}
+}
+
+func TestEventFromFollowTimingAndOutcome(t *testing.T) {
+	t.Run("tool call carries name and engine start", func(t *testing.T) {
+		ev := EventFromFrame(json.RawMessage(
+			`{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":1,"time":2100,"data":{"callId":"c1","name":"bash"}}}}`,
+		))
+		if ev == nil || ev.Type != "session.tool.called" {
+			t.Fatalf("ev = %+v", ev)
+		}
+		var data struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.ID != "c1" || data.Name != "bash" {
+			t.Fatalf("tool data = %+v", data)
+		}
+		if ev.Timing == nil {
+			t.Fatal("tool call missing timing hint")
+		}
+		if ev.Timing.Kind != messaging.TimingKindTool ||
+			ev.Timing.ID != "c1" ||
+			ev.Timing.Category != "shell" ||
+			ev.Timing.StartedAt != 2100 ||
+			ev.Timing.CompletedAt != 0 ||
+			ev.Timing.DurationMS != 0 ||
+			ev.Timing.Status != messaging.TimingStatusRunning ||
+			ev.Timing.Source != messaging.TimingSourceEngine {
+			t.Fatalf("tool call timing = %+v", ev.Timing)
+		}
+	})
+
+	t.Run("tool result maps success and failed", func(t *testing.T) {
+		success := EventFromFrame(json.RawMessage(
+			`{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":2,"time":2600,"data":{"message":{"toolCallId":"c1","content":[{"type":"text","text":"ok"}],"isError":false}}}}}`,
+		))
+		if success == nil || success.Type != "session.tool.success" {
+			t.Fatalf("success = %+v", success)
+		}
+		var data struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(success.Data, &data); err != nil || data.ID != "c1" {
+			t.Fatalf("success data = %+v, err = %v", data, err)
+		}
+		if success.Timing == nil ||
+			success.Timing.Kind != messaging.TimingKindTool ||
+			success.Timing.ID != "c1" ||
+			success.Timing.StartedAt != 0 ||
+			success.Timing.CompletedAt != 2600 ||
+			success.Timing.Status != messaging.TimingStatusCompleted ||
+			success.Timing.Source != messaging.TimingSourceEngine {
+			t.Fatalf("success timing = %+v", success.Timing)
+		}
+
+		failedCases := []struct {
+			name string
+			data string
+		}{
+			{
+				name: "isError",
+				data: `{"message":{"toolCallId":"c2","content":[{"type":"text","text":"boom"}],"isError":true}}`,
+			},
+			{
+				name: "error",
+				data: `{"message":{"toolCallId":"c2","content":[{"type":"text","text":"boom"}]},"error":"exploded"}`,
+			},
+		}
+		for _, tc := range failedCases {
+			t.Run(tc.name, func(t *testing.T) {
+				ev := EventFromFrame(json.RawMessage(
+					`{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":3,"time":2700,"data":` + tc.data + `}}}`,
+				))
+				if ev == nil || ev.Type != "session.tool.failed" {
+					t.Fatalf("ev = %+v", ev)
+				}
+				if err := json.Unmarshal(ev.Data, &data); err != nil || data.ID != "c2" {
+					t.Fatalf("failed data = %+v, err = %v", data, err)
+				}
+				if ev.Timing == nil ||
+					ev.Timing.Kind != messaging.TimingKindTool ||
+					ev.Timing.ID != "c2" ||
+					ev.Timing.CompletedAt != 2700 ||
+					ev.Timing.Status != messaging.TimingStatusFailed ||
+					ev.Timing.Source != messaging.TimingSourceEngine {
+					t.Fatalf("failed timing = %+v", ev.Timing)
+				}
+			})
+		}
+	})
+
+	t.Run("turn start and end timing hints", func(t *testing.T) {
+		start := EventFromFrame(json.RawMessage(
+			`{"type":"item","value":{"type":"event","event":{"type":"turn/start","seq":1,"time":900,"data":{}}}}`,
+		))
+		if start == nil || start.Type != "session.execution.started" {
+			t.Fatalf("start = %+v", start)
+		}
+		if start.Timing == nil ||
+			start.Timing.Kind != messaging.TimingKindExecution ||
+			start.Timing.StartedAt != 900 ||
+			start.Timing.CompletedAt != 0 ||
+			start.Timing.Status != messaging.TimingStatusRunning ||
+			start.Timing.Source != messaging.TimingSourceEngine {
+			t.Fatalf("start timing = %+v", start.Timing)
+		}
+
+		cases := []struct {
+			kind      string
+			eventType string
+			status    string
+		}{
+			{"completed", "session.execution.succeeded", messaging.TimingStatusCompleted},
+			{"forked", "session.execution.succeeded", messaging.TimingStatusCompleted},
+			{"aborted", "session.execution.interrupted", messaging.TimingStatusInterrupted},
+			{"interrupted", "session.execution.interrupted", messaging.TimingStatusInterrupted},
+			{"error", "session.execution.failed", messaging.TimingStatusFailed},
+			{"blocked", "session.execution.failed", messaging.TimingStatusFailed},
+			{"max-tokens", "session.execution.failed", messaging.TimingStatusFailed},
+		}
+		for _, tc := range cases {
+			ev := EventFromFrame(json.RawMessage(
+				`{"type":"item","value":{"type":"event","event":{"type":"turn/end","seq":2,"time":5000,"data":{"reason":{"kind":"` + tc.kind + `"}}}}}`,
+			))
+			if ev == nil || ev.Type != tc.eventType {
+				t.Fatalf("%s ev = %+v, want %s", tc.kind, ev, tc.eventType)
+			}
+			if ev.Timing == nil ||
+				ev.Timing.Kind != messaging.TimingKindExecution ||
+				ev.Timing.StartedAt != 0 ||
+				ev.Timing.CompletedAt != 5000 ||
+				ev.Timing.Status != tc.status ||
+				ev.Timing.Source != messaging.TimingSourceEngine {
+				t.Fatalf("%s timing = %+v", tc.kind, ev.Timing)
+			}
+		}
+	})
+
+	t.Run("missing time does not fabricate hint", func(t *testing.T) {
+		frames := []struct {
+			name string
+			in   string
+			want string
+		}{
+			{
+				"tool-call",
+				`{"type":"item","value":{"type":"event","event":{"type":"tool/call","seq":1,"data":{"callId":"c1","name":"bash"}}}}`,
+				"session.tool.called",
+			},
+			{
+				"tool-result",
+				`{"type":"item","value":{"type":"event","event":{"type":"tool/result","seq":2,"data":{"message":{"toolCallId":"c1","content":[{"type":"text","text":"ok"}]}}}}}`,
+				"session.tool.success",
+			},
+			{
+				"turn-start",
+				`{"type":"item","value":{"type":"event","event":{"type":"turn/start","seq":3,"data":{}}}}`,
+				"session.execution.started",
+			},
+			{
+				"turn-end",
+				`{"type":"item","value":{"type":"event","event":{"type":"turn/end","seq":4,"data":{"reason":{"kind":"completed"}}}}}`,
+				"session.execution.succeeded",
+			},
+		}
+		for _, tc := range frames {
+			ev := EventFromFrame(json.RawMessage(tc.in))
+			if ev == nil || ev.Type != tc.want {
+				t.Fatalf("%s ev = %+v, want %s", tc.name, ev, tc.want)
+			}
+			if ev.Timing != nil {
+				t.Fatalf("%s timing = %+v, want nil without event time", tc.name, ev.Timing)
+			}
+		}
+	})
 }
 
 func TestTextPartsRendersImagePlaceholder(t *testing.T) {

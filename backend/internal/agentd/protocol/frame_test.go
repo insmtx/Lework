@@ -3,6 +3,8 @@ package protocol
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 func TestFrameHelloRoundTrip(t *testing.T) {
@@ -74,6 +76,37 @@ func TestFrameValidateRules(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+func TestFrameEventTimingRoundTrip(t *testing.T) {
+	in := Frame{
+		Type: FrameEvent,
+		Event: &Event{
+			NodeID:    "node_1",
+			SessionID: "ses_1",
+			Type:      "message.part.updated",
+			Timing: &messaging.EventTiming{
+				Kind:       messaging.TimingKindTool,
+				ID:         "call_1",
+				DurationMS: 42,
+			},
+		},
+	}
+
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Frame
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Event == nil || out.Event.Timing == nil {
+		t.Fatalf("event timing lost: %s", b)
+	}
+	if *out.Event.Timing != *in.Event.Timing {
+		t.Fatalf("timing = %+v, want %+v", *out.Event.Timing, *in.Event.Timing)
 	}
 }
 

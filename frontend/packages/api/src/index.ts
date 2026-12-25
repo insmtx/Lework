@@ -15,4 +15,5 @@ export * from "./reasoning";
 export * from "./slash";
 export * from "./speech";
 export * from "./synthetic";
+export * from "./timing";
 export * from "./types";

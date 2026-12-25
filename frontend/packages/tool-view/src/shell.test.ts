@@ -3,20 +3,23 @@ import { describe, expect, it } from "vitest";
 
 import { shellView } from "./shell";
 
-function bash(state: unknown): ContentPart {
-	return { type: "tool", tool: "bash", state };
+function bash(state: unknown, timing?: ContentPart["timing"]): ContentPart {
+	return { type: "tool", tool: "bash", state, ...(timing ? { timing } : {}) };
 }
 
 describe("shellView", () => {
-	it("renders a terminal block with command, workdir, output, exit and duration", () => {
+	it("renders a terminal block without duration", () => {
 		const view = shellView(
-			bash({
-				status: "completed",
-				input: { command: "ls -la", workdir: "packages/core" },
-				content: [{ type: "text", text: "a.txt\nb.txt" }],
-				metadata: { exit: 0 },
-				time: { start: 1000, end: 2500 },
-			}),
+			bash(
+				{
+					status: "completed",
+					input: { command: "ls -la", workdir: "packages/core" },
+					content: [{ type: "text", text: "a.txt\nb.txt" }],
+					metadata: { exit: 0 },
+					time: { start: 1000, end: 2500 },
+				},
+				{ kind: "tool", category: "shell", duration_ms: 1500 },
+			),
 		);
 
 		expect(view.summary).toBe("ls -la");
@@ -27,8 +30,8 @@ describe("shellView", () => {
 			workdir: "packages/core",
 			output: "a.txt\nb.txt",
 			exit: 0,
-			duration: "1.5s",
 		});
+		expect(view.blocks[0]).not.toHaveProperty("duration");
 	});
 
 	it("strips terminal color codes", () => {

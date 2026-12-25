@@ -161,8 +161,8 @@ func TestMergeEnginesOpenCodeOnly(t *testing.T) {
 	if len(engines) != 1 || engines[0] != engine.OpenCode {
 		t.Fatalf("engines = %v, want [opencode]", engines)
 	}
-	if events != a.client {
-		t.Fatalf("events = %T, want the opencode client itself", events)
+	if _, ok := events.(*engine.TimingNormalizer); !ok {
+		t.Fatalf("events = %T, want *engine.TimingNormalizer", events)
 	}
 }
 
@@ -221,8 +221,8 @@ func TestStartDshFailureLeavesOpenCode(t *testing.T) {
 	if len(engines) != 1 || engines[0] != engine.OpenCode {
 		t.Fatalf("engines = %v, want [opencode]", engines)
 	}
-	if events != a.client {
-		t.Fatalf("events = %T, want the opencode client itself", events)
+	if _, ok := events.(*engine.TimingNormalizer); !ok {
+		t.Fatalf("events = %T, want *engine.TimingNormalizer", events)
 	}
 }
 

@@ -477,6 +477,7 @@ func (r *Runner) forwardEvents(ctx context.Context) error {
 					Type:      event.Type,
 					Data:      event.Data,
 					Time:      time.Now(),
+					Timing:    event.Timing,
 				},
 			}
 			if err := r.write(ctx, frame); err != nil {

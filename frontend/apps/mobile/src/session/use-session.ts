@@ -383,10 +383,9 @@ export function useSession(
 					break;
 			}
 
-			// 增量只进本地缓冲（只在 live=1 时才会到达），不触发整页重拉。
-			if (event.type === "session.text.delta" || event.type === "session.text.ended") {
-				setBuffer((previous) => applyLiveEvent(previous, event));
-			}
+			// 增量只进本地缓冲（只在 live=1 时才会到达）；带 timing 的事件同样
+			// 走缓冲，无变化时 applyLiveEvent 返回原对象，不触发额外重绘。
+			setBuffer((previous) => applyLiveEvent(previous, event));
 			if (!needsRefetch(event.type)) return;
 
 			// 消息流更新频繁，合并成一次拉取，避免每个结构事件都打服务端。

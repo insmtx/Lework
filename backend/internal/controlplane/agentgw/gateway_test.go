@@ -22,6 +22,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/event"
 	"github.com/insmtx/lework/backend/internal/controlplane/node"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // testToken 是测试用注册令牌，只出现在客户端请求头里。
@@ -1144,6 +1145,38 @@ func TestHelloRecordsWorkspaceRoots(t *testing.T) {
 	}
 	if len(nodes[0].WorkspaceRoots) != 2 || nodes[0].WorkspaceRoots[0] != "/work/a" {
 		t.Fatalf("workspace roots = %#v", nodes[0].WorkspaceRoots)
+	}
+}
+
+func TestGatewayPublishesEventTiming(t *testing.T) {
+	env := newGatewayEnv(t)
+	client := env.connect(t)
+	nodeID, _ := handshake(t, client, "dev-box")
+
+	events, cancel := env.hub.Subscribe(8)
+	defer cancel()
+
+	want := &messaging.EventTiming{
+		Kind:       messaging.TimingKindTool,
+		ID:         "call_1",
+		Category:   "shell",
+		DurationMS: 42,
+		Status:     messaging.TimingStatusCompleted,
+		Source:     messaging.TimingSourceEngine,
+	}
+	writeEventFrame(t, client, &protocol.Event{
+		SessionID: "ses_1",
+		Type:      "message.part.updated",
+		Data:      json.RawMessage(`{"text":"hi"}`),
+		Timing:    want,
+	})
+
+	ev := awaitEvent(t, events, func(ev event.Event) bool { return ev.Type == "message.part.updated" })
+	if ev.NodeID != nodeID {
+		t.Fatalf("event node_id = %q, want %q", ev.NodeID, nodeID)
+	}
+	if ev.Timing == nil || *ev.Timing != *want {
+		t.Fatalf("event timing = %+v, want %+v", ev.Timing, want)
 	}
 }
 

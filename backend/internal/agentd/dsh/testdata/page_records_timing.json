@@ -1,0 +1,128 @@
+[
+  {
+    "type": "event",
+    "event": {
+      "type": "turn/start",
+      "seq": 1,
+      "time": 900,
+      "data": {"turn": 1}
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "user/message",
+      "seq": 2,
+      "time": 1000,
+      "data": {
+        "id": "u1",
+        "content": [{"type": "text", "text": "检查一下"}]
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "assistant/message",
+      "seq": 3,
+      "time": 5000,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "message": {
+          "id": "a1",
+          "source": {"kind": "model", "provider": "p", "model": "m"},
+          "content": [
+            {"type": "reasoning", "text": "先分析"},
+            {"type": "text", "text": "检查完成"}
+          ]
+        },
+        "stream": [
+          {"type": "chunk", "time": 2000},
+          {"type": "reasoning-chunks", "time0": 2100, "dt": [0]}
+        ],
+        "usage": {"inputTokens": 12, "outputTokens": 3}
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "tool/call",
+      "seq": 4,
+      "time": 2100,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "c1",
+        "name": "bash",
+        "arguments": "{\"command\":\"ls\"}"
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "tool/result",
+      "seq": 5,
+      "time": 2600,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "c1",
+        "error": null,
+        "message": {
+          "content": [{"type": "text", "text": "out"}],
+          "isError": false
+        }
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "tool/result",
+      "seq": 6,
+      "time": 2900,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "ghost",
+        "message": {
+          "content": [{"type": "text", "text": "orphan"}]
+        }
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "assistant/message",
+      "seq": 7,
+      "time": 5200,
+      "data": {
+        "turn": 2,
+        "step": 1,
+        "message": {
+          "id": "a2",
+          "content": []
+        }
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "type": "tool/call",
+      "seq": 8,
+      "time": 5300,
+      "data": {
+        "turn": 2,
+        "step": 1,
+        "callId": "c2",
+        "name": "read",
+        "arguments": "{\"path\":\"a.go\"}"
+      }
+    }
+  }
+]

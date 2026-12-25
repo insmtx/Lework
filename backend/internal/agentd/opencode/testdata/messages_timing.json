@@ -1,0 +1,29 @@
+{
+  "id": "m1",
+  "type": "assistant",
+  "content": [
+    {
+      "type": "reasoning",
+      "text": "thinking",
+      "time": {"created": 1000, "completed": 1800}
+    },
+    {
+      "type": "tool",
+      "id": "call_1",
+      "name": "bash",
+      "state": {"status":"completed","input":{"command":"ls"},"output":"a.txt","time":{"start":1200,"end":1600}},
+      "time": {"created": 900, "ran": 1100, "completed": 1900}
+    },
+    {
+      "type": "tool",
+      "id": "call_2",
+      "name": "read",
+      "state": {"status":"running","input":{"path":"a.txt"}},
+      "time": {"created": 2000, "ran": 2100}
+    },
+    {
+      "type": "text",
+      "text": "done"
+    }
+  ]
+}

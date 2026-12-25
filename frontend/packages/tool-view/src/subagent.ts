@@ -1,7 +1,7 @@
 import type { ContentPart } from "@lework/api";
 
 import { baseView, errorBlock } from "./base";
-import { toolDuration, toolOutputText, toolState } from "./state";
+import { toolOutputText, toolState } from "./state";
 import type { ToolView } from "./types";
 import { asRecord, asString, trimmedText } from "./values";
 
@@ -29,7 +29,6 @@ export function subagentView(part: ContentPart): ToolView {
 	const metadata = asRecord(state.metadata) ?? {};
 	const sessionID =
 		asString(metadata.sessionID) ?? asString(metadata.sessionId) ?? childSessionID(result);
-	const duration = toolDuration(state);
 
 	view.summary = [agent, description].filter((text) => text !== "").join(" · ");
 	view.subagent = {
@@ -38,7 +37,6 @@ export function subagentView(part: ContentPart): ToolView {
 		prompt,
 		result,
 		...(sessionID ? { sessionID } : {}),
-		...(duration ? { duration } : {}),
 		background: input.background === true,
 	};
 	if (prompt !== "") view.blocks.push({ kind: "text", label: "prompt", text: prompt });

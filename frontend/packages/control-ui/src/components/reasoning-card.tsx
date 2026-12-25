@@ -1,8 +1,9 @@
 "use client";
 
-import { reasoningText, visibleReasoning } from "@lework/api";
+import { reasoningText, summarizeTimings, visibleReasoning } from "@lework/api";
 import { useState } from "react";
 import type { Message } from "../types";
+import { LiveDuration } from "./live-duration";
 
 /**
  * ReasoningCard 展示助手消息里的思考片段。
@@ -14,6 +15,11 @@ export function ReasoningCard({ message, mode }: { message: Message; mode: "brie
 	const [expanded, setExpanded] = useState(mode === "full");
 	const text = reasoningText(message);
 	const preview = visibleReasoning(message, "brief");
+	const timing = summarizeTimings(
+		(message.parts ?? []).flatMap((part) =>
+			part.type === "reasoning" && part.timing ? [part.timing] : [],
+		),
+	);
 
 	if (!text) return null;
 
@@ -29,6 +35,15 @@ export function ReasoningCard({ message, mode }: { message: Message; mode: "brie
 					{expanded ? "▾" : "▸"}
 				</span>
 				思考过程
+				{timing.startedAt !== undefined || timing.label ? (
+					<span className="ml-auto shrink-0 text-[11px] tabular-nums">
+						{timing.startedAt !== undefined ? (
+							<LiveDuration startedAt={timing.startedAt} />
+						) : (
+							timing.label
+						)}
+					</span>
+				) : null}
 			</button>
 			<p className="whitespace-pre-wrap px-3 pb-2 leading-relaxed text-muted-foreground">
 				{expanded ? text : preview}

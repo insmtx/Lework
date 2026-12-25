@@ -223,6 +223,7 @@ func runFakePI() {
 					"assistantMessageEvent": map[string]any{"type": "text_end", "content": "hello"},
 				})
 				fakeEvent("tool_execution_start", map[string]any{"toolCallId": "tc1", "toolName": "bash"})
+				fakeEvent("tool_execution_update", map[string]any{"toolCallId": "tc1", "toolName": "bash"})
 				fakeEvent("tool_execution_end", map[string]any{"toolCallId": "tc1", "toolName": "bash"})
 				fakeAppendSession(sessionFile,
 					map[string]any{
@@ -497,6 +498,189 @@ func TestBackendEvictsIdleProcesses(t *testing.T) {
 	}
 	if _, err := backend.Prompt(ctx, id, "hi", nil); err != nil {
 		t.Fatalf("Prompt after eviction: %v", err)
+	}
+}
+
+func TestHandleEventToolAndReasoningTiming(t *testing.T) {
+	backend, _ := newTestBackend(t)
+	state := &piSession{id: "ses-live", streamText: make(map[string]string)}
+	backend.mu.Lock()
+	backend.sessions[state.id] = state
+	backend.mu.Unlock()
+	events, _ := subscribe(t, backend)
+
+	handle := func(payload map[string]any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal payload: %v", err)
+		}
+		backend.handleEvent(state, raw)
+	}
+	expectTool := func(eventType, id, name string) {
+		t.Helper()
+		ev := waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == eventType })
+		var data toolEventData
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode %s: %v", eventType, err)
+		}
+		if data.ID != id || data.Name != name {
+			t.Fatalf("%s data = %+v, want id=%q name=%q", eventType, data, id, name)
+		}
+	}
+
+	handle(map[string]any{"type": "tool_execution_start", "toolCallId": "tc1", "toolName": "bash"})
+	expectTool("session.tool.called", "tc1", "bash")
+
+	handle(map[string]any{"type": "tool_execution_update", "toolCallId": "tc1", "toolName": "bash"})
+	expectTool("session.tool.progress", "tc1", "bash")
+
+	handle(map[string]any{"type": "tool_execution_end", "toolCallId": "tc1", "toolName": "bash"})
+	expectTool("session.tool.success", "tc1", "bash")
+
+	handle(map[string]any{"type": "tool_execution_end", "toolCallId": "tc2", "toolName": "bash", "isError": true})
+	expectTool("session.tool.failed", "tc2", "bash")
+
+	handle(map[string]any{
+		"type":       "tool_execution_end",
+		"toolCallId": "tc3",
+		"toolName":   "bash",
+		"error":      map[string]any{"message": "boom"},
+	})
+	expectTool("session.tool.failed", "tc3", "bash")
+
+	assistantMessageID := "ses-live:a:1700000000001"
+	handleMessageAt := func(timestamp int64, update map[string]any) {
+		handle(map[string]any{
+			"type":                  "message_update",
+			"message":               map[string]any{"role": "assistant", "timestamp": timestamp},
+			"assistantMessageEvent": update,
+		})
+	}
+	handleMessage := func(update map[string]any) {
+		handleMessageAt(1700000000001, update)
+	}
+	expectReasoning := func(eventType string, ordinal int, wantDelta, wantText string) {
+		t.Helper()
+		ev := waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == eventType })
+		var data struct {
+			AssistantMessageID string `json:"assistantMessageID"`
+			Ordinal            int    `json:"ordinal"`
+			Delta              string `json:"delta"`
+			Text               string `json:"text"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode %s: %v", eventType, err)
+		}
+		if data.AssistantMessageID != assistantMessageID || data.Ordinal != ordinal {
+			t.Fatalf("%s data = %+v, want message=%q ordinal=%d", eventType, data, assistantMessageID, ordinal)
+		}
+		if wantDelta != "" && data.Delta != wantDelta {
+			t.Fatalf("%s delta = %q, want %q", eventType, data.Delta, wantDelta)
+		}
+		if wantText != "" && data.Text != wantText {
+			t.Fatalf("%s text = %q, want %q", eventType, data.Text, wantText)
+		}
+	}
+
+	handleMessage(map[string]any{"type": "thinking_start"})
+	expectReasoning("session.reasoning.started", 0, "", "")
+	handleMessage(map[string]any{"type": "thinking_delta", "delta": "step "})
+	expectReasoning("session.reasoning.delta", 0, "step ", "")
+	handleMessage(map[string]any{"type": "thinking_delta", "delta": "two"})
+	expectReasoning("session.reasoning.delta", 0, "two", "")
+	handleMessage(map[string]any{"type": "thinking_end"})
+	expectReasoning("session.reasoning.ended", 0, "", "step two")
+
+	handleMessage(map[string]any{"type": "thinking_start"})
+	expectReasoning("session.reasoning.started", 1, "", "")
+	handleMessage(map[string]any{"type": "thinking_delta", "delta": "more"})
+	expectReasoning("session.reasoning.delta", 1, "more", "")
+	handleMessage(map[string]any{"type": "thinking_end", "content": "more"})
+	expectReasoning("session.reasoning.ended", 1, "", "more")
+
+	expectText := func(eventType, wantMessageID string, ordinal int, wantDelta, wantText string) {
+		t.Helper()
+		ev := waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == eventType })
+		var data struct {
+			AssistantMessageID string `json:"assistantMessageID"`
+			Ordinal            int    `json:"ordinal"`
+			Delta              string `json:"delta"`
+			Text               string `json:"text"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode %s: %v", eventType, err)
+		}
+		if data.AssistantMessageID != wantMessageID || data.Ordinal != ordinal {
+			t.Fatalf("%s data = %+v, want message=%q ordinal=%d", eventType, data, wantMessageID, ordinal)
+		}
+		if wantDelta != "" && data.Delta != wantDelta {
+			t.Fatalf("%s delta = %q, want %q", eventType, data.Delta, wantDelta)
+		}
+		if wantText != "" && data.Text != wantText {
+			t.Fatalf("%s text = %q, want %q", eventType, data.Text, wantText)
+		}
+	}
+
+	handleMessage(map[string]any{"type": "text_start"})
+	expectText("session.text.delta", assistantMessageID, 0, "", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "he"})
+	expectText("session.text.delta", assistantMessageID, 0, "he", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "llo"})
+	expectText("session.text.delta", assistantMessageID, 0, "llo", "")
+	handleMessage(map[string]any{"type": "text_end"})
+	expectText("session.text.ended", assistantMessageID, 0, "", "hello")
+
+	handleMessage(map[string]any{"type": "text_start"})
+	expectText("session.text.delta", assistantMessageID, 1, "", "")
+	handleMessage(map[string]any{"type": "text_delta", "delta": "bye"})
+	expectText("session.text.delta", assistantMessageID, 1, "bye", "")
+	handleMessage(map[string]any{"type": "text_end", "content": "bye"})
+	expectText("session.text.ended", assistantMessageID, 1, "", "bye")
+
+	secondMessageID := "ses-live:a:1700000000002"
+	handleMessageAt(1700000000002, map[string]any{"type": "text_start"})
+	expectText("session.text.delta", secondMessageID, 0, "", "")
+	handleMessageAt(1700000000002, map[string]any{"type": "text_delta", "delta": "new"})
+	expectText("session.text.delta", secondMessageID, 0, "new", "")
+	handleMessageAt(1700000000002, map[string]any{"type": "text_end"})
+	expectText("session.text.ended", secondMessageID, 0, "", "new")
+
+	history := toMessages("ses-live", []storedEntry{{
+		id: "a1",
+		msg: piMessage{
+			Role: "assistant",
+			Content: []byte(`[
+				{"type":"thinking","thinking":"step two"},
+				{"type":"text","text":"hello"},
+				{"type":"text","text":"bye"}
+			]`),
+			Timestamp: 1700000000001,
+		},
+	}})
+	if len(history[0].Parts) != 3 {
+		t.Fatalf("history parts = %+v, want 3", history[0].Parts)
+	}
+	historyReasoningID := history[0].Parts[0].Timing.ID
+	if historyReasoningID != assistantMessageID+":reasoning:0" {
+		t.Fatalf("history reasoning id = %q, want %q", historyReasoningID, assistantMessageID+":reasoning:0")
+	}
+	if history[0].Parts[1].Timing.ID != assistantMessageID+":text:0" ||
+		history[0].Parts[2].Timing.ID != assistantMessageID+":text:1" {
+		t.Fatalf("history text ids = %q, %q", history[0].Parts[1].Timing.ID, history[0].Parts[2].Timing.ID)
+	}
+
+	handle(map[string]any{"type": "agent_start"})
+	ev := waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == "session.execution.started" })
+	if ev.SessionID != "ses-live" {
+		t.Fatalf("execution started event = %+v", ev)
+	}
+	handle(map[string]any{
+		"type":     "agent_end",
+		"messages": []map[string]any{{"role": "assistant", "stopReason": "stop"}},
+	})
+	ev = waitEvent(t, events, func(ev opencode.Event) bool { return ev.Type == "session.execution.succeeded" })
+	if ev.SessionID != "ses-live" {
+		t.Fatalf("execution succeeded event = %+v", ev)
 	}
 }
 

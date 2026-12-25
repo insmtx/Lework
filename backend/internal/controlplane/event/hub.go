@@ -9,18 +9,21 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // Event 是转发给浏览器订阅者的节点事件。
 //
 // Data 保持原始 JSON，避免 Hub 为不同事件类型引入业务解析逻辑。
 type Event struct {
-	NodeID    string          `json:"node_id"`
-	SessionID string          `json:"session_id,omitempty"`
-	Seq       int64           `json:"seq"`
-	Type      string          `json:"type"`
-	Data      json.RawMessage `json:"data,omitempty"`
-	Time      time.Time       `json:"time"`
+	NodeID    string                 `json:"node_id"`
+	SessionID string                 `json:"session_id,omitempty"`
+	Seq       int64                  `json:"seq"`
+	Type      string                 `json:"type"`
+	Data      json.RawMessage        `json:"data,omitempty"`
+	Time      time.Time              `json:"time"`
+	Timing    *messaging.EventTiming `json:"timing,omitempty"`
 
 	// Owner 是发布该状态事件的进程纪元。节点重连后可能由另一个实例接管，
 	// 接收方用它区分新旧 owner，避免旧快照覆盖新状态。

@@ -1,11 +1,11 @@
 import type { ContentPart } from "@lework/api";
 
 import { baseView, errorBlock } from "./base";
-import { toolDuration, toolOutputText, toolState } from "./state";
+import { toolOutputText, toolState } from "./state";
 import type { ToolView } from "./types";
 import { asNumber, asRecord, asString, firstLine, stripAnsi } from "./values";
 
-/** shellView 把 shell 调用渲染成终端：命令一行，输出一段，末尾是退出码和耗时。 */
+/** shellView 把 shell 调用渲染成终端：命令一行，输出一段，末尾是退出码。 */
 export function shellView(part: ContentPart): ToolView {
 	const state = toolState(part);
 	const view = baseView(part);
@@ -15,7 +15,6 @@ export function shellView(part: ContentPart): ToolView {
 	const output = stripAnsi(toolOutputText(state)).replace(/\s+$/, "");
 	const metadata = asRecord(state.metadata) ?? {};
 	const exit = asNumber(metadata.exit) ?? asNumber(metadata.exitCode) ?? asNumber(metadata.code);
-	const duration = toolDuration(state);
 
 	view.summary = command !== "" ? command : firstLine(output);
 	if (command !== "") {
@@ -25,7 +24,6 @@ export function shellView(part: ContentPart): ToolView {
 			...(workdir ? { workdir } : {}),
 			output,
 			...(exit !== undefined ? { exit } : {}),
-			...(duration ? { duration } : {}),
 		});
 	} else if (output !== "") {
 		view.blocks.push({ kind: "code", text: output });

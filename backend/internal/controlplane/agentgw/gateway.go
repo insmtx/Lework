@@ -514,6 +514,7 @@ func (g *Gateway) publishEvent(ctx context.Context, nodeID string, ev *protocol.
 		Type:      ev.Type,
 		Data:      ev.Data,
 		Time:      ev.Time,
+		Timing:    ev.Timing,
 	}
 	if published.Time.IsZero() {
 		published.Time = time.Now()

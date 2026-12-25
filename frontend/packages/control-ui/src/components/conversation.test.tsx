@@ -369,12 +369,17 @@ describe("Conversation tool display", () => {
 				id: "m1",
 				role: "assistant",
 				parts: [
-					{ type: "reasoning", text: "先看目录结构" },
+					{
+						type: "reasoning",
+						text: "先看目录结构",
+						timing: { kind: "reasoning", duration_ms: 800 },
+					},
 					{
 						type: "tool",
 						tool: "bash",
 						callID: "c1",
 						state: { status: "completed", input: { command: "ls" } },
+						timing: { kind: "tool", category: "shell", duration_ms: 1200 },
 					},
 				],
 			},
@@ -387,12 +392,13 @@ describe("Conversation tool display", () => {
 						tool: "read",
 						callID: "c2",
 						state: { status: "completed", input: { filePath: "a.ts" } },
+						timing: { kind: "tool", category: "read", duration_ms: 300 },
 					},
 				],
 			},
 		]);
 
-		expect(screen.getByText("1 次命令 · 1 段思考 · 1 次读取")).toBeTruthy();
+		expect(screen.getByText("1 次读取 300ms · 1 次命令 1.2s · 1 段思考 800ms")).toBeTruthy();
 		expect(screen.queryByText("助手")).toBeNull();
 	});
 
@@ -411,6 +417,7 @@ describe("Conversation tool display", () => {
 						tool: "bash",
 						callID: "c1",
 						state: { status: "completed", input: { command: "ls" } },
+						timing: { kind: "tool", category: "shell", duration_ms: 500 },
 					},
 				],
 			},
@@ -424,12 +431,13 @@ describe("Conversation tool display", () => {
 						tool: "bash",
 						callID: "c2",
 						state: { status: "completed", input: { command: "pwd" } },
+						timing: { kind: "tool", category: "shell", duration_ms: 500 },
 					},
 				],
 			},
 		]);
 
-		expect(screen.getAllByText("1 次命令")).toHaveLength(2);
+		expect(screen.getAllByText("1 次命令 500ms")).toHaveLength(2);
 	});
 
 	it("隐藏工具但仍展示思考时保留这条消息", () => {

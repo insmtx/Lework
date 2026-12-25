@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/insmtx/lework/backend/internal/agentd/opencode"
+	"github.com/insmtx/lework/backend/pkg/messaging"
 )
 
 // fakeBackendServer is a minimal app-server: it answers initialize and delegates
@@ -910,6 +911,103 @@ func TestBackendSubscribeEventsMapsNotification(t *testing.T) {
 	ev := nextEvent(t, events)
 	if ev.Type != "session.execution.started" || ev.SessionID != "th_1" {
 		t.Fatalf("event = %+v, want session.execution.started for th_1", ev)
+	}
+}
+
+func TestBackendSubscribeEventsReasoningAndToolTiming(t *testing.T) {
+	backend, ctx, fs := newBackendForTest(t, func(string, json.RawMessage) (any, error) {
+		return struct{}{}, nil
+	})
+	events, err := backend.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	type payload struct {
+		AssistantMessageID string `json:"assistantMessageID"`
+		Ordinal            int    `json:"ordinal"`
+		Text               string `json:"text"`
+		ID                 string `json:"id"`
+		Name               string `json:"name"`
+	}
+
+	fs.sendNotification("item/started", ItemEvent{
+		ThreadID:    "th_1",
+		Item:        ThreadItem{ID: "it_r", Type: "reasoning"},
+		StartedAtMs: 1000,
+	})
+	started := nextEvent(t, events)
+	if started.Type != "session.reasoning.started" || started.SessionID != "th_1" {
+		t.Fatalf("started event = %+v, want session.reasoning.started on th_1", started)
+	}
+	var startedData payload
+	if err := json.Unmarshal(started.Data, &startedData); err != nil {
+		t.Fatalf("decode started data: %v", err)
+	}
+	if startedData.AssistantMessageID != "it_r" || startedData.Ordinal != 0 {
+		t.Fatalf("started data = %+v, want it_r ordinal 0", startedData)
+	}
+	if started.Timing == nil ||
+		started.Timing.Kind != messaging.TimingKindReasoning ||
+		started.Timing.ID != "it_r:reasoning:0" ||
+		started.Timing.ParentID != "it_r" ||
+		started.Timing.StartedAt != 1000 ||
+		started.Timing.Status != messaging.TimingStatusRunning ||
+		started.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("started timing = %+v", started.Timing)
+	}
+
+	fs.sendNotification("item/completed", json.RawMessage(`{"threadId":"th_1",`+
+		`"item":{"id":"it_r","type":"reasoning","summary":["thinking"],"content":["raw"]},`+
+		`"completedAtMs":2500}`))
+	ended := nextEvent(t, events)
+	if ended.Type != "session.reasoning.ended" || ended.SessionID != "th_1" {
+		t.Fatalf("ended event = %+v, want session.reasoning.ended on th_1", ended)
+	}
+	var endedData payload
+	if err := json.Unmarshal(ended.Data, &endedData); err != nil {
+		t.Fatalf("decode ended data: %v", err)
+	}
+	if endedData.AssistantMessageID != "it_r" || endedData.Ordinal != 0 || endedData.Text != "thinking\nraw" {
+		t.Fatalf("ended data = %+v, want it_r ordinal 0 with text", endedData)
+	}
+	if ended.Timing == nil ||
+		ended.Timing.Kind != messaging.TimingKindReasoning ||
+		ended.Timing.ID != "it_r:reasoning:0" ||
+		ended.Timing.CompletedAt != 2500 ||
+		ended.Timing.Status != messaging.TimingStatusCompleted ||
+		ended.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("ended timing = %+v", ended.Timing)
+	}
+
+	fs.sendNotification("item/completed", ItemEvent{
+		ThreadID: "th_1",
+		Item: ThreadItem{
+			ID:      "it_c",
+			Type:    "commandExecution",
+			Command: "false",
+			Status:  "failed",
+		},
+		CompletedAtMs: 3500,
+	})
+	toolFailed := nextEvent(t, events)
+	if toolFailed.Type != "session.tool.failed" || toolFailed.SessionID != "th_1" {
+		t.Fatalf("tool event = %+v, want session.tool.failed on th_1", toolFailed)
+	}
+	var toolData payload
+	if err := json.Unmarshal(toolFailed.Data, &toolData); err != nil {
+		t.Fatalf("decode tool data: %v", err)
+	}
+	if toolData.ID != "it_c" || toolData.Name != "commandExecution" {
+		t.Fatalf("tool data = %+v, want it_c/commandExecution", toolData)
+	}
+	if toolFailed.Timing == nil ||
+		toolFailed.Timing.Kind != messaging.TimingKindTool ||
+		toolFailed.Timing.Category != "shell" ||
+		toolFailed.Timing.CompletedAt != 3500 ||
+		toolFailed.Timing.Status != messaging.TimingStatusFailed ||
+		toolFailed.Timing.Source != messaging.TimingSourceEngine {
+		t.Fatalf("tool timing = %+v", toolFailed.Timing)
 	}
 }
 
