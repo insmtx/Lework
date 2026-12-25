@@ -1,6 +1,6 @@
 # 移动端「我的电脑」与账号体系设计
 
-> 日期：2026-11-16 ｜ 状态：待确认 ｜ 范围：`backend/internal/controlplane`（账号/节点接口）+ `backend/cmd/lework`（`--reset`）+ `frontend/apps/mobile` + `frontend/packages/api`
+> 日期：2026-11-16 ｜ 状态：已实现 ｜ 范围：`backend/internal/controlplane`（账号/节点接口）+ `backend/cmd/lework`（`--reset`）+ `frontend/apps/mobile` + `frontend/packages/api`
 >
 > 相关文档：`docs/design/2026-11-15-user-accounts-and-node-ownership-design.md`（账号与节点归属的权威设计）、`docs/operations/control-plane.md`
 >

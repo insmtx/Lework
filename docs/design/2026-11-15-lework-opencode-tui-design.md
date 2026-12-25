@@ -1,6 +1,6 @@
 # `lework opencode`：让 TUI 与 Lework 共享 agent 管理的 OpenCode service
 
-> 状态：已实现（本分支）。控制面协议不变；`lework agent` 仍是常驻主程序。
+> 状态：已实现。控制面协议不变；`lework agent` 仍是常驻主程序。
 
 ## 1. 背景与目标
 

@@ -1,7 +1,7 @@
 # PC 端 Markdown 展示样式设计
 
 - 日期：2026-12-07
-- 状态：已按独立评审修正，待执行
+- 状态：已实现（v0.18.13）
 - 范围：`frontend/packages/styles/globals.css`、
   `frontend/packages/app-ui/components/common/{MarkdownRenderer,PlanBlock}.tsx`、
   `frontend/packages/control-ui/src/components/{conversation,file-preview}.tsx`

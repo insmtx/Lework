@@ -1,6 +1,6 @@
 # 桌面端 localhost 端口透明隧道设计
 
-> 日期：2026-12-05 ｜ 状态：待批准 ｜ 范围：桌面端（PC 优先）、控制面隧道端点、节点 agent
+> 日期：2026-12-05 ｜ 状态：已实现（已合入 main） ｜ 范围：桌面端（PC 优先）、控制面隧道端点、节点 agent
 >
 > 相关文档：`docs/design/2026-12-04-desktop-embedded-backend-design.md`、
 > `docs/architecture/agent-runtime.md`、`docs/operations/control-plane.md`

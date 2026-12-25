@@ -1,7 +1,7 @@
 # 统一事件耗时设计
 
 - 日期：2026-12-16
-- 状态：待评审
+- 状态：已实现（已合入 main）
 - 关联：`docs/design/2026-12-13-usage-runtime-stats-design.md`、`docs/design/2026-11-30-lework-codex-dual-engine-design.md`、`docs/opencode/06-会话与消息模型.md`
 - 范围：节点 agent（OpenCode / Pi / DSH / Codex）、控制面、Web 控制台、移动端；不改各引擎本体
 

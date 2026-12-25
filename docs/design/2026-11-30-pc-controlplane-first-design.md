@@ -4,7 +4,7 @@
 - 范围：`frontend/apps/desktop`、`frontend/apps/web`、`frontend/packages/app-ui`、
   `frontend/packages/control-ui`、`frontend/packages/store`、`frontend/packages/api`
 - 决策者：产品（已确认方向）
-- 状态：待确认
+- 状态：已实现（旧企业版页面已移除）
 
 ## 1. 意图与背景
 

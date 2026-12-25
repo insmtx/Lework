@@ -1,7 +1,7 @@
 # PC 控制台侧栏完整逻辑（A 方案）
 
 - 日期：2026-12-07
-- 状态：设计待确认，未改代码
+- 状态：已实现（v0.18.12）；v0.18.60 移除侧栏「会话」一级入口，其余保留
 - 范围：`frontend/packages/app-ui`、`frontend/packages/control-ui`、
   `frontend/apps/{control-plane,web,desktop}`；不含 `frontend/apps/mobile`
 - 前置：`docs/design/2026-12-05-pc-console-two-column-design.md`（已上线的两栏布局）

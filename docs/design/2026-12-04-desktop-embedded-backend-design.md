@@ -1,6 +1,6 @@
 # 桌面端内置控制面与 agent 设计
 
-> 日期：2026-12-04 ｜ 状态：待批准 ｜ 范围：桌面端（Windows / Linux）、裸 `lework` 本地模式
+> 日期：2026-12-04 ｜ 状态：已实现 ｜ 范围：桌面端（Windows / Linux）、裸 `lework` 本地模式
 >
 > 相关文档：`docs/design/2026-11-14-controlplane-nats-pg-design.md`、`docs/superpowers/specs/2026-11-11-lework-combined-startup-design.md`、`docs/operations/control-plane.md`
 

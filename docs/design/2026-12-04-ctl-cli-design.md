@@ -2,7 +2,7 @@
 
 - 日期：2026-12-04
 - 范围：`backend/cmd/lework/`、`backend/internal/controlplane/{authz,api,store,schedule}`、`backend/internal/ctlclient/`、`backend/internal/agentd/`（只发布控制面地址）
-- 状态：待确认
+- 状态：已实现
 
 ## 1. 意图与背景
 

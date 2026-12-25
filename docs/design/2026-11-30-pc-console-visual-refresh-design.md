@@ -1,7 +1,7 @@
 # PC 控制面内容区视觉重构设计
 
 - 日期：2026-11-30
-- 状态：待确认
+- 状态：已实现
 - 范围：`frontend/packages/styles`、`frontend/packages/design-tokens`、
   `frontend/packages/app-ui`、`frontend/packages/control-ui`、
   `frontend/apps/control-plane`

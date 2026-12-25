@@ -1,7 +1,7 @@
 # Lework Codex 双引擎接管设计
 
 - 日期：2026-11-30
-- 状态：设计评审中
+- 状态：已实现
 - 关联：`docs/design/2026-11-15-lework-opencode-tui-design.md`、`docs/architecture/as-built.md`
 - 范围：节点 agent、控制面、前端、`lework` CLI
 

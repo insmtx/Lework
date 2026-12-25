@@ -1,6 +1,6 @@
 # 用户体系与节点归属设计（扫码加入）
 
-> 日期：2026-11-15 ｜ 状态：待确认 ｜ 范围：控制面（`lework serve` / 裸 `lework`）+ `lework agent`
+> 日期：2026-11-15 ｜ 状态：已实现 ｜ 范围：控制面（`lework serve` / 裸 `lework`）+ `lework agent`
 >
 > 相关文档：`docs/architecture/as-built.md`、`docs/operations/control-plane.md`、`docs/product/overview.md`
 

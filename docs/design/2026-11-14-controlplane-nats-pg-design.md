@@ -1,6 +1,6 @@
 # 控制面接入 NATS + PostgreSQL 设计
 
-> 日期：2026-11-14 ｜ 状态：已确认，待实现 ｜ 范围：控制面（`lework serve` 与裸 `lework`）
+> 日期：2026-11-14 ｜ 状态：已实现（当前控制面架构） ｜ 范围：控制面（`lework serve` 与裸 `lework`）
 >
 > 相关文档：`docs/architecture/as-built.md`、`docs/operations/control-plane.md`
 
