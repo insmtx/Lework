@@ -11,6 +11,7 @@
 	"exports": {
 		".": "./index.ts",
 		"./components/*": "./components/*.tsx",
+		"./utils/*": "./utils/*.ts",
 		"./sidebar-slot": "./components/layout/sidebar-slot.tsx"
 	},
 	"dependencies": {

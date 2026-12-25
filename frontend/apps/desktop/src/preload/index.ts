@@ -27,14 +27,17 @@ import {
 	desktopTestServerConnectionChannel,
 	desktopUseLocalBackendChannel,
 } from "../shared/desktop-config";
+import { type DesktopPreviewApi, desktopPreviewLocalURLChannel } from "../shared/desktop-preview";
 
-const desktopApi: DesktopUpdateApi & DesktopConfigApi = {
+const desktopApi: DesktopUpdateApi & DesktopConfigApi & DesktopPreviewApi = {
 	getState: () => ipcRenderer.invoke(desktopUpdateGetStateChannel),
 	checkForUpdates: () => ipcRenderer.invoke(desktopUpdateCheckChannel),
 	quitAndInstall: () => ipcRenderer.invoke(desktopUpdateRestartChannel),
 	openPolicyPdf: (document: DesktopPolicyDocument) =>
 		ipcRenderer.invoke(desktopOpenPolicyPdfChannel, document),
 	openExternal: (url: string) => ipcRenderer.invoke(desktopOpenExternalChannel, url),
+	previewLocalURL: (nodeID: string, url: string) =>
+		ipcRenderer.invoke(desktopPreviewLocalURLChannel, nodeID, url),
 	getServerAddress: () => ipcRenderer.invoke(desktopGetServerAddressChannel),
 	setApiBaseURL: (url: string) => ipcRenderer.invoke(desktopSetApiBaseURLChannel, url),
 	testServerConnection: (url: string) =>

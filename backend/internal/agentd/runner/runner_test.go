@@ -240,9 +240,11 @@ func (f *fakeRequestHandler) Handle(context.Context, string, json.RawMessage) (a
 	return <-f.results, nil
 }
 
-func (f *fakeRequestHandler) PTYEvents() <-chan protocol.Event { return f.events }
+func (f *fakeRequestHandler) StreamEvents() <-chan protocol.Event { return f.events }
 
 func (f *fakeRequestHandler) ClosePTYs() { f.closed.Store(true) }
+
+func (f *fakeRequestHandler) CloseTunnels() {}
 
 type stubSupervisor struct{}
 
@@ -925,6 +927,7 @@ func TestHelloCapabilitiesIncludeI1BMethods(t *testing.T) {
 		"form.list", "form.global_list", "form.reply", "form.cancel",
 		"file.list", "file.read",
 		"pty.create", "pty.attach", "pty.write", "pty.resize", "pty.close",
+		"tunnel.open", "tunnel.write", "tunnel.close",
 		"model.snapshot",
 		"model.default.set",
 		"provider.save",

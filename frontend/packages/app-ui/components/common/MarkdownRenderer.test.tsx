@@ -48,6 +48,55 @@ describe("MarkdownRenderer external links", () => {
 	});
 });
 
+describe("MarkdownRenderer local preview", () => {
+	afterEach(() => {
+		cleanup();
+		delete (window as Window & { leworkDesktop?: unknown }).leworkDesktop;
+	});
+
+	it("routes loopback links to the desktop preview callback", () => {
+		const localPreview = vi.fn();
+
+		render(
+			<MarkdownRenderer
+				content="Open [app](http://localhost:5173/dashboard)."
+				localPreview={localPreview}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "app" }));
+		expect(localPreview).toHaveBeenCalledWith("http://localhost:5173/dashboard");
+	});
+
+	it("keeps external links on the normal external path", () => {
+		const localPreview = vi.fn();
+		const openExternal = vi.fn().mockResolvedValue(true);
+		(window as Window & { leworkDesktop?: { openExternal: typeof openExternal } }).leworkDesktop = {
+			openExternal,
+		};
+
+		render(
+			<MarkdownRenderer content="See [docs](https://example.com)." localPreview={localPreview} />,
+		);
+
+		fireEvent.click(screen.getByRole("link", { name: "docs" }));
+		expect(openExternal).toHaveBeenCalledWith("https://example.com");
+		expect(localPreview).not.toHaveBeenCalled();
+	});
+
+	it("leaves loopback links unchanged when no preview callback is provided", () => {
+		const open = vi.spyOn(window, "open").mockImplementation(() => null);
+
+		render(<MarkdownRenderer content="Open [app](http://localhost:5173)." />);
+
+		const link = screen.getByRole("link", { name: "app" });
+		expect(link).toHaveAttribute("target", "_blank");
+		fireEvent.click(link);
+		expect(open).toHaveBeenCalledWith("http://localhost:5173", "_blank", "noopener,noreferrer");
+		open.mockRestore();
+	});
+});
+
 describe("MarkdownRenderer code blocks", () => {
 	afterEach(() => {
 		cleanup();

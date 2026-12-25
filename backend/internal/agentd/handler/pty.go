@@ -58,10 +58,13 @@ type terminalSession struct {
 	closeOnce sync.Once
 }
 
-func newPTYManager() *ptyManager {
+func newPTYManager(events chan protocol.Event) *ptyManager {
+	if events == nil {
+		events = make(chan protocol.Event, ptyEventBuffer)
+	}
 	return &ptyManager{
 		terminals: make(map[string]*terminalSession),
-		events:    make(chan protocol.Event, ptyEventBuffer),
+		events:    events,
 	}
 }
 

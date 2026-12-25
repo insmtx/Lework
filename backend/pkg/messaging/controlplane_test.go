@@ -36,6 +36,14 @@ func TestControlPlaneSubjects(t *testing.T) {
 		t.Fatalf("pty subject = %q, want %q", pty, "cp.pty.node-1.pty-9")
 	}
 
+	tunnel, err := ControlPlaneTunnelSubject("node-1", "t-9")
+	if err != nil {
+		t.Fatalf("ControlPlaneTunnelSubject: %v", err)
+	}
+	if tunnel != "cp.tunnel.node-1.t-9" {
+		t.Fatalf("tunnel subject = %q, want %q", tunnel, "cp.tunnel.node-1.t-9")
+	}
+
 	pair, err := ControlPlanePairSubject("claim-1")
 	if err != nil {
 		t.Fatalf("ControlPlanePairSubject: %v", err)
@@ -64,6 +72,12 @@ func TestControlPlaneSubjects(t *testing.T) {
 	if _, err := ControlPlanePTYSubject("node-1", ""); err == nil {
 		t.Error("empty pty id should fail for the pty subject")
 	}
+	if _, err := ControlPlaneTunnelSubject("", "t-1"); err == nil {
+		t.Error("empty node id should fail for the tunnel subject")
+	}
+	if _, err := ControlPlaneTunnelSubject("node-1", ""); err == nil {
+		t.Error("empty tunnel id should fail for the tunnel subject")
+	}
 	if _, err := ControlPlanePairSubject(""); err == nil {
 		t.Error("empty claim id should fail for the pair subject")
 	}
@@ -81,6 +95,10 @@ func TestControlPlaneSubjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ControlPlanePTYSubject(n.1, p.1): %v", err)
 	}
+	tunnel, err = ControlPlaneTunnelSubject("n.1", "t.1")
+	if err != nil {
+		t.Fatalf("ControlPlaneTunnelSubject(n.1, t.1): %v", err)
+	}
 	pair, err = ControlPlanePairSubject("c.1")
 	if err != nil {
 		t.Fatalf("ControlPlanePairSubject(c.1): %v", err)
@@ -93,6 +111,9 @@ func TestControlPlaneSubjects(t *testing.T) {
 	}
 	if pty != "cp.pty.n_1.p_1" {
 		t.Errorf("pty subject = %q, want sanitized token", pty)
+	}
+	if tunnel != "cp.tunnel.n_1.t_1" {
+		t.Errorf("tunnel subject = %q, want sanitized token", tunnel)
 	}
 	if pair != "cp.pair.c_1" {
 		t.Errorf("pair subject = %q, want sanitized token", pair)

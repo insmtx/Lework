@@ -11,6 +11,7 @@ import {
 	reasoningText,
 } from "@lework/api";
 import { MarkdownRenderer } from "@lework/app-ui/components/common/MarkdownRenderer";
+import { desktopLocalPreview } from "@lework/app-ui/utils/open-external-link";
 import { groupProcessRows } from "@lework/tool-view";
 import { Button } from "@lework/ui/components/ui/button";
 import { cn } from "@lework/ui/lib/utils";
@@ -281,6 +282,7 @@ function MessageTurn({
 						content={message.text}
 						className="markdown-body"
 						fileLinks={directory && onOpenFile ? { directory, onOpen: onOpenFile } : undefined}
+						localPreview={desktopLocalPreview(nodeID)}
 					/>
 				</div>
 			) : null}

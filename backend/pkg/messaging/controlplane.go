@@ -19,6 +19,7 @@ const (
 	controlPlaneEventPrefix   = "cp.events.node."
 	controlPlaneRequestPrefix = "cp.node."
 	controlPlanePTYPrefix     = "cp.pty."
+	controlPlaneTunnelPrefix  = "cp.tunnel."
 	controlPlaneLivePrefix    = "cp.live.node."
 	controlPlanePairPrefix    = "cp.pair."
 )
@@ -74,6 +75,24 @@ func ControlPlanePTYSubject(nodeID, ptyID string) (string, error) {
 		return "", err
 	}
 	return controlPlanePTYPrefix + nodeToken + "." + ptyToken, nil
+}
+
+// ControlPlaneTunnelSubject 构建一条隧道数据流的 subject。
+//
+// 格式：cp.tunnel.<node_id>.<tunnel_id>
+//
+// 与 PTY 同族走 Core NATS：预览字节是易失数据，丢块由订阅端按 seq 断开
+// 兜底，不值得为每条隧道落盘。
+func ControlPlaneTunnelSubject(nodeID, tunnelID string) (string, error) {
+	nodeToken, err := sanitizeSubjectToken(nodeID, "node id")
+	if err != nil {
+		return "", err
+	}
+	tunnelToken, err := sanitizeSubjectToken(tunnelID, "tunnel id")
+	if err != nil {
+		return "", err
+	}
+	return controlPlaneTunnelPrefix + nodeToken + "." + tunnelToken, nil
 }
 
 // ControlPlaneLiveSubject 构建增量事件广播的 subject。

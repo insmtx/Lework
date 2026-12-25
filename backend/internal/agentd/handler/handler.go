@@ -380,6 +380,10 @@ type Handler struct {
 	supervisor        SupervisorAPI
 	idempotency       *idempotencyStore
 	pty               *ptyManager
+	// stream is the single event pipe shared by PTY and tunnel managers; the
+	// runner forwards it to the control plane.
+	stream  chan protocol.Event
+	tunnels *tunnelManager
 	// workspaceRoots confines session.create and file/PTY access when non-empty.
 	// Roots come from config.Config.WorkspaceRoots, which Validate already
 	// required to be absolute.
@@ -449,12 +453,15 @@ func WithModelConfig(path string, managedConfig, attachOnly bool) Option {
 // New builds a handler around the OpenCode client and service supervisor. The
 // OpenCode engine is registered by default so existing callers are unchanged.
 func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
+	stream := make(chan protocol.Event, ptyEventBuffer)
 	h := &Handler{
 		opencode:          openCode,
 		openCodeTerminals: opencode.NewTerminalBackend(openCode),
 		supervisor:        service,
 		idempotency:       newIdempotencyStore(idempotencyTTL),
-		pty:               newPTYManager(),
+		pty:               newPTYManager(stream),
+		stream:            stream,
+		tunnels:           newTunnelManager(stream),
 		engines:           map[string]engine.SessionBackend{engine.OpenCode: openCode},
 		engineSupers:      map[string]SupervisorAPI{engine.OpenCode: service},
 		owners:            newOwnerCache(maxOwnerEntries),
@@ -468,11 +475,11 @@ func New(openCode OpenCodeAPI, service SupervisorAPI, opts ...Option) *Handler {
 	return h
 }
 
-// PTYEvents returns the terminal output/exit stream owned by the handler. The
-// runner forwards these events to the control plane; the channel itself is
-// never closed so a reconnect can reuse the same handler.
-func (h *Handler) PTYEvents() <-chan protocol.Event {
-	return h.pty.events
+// StreamEvents returns the terminal output and tunnel byte stream owned by the
+// handler. The channel is intentionally never closed: a reconnect reuses the
+// same handler, and the runner's context ends the forwarding goroutine.
+func (h *Handler) StreamEvents() <-chan protocol.Event {
+	return h.stream
 }
 
 // ClosePTYs terminates every terminal owned by this handler. It is called when
@@ -480,6 +487,12 @@ func (h *Handler) PTYEvents() <-chan protocol.Event {
 // processes behind.
 func (h *Handler) ClosePTYs() {
 	h.pty.closeAll()
+}
+
+// CloseTunnels terminates every preview tunnel, for the same reason as
+// ClosePTYs: a dropped control-plane connection must not keep page sockets open.
+func (h *Handler) CloseTunnels() {
+	h.tunnels.closeAll()
 }
 
 // terminalBackend resolves the terminal owner for a session; OpenCode always
@@ -841,6 +854,13 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		return h.resizePTY(ctx, params)
 	case "pty.close":
 		return h.closePTY(params)
+
+	case "tunnel.open":
+		return h.openTunnel(params)
+	case "tunnel.write":
+		return h.writeTunnel(params)
+	case "tunnel.close":
+		return h.closeTunnel(params)
 
 	case "form.list":
 		var p FormListParams

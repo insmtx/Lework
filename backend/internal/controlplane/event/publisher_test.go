@@ -169,6 +169,49 @@ func TestPublisherRoutesPTYEventToCore(t *testing.T) {
 	}
 }
 
+func TestPublisherRoutesTunnelEventsToCore(t *testing.T) {
+	for _, eventType := range []string{"tunnel.data", "tunnel.close"} {
+		bus := &fakeBus{}
+		core := &fakeCore{}
+		pub := NewPublisher(bus, core)
+
+		want := Event{
+			NodeID: "n1",
+			Type:   eventType,
+			Data:   json.RawMessage(`{"tunnel_id":"t1","seq":1,"data":"aGk="}`),
+		}
+		if err := pub.PublishEvent(context.Background(), want); err != nil {
+			t.Fatalf("PublishEvent(%s): %v", eventType, err)
+		}
+
+		if core.subject != "cp.tunnel.n1.t1" {
+			t.Fatalf("%s subject = %q, want %q", eventType, core.subject, "cp.tunnel.n1.t1")
+		}
+		var got Event
+		if err := json.Unmarshal(core.data, &got); err != nil {
+			t.Fatalf("unmarshal %s payload: %v", eventType, err)
+		}
+		if !sameEvent(got, want) {
+			t.Fatalf("%s payload mismatch: got %#v, want %#v", eventType, got, want)
+		}
+		if len(bus.published) != 0 {
+			t.Fatalf("%s must not enter JetStream, got %#v", eventType, bus.published)
+		}
+	}
+}
+
+func TestPublisherRejectsTunnelWithoutID(t *testing.T) {
+	pub := NewPublisher(&fakeBus{}, &fakeCore{})
+	err := pub.PublishEvent(context.Background(), Event{
+		NodeID: "n1",
+		Type:   "tunnel.data",
+		Data:   json.RawMessage(`{"data":"aGk="}`),
+	})
+	if err == nil {
+		t.Fatal("tunnel event without tunnel_id must fail")
+	}
+}
+
 func TestPublisherRoutesLiveEventsToCore(t *testing.T) {
 	bus := &fakeBus{}
 	core := &fakeCore{}

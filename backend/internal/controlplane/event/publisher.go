@@ -25,6 +25,10 @@ const (
 
 	// EventTypeSessionQueueUpdated 通知客户端会话排队列表发生变化。
 	EventTypeSessionQueueUpdated = "session.queue.updated"
+
+	// 预览隧道字节与关闭通知同样易失：走 Core NATS，由订阅端按 seq 断流兜底。
+	EventTypeTunnelData  = "tunnel.data"
+	EventTypeTunnelClose = "tunnel.close"
 )
 
 // IsLiveEvent 判断事件是否为 token 级增量。
@@ -110,6 +114,8 @@ func (p *Publisher) PublishEvent(ctx context.Context, ev Event) error {
 	switch ev.Type {
 	case EventTypePTYOutput, EventTypePTYExit:
 		return p.publishPTY(ctx, ev)
+	case EventTypeTunnelData, EventTypeTunnelClose:
+		return p.publishTunnel(ctx, ev)
 	default:
 		if IsLiveEvent(ev.Type) {
 			return p.publishLive(ctx, ev)
@@ -174,6 +180,37 @@ func (p *Publisher) publishPTY(ctx context.Context, ev Event) error {
 	}
 
 	// 不打印 ev 本身：PTY 负载是终端内容，可能包含密钥或用户输入。
+	data, err := json.Marshal(ev)
+	if err != nil {
+		return fmt.Errorf("publish %s: marshal event: %w", ev.Type, err)
+	}
+	if err := p.core.PublishCore(ctx, subject, data); err != nil {
+		return fmt.Errorf("publish %s to %s: %w", ev.Type, subject, err)
+	}
+	return nil
+}
+
+// publishTunnel 把隧道字节或关闭通知发到 Core NATS。
+//
+// 负载只含 tunnel_id / seq / base64 数据，订阅端按 tunnel_id 过滤；
+// 不盖章 owner/ClusterSeq，避免与预览字节的单调 seq 混淆。
+func (p *Publisher) publishTunnel(ctx context.Context, ev Event) error {
+	var payload struct {
+		TunnelID string `json:"tunnel_id"`
+	}
+	if err := json.Unmarshal(ev.Data, &payload); err != nil {
+		return fmt.Errorf("publish %s: parse tunnel_id: %w", ev.Type, err)
+	}
+	if payload.TunnelID == "" {
+		return fmt.Errorf("publish %s: tunnel_id is required", ev.Type)
+	}
+
+	subject, err := messaging.ControlPlaneTunnelSubject(ev.NodeID, payload.TunnelID)
+	if err != nil {
+		return fmt.Errorf("publish %s: %w", ev.Type, err)
+	}
+
+	// 不打印 ev：预览内容是用户页面数据，可能含密钥。
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("publish %s: marshal event: %w", ev.Type, err)
