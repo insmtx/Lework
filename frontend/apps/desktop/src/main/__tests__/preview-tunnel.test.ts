@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { type AddressInfo, createServer, type Server } from "node:net";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	claimPort,
+	createPreviewTunnelManager,
 	describeTunnelHTTPError,
 	mergeCookieHeader,
 	parseLoopbackPreviewURL,
@@ -67,5 +69,58 @@ describe("describeTunnelHTTPError", () => {
 		expect(describeTunnelHTTPError(409, '{"code":"capability_unavailable"}')).toContain("升级");
 		expect(describeTunnelHTTPError(409, '{"code":"tunnel_limit"}')).toContain("连接过多");
 		expect(describeTunnelHTTPError(500, "boom")).toBe("控制面返回 HTTP 500。");
+	});
+});
+
+describe("createPreviewTunnelManager", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("reschedules idle release after reusing an existing port", async () => {
+		const probe = createServer();
+		await new Promise<void>((resolve, reject) => {
+			probe.once("error", reject);
+			probe.listen(0, "127.0.0.1", () => resolve());
+		});
+		const port = (probe.address() as AddressInfo).port;
+		await new Promise<void>((resolve, reject) =>
+			probe.close((err) => (err ? reject(err) : resolve())),
+		);
+
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const showError = vi.fn();
+		const manager = createPreviewTunnelManager({
+			controlPlaneBaseURL: () => "http://127.0.0.1:8787",
+			cookieSources: () => [],
+			cookiesFor: async () => [],
+			openExternal: async () => undefined,
+			showError,
+		});
+		try {
+			const url = `http://127.0.0.1:${port}/`;
+			expect(await manager.preview("node-a", url)).toBe(true);
+			expect(await manager.preview("node-a", url)).toBe(true);
+			expect(showError).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(60_000);
+			let rebound: Server | undefined;
+			for (let attempt = 0; attempt < 10 && !rebound; attempt++) {
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				rebound = await new Promise<Server | undefined>((resolve) => {
+					const server = createServer();
+					server.once("error", () => resolve(undefined));
+					server.listen(port, "127.0.0.1", () => resolve(server));
+				});
+			}
+			expect(rebound).toBeDefined();
+			if (rebound) {
+				await new Promise<void>((resolve, reject) =>
+					rebound?.close((err) => (err ? reject(err) : resolve())),
+				);
+			}
+		} finally {
+			await manager.close();
+		}
 	});
 });

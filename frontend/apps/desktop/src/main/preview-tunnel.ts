@@ -273,6 +273,7 @@ export function createPreviewTunnelManager(deps: PreviewTunnelDeps): PreviewTunn
 		}
 		if (claim === "reuse" && existing) {
 			if (existing.idleTimer) clearTimeout(existing.idleTimer);
+			if (existing.sockets.size === 0) scheduleIdle(existing);
 			await deps.openExternal(parsed.url);
 			return true;
 		}
