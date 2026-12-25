@@ -222,8 +222,9 @@ export function Composer({
 	};
 
 	const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
-		if (!hasFileDrag(event) || blocked) return;
+		if (!hasFileDrag(event)) return;
 		event.preventDefault();
+		if (blocked) return;
 		setDragActive(true);
 	};
 

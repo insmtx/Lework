@@ -114,12 +114,12 @@ describe("Composer", () => {
 			expect(screen.queryByText("a.txt")).toBeNull();
 		});
 
-		it("节点离线时忽略拖入", () => {
+		it("节点离线时阻止默认打开且忽略拖入", () => {
 			render(<Composer onSend={async () => undefined} nodeConnected={false} />);
 			const zone = screen.getByTestId("composer-dropzone");
 			const file = new File(["abc"], "a.txt");
 
-			fireEvent.dragOver(zone, dragEvent(["Files"], [file]));
+			expect(fireEvent.dragOver(zone, dragEvent(["Files"], [file]))).toBe(false);
 			expect(screen.queryByText("松开添加附件")).toBeNull();
 			expect(fireEvent.drop(zone, dragEvent(["Files"], [file]))).toBe(false);
 			expect(screen.queryByText("a.txt")).toBeNull();
