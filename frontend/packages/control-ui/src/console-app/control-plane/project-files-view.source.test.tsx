@@ -79,8 +79,8 @@ describe("ProjectFilesView 朗读返回地址", () => {
 		);
 
 		fireEvent.click(await screen.findByRole("button", { name: "a.md" }));
-		// 全量并行跑测试时机器较忙，放宽等待，避免 1s 默认超时偶发失败。
-		const preview = await screen.findByTestId("preview", {}, { timeout: 5000 });
+		// 全量并行跑测试时机器较忙，用例超时需大于下面的等待时间。
+		const preview = await screen.findByTestId("preview", {}, { timeout: 10000 });
 		expect(preview).toHaveAttribute("data-href", "/workspaces?project=p1&files=1");
-	});
+	}, 15000);
 });
