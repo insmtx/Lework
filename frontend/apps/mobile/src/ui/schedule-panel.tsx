@@ -7,7 +7,7 @@ import {
 	runStatusLabel,
 	triggerLabel,
 } from "@lework/schedule-model";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
 	Alert,
 	KeyboardAvoidingView,
@@ -56,6 +56,7 @@ type RunHistory = {
 export function SchedulePanel({
 	projectKey,
 	projects,
+	archived,
 	schedules,
 	onlineOf,
 	projectNames,
@@ -63,6 +64,7 @@ export function SchedulePanel({
 }: {
 	projectKey?: string;
 	projects?: ProjectSummary[];
+	archived?: boolean;
 	schedules: ProjectSchedulesState;
 	onlineOf: (schedule: Schedule) => boolean;
 	projectNames?: Record<string, string>;
@@ -94,9 +96,20 @@ export function SchedulePanel({
 			);
 	};
 
+	const projectArchived = useMemo(
+		() => new Map((projects ?? []).map((project) => [project.key, Boolean(project.archived)])),
+		[projects],
+	);
+	const archivedOf = useCallback(
+		(schedule: Schedule) =>
+			projectKey ? Boolean(archived) : (projectArchived.get(schedule.project_key) ?? false),
+		[archived, projectArchived, projectKey],
+	);
+
 	const openCreate = () => {
 		setDraft(emptyScheduleForm());
-		setSelectedProject(projects?.length === 1 ? (projects[0]?.key ?? "") : "");
+		const activeProjects = (projects ?? []).filter((project) => !project.archived);
+		setSelectedProject(activeProjects.length === 1 ? (activeProjects[0]?.key ?? "") : "");
 		setFormError(null);
 		setHistory(null);
 		setEditing({ kind: "create" });
@@ -126,6 +139,10 @@ export function SchedulePanel({
 		const targetProject = projectKey || selectedProject;
 		if (editing.kind === "create" && !targetProject) {
 			setFormError("请选择项目");
+			return;
+		}
+		if (editing.kind === "create" && projectArchived.get(targetProject)) {
+			setFormError("已归档项目不能新建计划，请先取消归档");
 			return;
 		}
 		setSaving(true);
@@ -207,10 +224,20 @@ export function SchedulePanel({
 		<View style={styles.section}>
 			<View style={styles.headingRow}>
 				<Text style={styles.heading}>定时计划</Text>
-				<Pressable accessibilityRole="button" hitSlop={6} onPress={openCreate}>
-					<Text style={styles.add}>新建</Text>
+				<Pressable
+					accessibilityRole="button"
+					hitSlop={6}
+					disabled={Boolean(projectKey && archived)}
+					onPress={openCreate}
+				>
+					<Text style={[styles.add, projectKey && archived && styles.addDisabled]}>新建</Text>
 				</Pressable>
 			</View>
+			{projectKey && archived ? (
+				<Text style={styles.hint}>
+					项目已归档，计划到期会自动跳过，取消归档后恢复；归档期间不能新建或立即运行。
+				</Text>
+			) : null}
 
 			{schedules.error ? <Text style={styles.error}>{schedules.error}</Text> : null}
 
@@ -230,7 +257,7 @@ export function SchedulePanel({
 							.filter(Boolean)
 							.join(" · ");
 						const running = runningID === schedule.id;
-						const disabled = !onlineOf(schedule) || running;
+						const disabled = !onlineOf(schedule) || archivedOf(schedule) || running;
 						return (
 							<View key={schedule.id} style={[styles.row, index > 0 && styles.rowDivider]}>
 								<Pressable
@@ -304,12 +331,21 @@ export function SchedulePanel({
 												<Pressable
 													key={project.key}
 													accessibilityRole="button"
-													accessibilityState={{ selected: active }}
-													style={[styles.dayChip, active && styles.dayChipActive]}
+													accessibilityState={{
+														selected: active,
+														disabled: Boolean(project.archived),
+													}}
+													disabled={Boolean(project.archived)}
+													style={[
+														styles.dayChip,
+														active && styles.dayChipActive,
+														project.archived && styles.chipDisabled,
+													]}
 													onPress={() => setSelectedProject(project.key)}
 												>
 													<Text style={[styles.dayText, active && styles.dayTextActive]}>
 														{projectDisplayName(project)}
+														{project.archived ? "（已归档）" : ""}
 													</Text>
 												</Pressable>
 											);
@@ -539,6 +575,8 @@ function createStyles(theme: Theme) {
 		headingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 		heading: { fontSize: 12, fontWeight: "700", color: colors.textSecondary },
 		add: { fontSize: 13, color: colors.accent },
+		addDisabled: { color: colors.textMuted },
+		chipDisabled: { opacity: 0.5 },
 		hint: { fontSize: 12, color: colors.textMuted },
 		error: { fontSize: 12, color: colors.danger },
 		card: {

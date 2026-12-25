@@ -38,6 +38,7 @@ export interface ProjectsState {
 	connected: boolean;
 	createProject: (nodeID: string, name: string) => Promise<ProjectCreateResult>;
 	setPrimaryNode: (projectKey: string, nodeID: string) => Promise<void>;
+	setProjectArchived: (projectKey: string, archived: boolean) => Promise<void>;
 	setInboxDir: (nodeID: string, dir: string) => Promise<void>;
 	/** 进入新任务页时默认定位的项目；空串表示跟随「我的目录」。 */
 	defaultProjectKey: string;
@@ -198,6 +199,26 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		[settings, refresh],
 	);
 
+	const setProjectArchived = useCallback(
+		async (projectKey: string, archived: boolean) => {
+			if (!settings) return;
+			const previous = projects.find((item) => item.key === projectKey)?.archived;
+			setProjects((current) =>
+				current.map((item) => (item.key === projectKey ? { ...item, archived } : item)),
+			);
+			try {
+				await createClient(settings).setProjectArchived(projectKey, archived);
+				refresh();
+			} catch (caught) {
+				setProjects((current) =>
+					current.map((item) => (item.key === projectKey ? { ...item, archived: previous } : item)),
+				);
+				throw caught;
+			}
+		},
+		[settings, projects, refresh],
+	);
+
 	const setInboxDir = useCallback(
 		async (nodeID: string, dir: string) => {
 			if (!settings) return;
@@ -232,6 +253,7 @@ export function useProjects(settings: Settings | null): ProjectsState {
 		connected,
 		createProject,
 		setPrimaryNode,
+		setProjectArchived,
 		setInboxDir,
 		defaultProjectKey,
 		setDefaultProject,

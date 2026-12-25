@@ -263,6 +263,33 @@ func TestRunScheduleIgnoresCanceledRequest(t *testing.T) {
 	}
 }
 
+func TestArchivedProjectRejectsScheduleCreateAndRun(t *testing.T) {
+	env := newTestEnv(t, time.Second)
+	n, _, _ := env.addNode("n1")
+	ctx := context.Background()
+	if err := env.store.UpsertProjectIndex(ctx, []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: n.ID, ProjectID: "p1", Canonical: "/w/p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetProjectArchivedFor(ctx, "", "p1", true); err != nil {
+		t.Fatal(err)
+	}
+
+	create := env.do("POST", "/api/schedules", `{"project_key":"p1","name":"巡检","instruction":"检查","timezone":"Asia/Shanghai","cadence":"daily","hour":21}`)
+	requireErrorCode(t, create, http.StatusConflict, "project_archived")
+
+	if _, err := env.store.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", ProjectKey: "p1", Name: "x", Instruction: "x",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 9, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.api.schedules = fakeScheduleRunner{err: schedule.ErrProjectArchived}
+	run := env.do("POST", "/api/schedules/sch_1/run", "")
+	requireErrorCode(t, run, http.StatusConflict, "project_archived")
+}
+
 func TestCreateIntervalSchedule(t *testing.T) {
 	env := newTestEnv(t, time.Minute)
 	n, _, _ := env.addNode("n1")

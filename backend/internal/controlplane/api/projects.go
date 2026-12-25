@@ -15,6 +15,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectindex"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectpref"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -41,6 +42,7 @@ type projectView struct {
 	VCS           string            `json:"vcs,omitempty"`
 	PrimaryNodeID string            `json:"primary_node_id,omitempty"`
 	Alias         string            `json:"alias,omitempty"`
+	Archived      bool              `json:"archived"`
 	Nodes         []projectNodeView `json:"nodes"`
 	LastSeen      time.Time         `json:"last_seen"`
 	// Activity 是该项目的最近动态，取不到时为 nil；客户端据此决定是否渲染。
@@ -424,6 +426,10 @@ type setPrimaryNodeRequest struct {
 	NodeID string `json:"node_id"`
 }
 
+type setArchivedRequest struct {
+	Archived bool `json:"archived"`
+}
+
 type createProjectRequest struct {
 	Name string `json:"name"`
 }
@@ -680,11 +686,15 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		}, row.NodeID, online[row.NodeID], row.LastSeen, row.ProjectKey == key)
 	}
 
+	archived := projectpref.ArchivedSet(prefs, merges)
 	for _, pref := range prefs {
 		if view, ok := aggregated[pref.ProjectKey]; ok {
 			view.PrimaryNodeID = pref.PrimaryNodeID
 			view.Alias = pref.Alias
 		}
+	}
+	for key, view := range aggregated {
+		view.Archived = projectpref.IsArchived(archived, merges, key)
 	}
 
 	projects := make([]projectView, 0, len(aggregated))
@@ -692,6 +702,9 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		projects = append(projects, *view)
 	}
 	sort.Slice(projects, func(i, j int) bool {
+		if projects[i].Archived != projects[j].Archived {
+			return !projects[i].Archived
+		}
 		if !projects[i].LastSeen.Equal(projects[j].LastSeen) {
 			return projects[i].LastSeen.After(projects[j].LastSeen)
 		}
@@ -821,6 +834,67 @@ func (a *API) handleSetProjectPrimaryNode(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := a.store.SetProjectPrimaryNodeFor(r.Context(), principal.UserID, key, req.NodeID); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSetProjectArchived 设置项目归档标记（写进调用方自己的偏好命名空间）。
+//
+// 未知项目与不可见节点共用 404，避免借状态码探测别人节点上的项目。归档按
+// 合并后的项目卡 key 存储，传来源 key 也会归到同一张卡；取消归档传 false。
+func (a *API) handleSetProjectArchived(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	principal := a.principal(r)
+
+	var req setArchivedRequest
+	if err := decodeRequest(w, r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid request body")
+		return
+	}
+	if strings.TrimSpace(key) == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "project key is required")
+		return
+	}
+
+	visible, err := authz.VisibleNodeIDs(r.Context(), a.store, principal)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	index, err := a.store.ListProjectIndex(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	merges, err := loadProjectMerges(r.Context(), a.store, principal.UserID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	target := ""
+	for _, row := range index {
+		if _, ok := visible[row.NodeID]; !ok {
+			continue
+		}
+		card := row.CardKey
+		if card == "" {
+			card = row.ProjectKey
+		}
+		rawCard := card
+		card = resolveProjectMerge(merges, card)
+		if row.ProjectKey == key || rawCard == key || card == key ||
+			resolveProjectMerge(merges, row.ProjectKey) == key {
+			target = card
+			break
+		}
+	}
+	if target == "" {
+		writeAPIError(w, http.StatusNotFound, "not_found", "project not found")
+		return
+	}
+	if err := a.store.SetProjectArchivedFor(r.Context(), principal.UserID, target, req.Archived); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}

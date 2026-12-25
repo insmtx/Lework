@@ -96,12 +96,14 @@ func TestClientRoutesWriteMethods(t *testing.T) {
 	_, _ = c.UpdateSchedule(ctx, "sch_1", ctlapi.SchedulePatch{})
 	_ = c.DeleteSchedule(ctx, "sch_1")
 	_, _ = c.RunSchedule(ctx, "sch_1")
+	_ = c.SetProjectArchived(ctx, "p1", true)
 
 	want := []string{
 		"POST /api/ctl/v1/schedules",
 		"PATCH /api/ctl/v1/schedules/sch_1",
 		"DELETE /api/ctl/v1/schedules/sch_1",
 		"POST /api/ctl/v1/schedules/sch_1/run",
+		"PUT /api/ctl/v1/projects/p1/archived",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("routes = %v, want %v", got, want)

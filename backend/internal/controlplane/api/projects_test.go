@@ -103,6 +103,93 @@ func TestResolveProjectMerge(t *testing.T) {
 	}
 }
 
+// TestProjectArchiveSortsLastAndSurvivesUnknownRejection 固化归档列表语义：
+// 已归档项沉底并带 archived 字段，取消归档后按原排序恢复；未知项目回 404。
+func TestProjectArchiveSortsLastAndSurvivesUnknownRejection(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, _, _ := env.addNode("node-a")
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: rec.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: rec.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now.Add(-time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(rec.ID)
+
+	unknown := env.do(http.MethodPut, "/api/projects/nope/archived", `{"archived":true}`)
+	requireErrorCode(t, unknown, http.StatusNotFound, "not_found")
+
+	archived := env.do(http.MethodPut, "/api/projects/p1/archived", `{"archived":true}`)
+	requireStatus(t, archived, http.StatusNoContent)
+
+	list := decodeBody[projectListResponse](t, env.do(http.MethodGet, "/api/projects", ""))
+	if len(list.Projects) != 2 || list.Projects[0].Key != "p2" || list.Projects[0].Archived {
+		t.Fatalf("projects = %#v, want active p2 first", list.Projects)
+	}
+	if list.Projects[1].Key != "p1" || !list.Projects[1].Archived {
+		t.Fatalf("projects = %#v, want archived p1 last", list.Projects)
+	}
+
+	unarchived := env.do(http.MethodPut, "/api/projects/p1/archived", `{"archived":false}`)
+	requireStatus(t, unarchived, http.StatusNoContent)
+	list = decodeBody[projectListResponse](t, env.do(http.MethodGet, "/api/projects", ""))
+	if len(list.Projects) != 2 || list.Projects[0].Key != "p1" || list.Projects[0].Archived {
+		t.Fatalf("projects = %#v, want p1 restored to first", list.Projects)
+	}
+}
+
+// TestProjectArchiveAppliesToMergedCard 固化合并项目按最终项目卡归档：
+// 传来源 key 也会落到目标卡，列表只返回一张已归档卡。
+func TestProjectArchiveAppliesToMergedCard(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	win, _, _ := env.addNode("node-win")
+	linux, _, _ := env.addNode("node-linux")
+	if err := env.store.SetPreference(context.Background(), "project.merge.src-win", "dst-linux"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "src-win", NodeID: win.ID, ProjectID: "src-win", Canonical: "C:\\Work\\repo", CardKey: "dst-linux", LastSeen: now},
+		{ProjectKey: "dst-linux", NodeID: linux.ID, ProjectID: "dst-linux", Canonical: "/w/repo", CardKey: "dst-linux", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(win.ID)
+	env.markNodeOffline(linux.ID)
+
+	archived := env.do(http.MethodPut, "/api/projects/src-win/archived", `{"archived":true}`)
+	requireStatus(t, archived, http.StatusNoContent)
+
+	list := decodeBody[projectListResponse](t, env.do(http.MethodGet, "/api/projects", ""))
+	if len(list.Projects) != 1 || list.Projects[0].Key != "dst-linux" || !list.Projects[0].Archived {
+		t.Fatalf("projects = %#v, want merged card archived", list.Projects)
+	}
+}
+
+// TestProjectArchiveViaAliasKeyArchivesCard 固化传项目别名 key 时归到代表卡，
+// 列表按代表卡展示归档状态。
+func TestProjectArchiveViaAliasKeyArchivesCard(t *testing.T) {
+	env := newTestEnv(t, 2*time.Second)
+	rec, _, _ := env.addNode("node-a")
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "new", NodeID: rec.ID, ProjectID: "new", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+		{ProjectKey: "old", NodeID: rec.ID, ProjectID: "old", Canonical: "/w/repo", CardKey: "new", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.markNodeOffline(rec.ID)
+
+	archived := env.do(http.MethodPut, "/api/projects/old/archived", `{"archived":true}`)
+	requireStatus(t, archived, http.StatusNoContent)
+
+	list := decodeBody[projectListResponse](t, env.do(http.MethodGet, "/api/projects", ""))
+	if len(list.Projects) != 1 || list.Projects[0].Key != "new" || !list.Projects[0].Archived {
+		t.Fatalf("projects = %#v, want representative card archived", list.Projects)
+	}
+}
+
 func TestListProjectsSeparatesGlobalSentinel(t *testing.T) {
 	env := newTestEnv(t, 2*time.Second)
 	_, agent, conn := env.addNode("node-a")

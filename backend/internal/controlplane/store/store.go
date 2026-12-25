@@ -107,11 +107,12 @@ type ProjectIndex struct {
 	UpdatedAt time.Time
 }
 
-// ProjectPreference 保存用户对单个项目的偏好：主节点与显示别名。
+// ProjectPreference 保存用户对单个项目的偏好：主节点、显示别名与归档标记。
 type ProjectPreference struct {
 	ProjectKey    string `gorm:"primaryKey;column:project_key"`
 	PrimaryNodeID string `gorm:"column:primary_node_id"`
 	Alias         string
+	Archived      bool `gorm:"not null;default:false"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -542,6 +543,24 @@ func (s *Store) SetProjectPrimaryNodeFor(ctx context.Context, userID, projectKey
 // Deprecated: 用 SetProjectPrimaryNodeFor。等价于传空 userID，见其说明。
 func (s *Store) SetProjectPrimaryNode(ctx context.Context, projectKey, nodeID string) error {
 	return s.SetProjectPrimaryNodeFor(ctx, "", projectKey, nodeID)
+}
+
+// SetProjectArchivedFor 设置某账号下项目的归档标记。
+//
+// 首次设置时建行；重复设置只改归档标记，保留主节点与别名，避免归档顺手
+// 丢掉用户已有的项目配置。空 projectKey 视为调用方错误。
+func (s *Store) SetProjectArchivedFor(ctx context.Context, userID, projectKey string, archived bool) error {
+	if strings.TrimSpace(projectKey) == "" {
+		return errors.New("project key is required")
+	}
+	row := ProjectPreference{ProjectKey: userKey(userID, projectKey), Archived: archived}
+	if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "project_key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"archived", "updated_at"}),
+	}).Create(&row).Error; err != nil {
+		return fmt.Errorf("set archived for %q: %w", projectKey, err)
+	}
+	return nil
 }
 
 // GetPreferenceFor 读取某账号的一条偏好；不存在时 ok 为 false 且不视为错误，

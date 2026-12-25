@@ -75,6 +75,7 @@ const BLOCKED_WRITES = [
 	"cancelNodeForm",
 	"createProject",
 	"setProjectPrimaryNode",
+	"setProjectArchived",
 	"createSchedule",
 	"updateSchedule",
 	"deleteSchedule",

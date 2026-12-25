@@ -5,7 +5,16 @@ import { Badge } from "@lework/ui/components/ui/badge";
 import { Button } from "@lework/ui/components/ui/button";
 import { Input } from "@lework/ui/components/ui/input";
 import { cn } from "@lework/ui/lib/utils";
-import { CloudOff, FolderGit2, FolderTree, Loader2, RefreshCw, Server } from "lucide-react";
+import {
+	Archive,
+	ArchiveRestore,
+	CloudOff,
+	FolderGit2,
+	FolderTree,
+	Loader2,
+	RefreshCw,
+	Server,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/page-header";
 import { useControlApi } from "../../context";
@@ -81,7 +90,139 @@ export function WorkspacesView({
 		() => filterProjects(projects, { query, status, nodeID }),
 		[projects, query, status, nodeID],
 	);
+	const activeProjects = visibleProjects.filter((project) => !project.archived);
+	const archivedProjects = visibleProjects.filter((project) => project.archived);
 	const hasFilter = query.trim() !== "" || status !== "all" || nodeID !== null;
+
+	const toggleArchived = async (project: ProjectSummary) => {
+		const next = !project.archived;
+		setError(null);
+		setProjects((current) =>
+			current.map((item) => (item.key === project.key ? { ...item, archived: next } : item)),
+		);
+		try {
+			await client.setProjectArchived(project.key, next);
+		} catch (caught) {
+			setProjects((current) =>
+				current.map((item) =>
+					item.key === project.key ? { ...item, archived: project.archived } : item,
+				),
+			);
+			setError(caught instanceof Error ? caught.message : "无法更新归档状态");
+		}
+	};
+
+	const renderProject = (project: ProjectSummary) => {
+		const primaryID =
+			project.primary_node_id ??
+			project.nodes.find((node) => node.online)?.node_id ??
+			project.nodes[0]?.node_id ??
+			"";
+		const primaryNode = project.nodes.find((node) => node.node_id === primaryID);
+		const nodeStyle = nodeColorStyle(nodes.find((item) => item.id === primaryID)?.color);
+		const onlineNodes = project.nodes.filter((node) => node.online);
+		const nodeTitle = project.nodes
+			.map((node) => `${nodeName(nodes, node.node_id)}${node.online ? "（在线）" : "（离线）"}`)
+			.join("、");
+		const activity = project.activity;
+		const sessionCount = activity?.session_count ?? 0;
+		const activitySummary = [
+			activity?.recent_title?.trim(),
+			formatRelativeTime(activity?.recent_at),
+		]
+			.filter(Boolean)
+			.join(" · ");
+		return (
+			<article
+				key={project.key}
+				className={cn(
+					"lework-card lework-card-interactive flex items-center gap-3 px-4 py-3",
+					project.archived && "opacity-70",
+				)}
+			>
+				<div className="min-w-0 flex-1">
+					<div className="flex min-w-0 items-center gap-2">
+						<h2 className="truncate lework-card-title">{workspaceName(project)}</h2>
+						{project.archived ? (
+							<Badge variant="outline" className="shrink-0">
+								已归档
+							</Badge>
+						) : null}
+						{project.vcs ? (
+							<Badge variant="secondary" className="shrink-0">
+								{project.vcs}
+							</Badge>
+						) : null}
+						<Badge variant="outline" className="shrink-0 tabular-nums">
+							{sessionCount} 个会话
+						</Badge>
+					</div>
+					<code title={project.canonical} className="mt-0.5 block truncate lework-text-caption">
+						{project.canonical}
+					</code>
+					{activitySummary ? (
+						<p className="mt-0.5 truncate lework-text-caption text-[var(--lework-text-muted)]">
+							{activitySummary}
+						</p>
+					) : null}
+				</div>
+
+				{primaryNode ? (
+					<span
+						title={nodeTitle}
+						className="flex max-w-32 shrink-0 items-center gap-1 lework-text-micro text-[var(--lework-text-muted)]"
+					>
+						<span
+							className={cn(
+								"size-1.5 shrink-0 rounded-full",
+								nodeStyle?.dot ?? "bg-[var(--lework-text-subtle)]",
+							)}
+						/>
+						<span className="truncate">{nodeName(nodes, primaryNode.node_id)}</span>
+						{project.nodes.length > 1 ? `+${project.nodes.length - 1}` : null}
+					</span>
+				) : (
+					<span className="shrink-0 lework-text-micro text-[var(--lework-text-subtle)]">
+						暂无节点
+					</span>
+				)}
+
+				<div className="flex shrink-0 items-center gap-1.5">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={project.archived ? "取消归档项目" : "归档项目"}
+						aria-pressed={Boolean(project.archived)}
+						onClick={() => void toggleArchived(project)}
+					>
+						{project.archived ? (
+							<ArchiveRestore className="size-3.5" />
+						) : (
+							<Archive className="size-3.5" />
+						)}
+					</Button>
+					{onBrowseWorkspace ? (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="gap-1.5"
+							disabled={onlineNodes.length === 0}
+							onClick={() => onBrowseWorkspace(project.key)}
+						>
+							<FolderTree className="size-3.5" /> 文件
+						</Button>
+					) : null}
+					<Button
+						size="sm"
+						onClick={() => onOpenWorkspace(project.key)}
+						disabled={onlineNodes.length === 0}
+					>
+						打开
+					</Button>
+				</div>
+			</article>
+		);
+	};
 
 	return (
 		<div className="lework-page">
@@ -193,103 +334,18 @@ export function WorkspacesView({
 						) : null}
 					</div>
 				) : (
-					<div className="grid gap-3 xl:grid-cols-2">
-						{visibleProjects.map((project) => {
-							const primaryID =
-								project.primary_node_id ??
-								project.nodes.find((node) => node.online)?.node_id ??
-								project.nodes[0]?.node_id ??
-								"";
-							const primaryNode = project.nodes.find((node) => node.node_id === primaryID);
-							const nodeStyle = nodeColorStyle(nodes.find((item) => item.id === primaryID)?.color);
-							const onlineNodes = project.nodes.filter((node) => node.online);
-							const nodeTitle = project.nodes
-								.map(
-									(node) =>
-										`${nodeName(nodes, node.node_id)}${node.online ? "（在线）" : "（离线）"}`,
-								)
-								.join("、");
-							const activity = project.activity;
-							const sessionCount = activity?.session_count ?? 0;
-							const activitySummary = [
-								activity?.recent_title?.trim(),
-								formatRelativeTime(activity?.recent_at),
-							]
-								.filter(Boolean)
-								.join(" · ");
-							return (
-								<article
-									key={project.key}
-									className="lework-card lework-card-interactive flex items-center gap-3 px-4 py-3"
-								>
-									<div className="min-w-0 flex-1">
-										<div className="flex min-w-0 items-center gap-2">
-											<h2 className="truncate lework-card-title">{workspaceName(project)}</h2>
-											{project.vcs ? (
-												<Badge variant="secondary" className="shrink-0">
-													{project.vcs}
-												</Badge>
-											) : null}
-											<Badge variant="outline" className="shrink-0 tabular-nums">
-												{sessionCount} 个会话
-											</Badge>
-										</div>
-										<code
-											title={project.canonical}
-											className="mt-0.5 block truncate lework-text-caption"
-										>
-											{project.canonical}
-										</code>
-										{activitySummary ? (
-											<p className="mt-0.5 truncate lework-text-caption text-[var(--lework-text-muted)]">
-												{activitySummary}
-											</p>
-										) : null}
-									</div>
-
-									{primaryNode ? (
-										<span
-											title={nodeTitle}
-											className="flex max-w-32 shrink-0 items-center gap-1 lework-text-micro text-[var(--lework-text-muted)]"
-										>
-											<span
-												className={cn(
-													"size-1.5 shrink-0 rounded-full",
-													nodeStyle?.dot ?? "bg-[var(--lework-text-subtle)]",
-												)}
-											/>
-											<span className="truncate">{nodeName(nodes, primaryNode.node_id)}</span>
-											{project.nodes.length > 1 ? `+${project.nodes.length - 1}` : null}
-										</span>
-									) : (
-										<span className="shrink-0 lework-text-micro text-[var(--lework-text-subtle)]">
-											暂无节点
-										</span>
-									)}
-
-									<div className="flex shrink-0 items-center gap-1.5">
-										{onBrowseWorkspace ? (
-											<Button
-												variant="ghost"
-												size="sm"
-												className="gap-1.5"
-												disabled={onlineNodes.length === 0}
-												onClick={() => onBrowseWorkspace(project.key)}
-											>
-												<FolderTree className="size-3.5" /> 文件
-											</Button>
-										) : null}
-										<Button
-											size="sm"
-											onClick={() => onOpenWorkspace(project.key)}
-											disabled={onlineNodes.length === 0}
-										>
-											打开
-										</Button>
-									</div>
-								</article>
-							);
-						})}
+					<div className="space-y-6">
+						{activeProjects.length > 0 ? (
+							<div className="grid gap-3 xl:grid-cols-2">{activeProjects.map(renderProject)}</div>
+						) : null}
+						{archivedProjects.length > 0 ? (
+							<section className="space-y-2">
+								<h2 className="lework-section-title">已归档 ({archivedProjects.length})</h2>
+								<div className="grid gap-3 xl:grid-cols-2">
+									{archivedProjects.map(renderProject)}
+								</div>
+							</section>
+						) : null}
 					</div>
 				)}
 			</div>

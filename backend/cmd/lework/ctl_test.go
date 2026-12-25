@@ -58,6 +58,51 @@ func TestCtlScheduleCreateSendsInterval(t *testing.T) {
 	}
 }
 
+func TestCtlProjectArchiveSendsFlag(t *testing.T) {
+	var paths []string
+	var got []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ctl/v1/meta":
+			_, _ = w.Write([]byte(`{"data":{"api_version":"v1","features":["project-archive"]}}`))
+		default:
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			got = append(got, body)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"project", "archive", "p1", "--json"}, `"ok":true`},
+		{[]string{"project", "unarchive", "p1"}, "已取消归档项目 p1"},
+	} {
+		cmd := newCtlCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(append(tc.args, "--server", srv.URL, "--credential", writeTempCredential(t, "secret")))
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("execute %v: %v", tc.args, err)
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("output for %v = %q, want %s", tc.args, out.String(), tc.want)
+		}
+	}
+	if len(paths) != 2 || paths[0] != "PUT /api/ctl/v1/projects/p1/archived" ||
+		paths[1] != "PUT /api/ctl/v1/projects/p1/archived" {
+		t.Fatalf("paths = %v", paths)
+	}
+	if got[0]["archived"] != true || got[1]["archived"] != false {
+		t.Fatalf("bodies = %v", got)
+	}
+}
+
 func TestCtlRejectsMissingCredential(t *testing.T) {
 	cmd := newCtlCommand()
 	cmd.SetOut(io.Discard)

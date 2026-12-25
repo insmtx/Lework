@@ -17,6 +17,7 @@ import (
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectpref"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
 
@@ -263,6 +264,9 @@ const failureMessageLimit = 160
 // ErrScheduleNotFound 表示按账号查不到这条计划。
 var ErrScheduleNotFound = errors.New("schedule: not found")
 
+// ErrProjectArchived 表示计划所属项目已归档，当前不允许手动触发或新建计划。
+var ErrProjectArchived = errors.New("schedule: project archived")
+
 // Run 在每个 tick 处理一次到期计划，直到 ctx 结束。
 //
 // 单轮失败只记录不退出：一过性存储故障下一轮还能补上，调度器不该因此停机。
@@ -306,7 +310,14 @@ func (e *Executor) RunDue(ctx context.Context) error {
 		if !claimed {
 			continue
 		}
-		_, procErr := e.process(ctx, sch, key, triggerScheduled, scheduledAt)
+		var procErr error
+		if e.projectArchived(ctx, sch) {
+			// 项目归档期间到点直接跳过并推进下一次时间，不写触发记录、不补跑。
+			next := e.nextOccurrenceAfter(sch, scheduledAt)
+			_, procErr = e.st.AdvanceScheduleSkipped(ctx, sch.ID, e.cfg.Owner, next)
+		} else {
+			_, procErr = e.process(ctx, sch, key, triggerScheduled, scheduledAt)
+		}
 		// 提前返回（例如存储错误）时租约仍在自己手里，必须显式归还，否则计划要
 		// 等 LeaseTTL 过期；AdvanceSchedule 已清空租约时这是一次空操作。
 		if relErr := e.st.ReleaseScheduleLease(ctx, sch.ID, e.cfg.Owner); relErr != nil && procErr == nil {
@@ -327,6 +338,13 @@ func (e *Executor) RunNow(ctx context.Context, userID, id string) (store.Schedul
 	}
 	if !ok {
 		return store.ScheduleRun{}, ErrScheduleNotFound
+	}
+	archived, err := projectpref.Archived(ctx, e.st, userID, sch.ProjectKey)
+	if err != nil {
+		return store.ScheduleRun{}, fmt.Errorf("check project archived: %w", err)
+	}
+	if archived {
+		return store.ScheduleRun{}, ErrProjectArchived
 	}
 	key, err := newOccurrenceKey()
 	if err != nil {
@@ -457,20 +475,40 @@ func (e *Executor) advance(ctx context.Context, sch store.Schedule, trigger stri
 		return nil
 	}
 	now := e.cfg.Now()
-	// 从「本次到点之后」再往未来看：这次执行已经晚了，下一次不能还是它。
+	next := e.nextOccurrenceAfter(sch, scheduledAt)
+	// 返回 false 表示租约已被别的实例接手，推进交给它，这里忽略即可。
+	if _, err := e.st.AdvanceSchedule(ctx, sch.ID, e.cfg.Owner, next, now); err != nil {
+		return err
+	}
+	return nil
+}
+
+// nextOccurrenceAfter 从一次到点之后计算下一次触发时间。
+//
+// 这次执行已经晚了，下一次不能还是它；规则表达式算不出下一次时退回 24 小时后，
+// 避免计划永远卡在同一时刻反复触发。
+func (e *Executor) nextOccurrenceAfter(sch store.Schedule, scheduledAt time.Time) time.Time {
+	now := e.cfg.Now()
 	after := scheduledAt.Add(time.Second)
 	if after.Before(now) {
 		after = now
 	}
 	next, err := NextOccurrence(sch, after)
 	if err != nil {
-		next = now.Add(24 * time.Hour)
+		return now.Add(24 * time.Hour)
 	}
-	// 返回 false 表示租约已被别的实例接手，推进交给它，这里忽略即可。
-	if _, err := e.st.AdvanceSchedule(ctx, sch.ID, e.cfg.Owner, next, now); err != nil {
-		return err
+	return next
+}
+
+// projectArchived 判断计划所属项目是否已归档；读偏好失败按未归档处理，
+// 一次偏好查询失败不该阻断全部定时计划。
+func (e *Executor) projectArchived(ctx context.Context, sch store.Schedule) bool {
+	archived, err := projectpref.Archived(ctx, e.st, sch.UserID, sch.ProjectKey)
+	if err != nil {
+		logs.Warnf("schedule: check archived project %q: %v", sch.ProjectKey, err)
+		return false
 	}
-	return nil
+	return archived
 }
 
 // sessionArchivedPrefix 与前端 frontend/packages/api/src/archive.ts 的

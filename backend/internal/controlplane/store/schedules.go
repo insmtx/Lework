@@ -264,6 +264,25 @@ func (s *Store) AdvanceSchedule(ctx context.Context, id, owner string, next time
 	return res.RowsAffected > 0, nil
 }
 
+// AdvanceScheduleSkipped 推进下一次触发时间并清空租约，不写 last_run_at。
+//
+// 计划因外部条件（例如项目已归档）到点跳过时使用：跳过不是一次执行，不该
+// 留下触发记录或刷新末次执行时间。条件同样带 lease_owner，避免覆盖他人的租约。
+func (s *Store) AdvanceScheduleSkipped(ctx context.Context, id, owner string, next time.Time) (bool, error) {
+	res := s.db.WithContext(ctx).
+		Model(&Schedule{}).
+		Where("id = ? AND lease_owner = ?", id, owner).
+		Updates(map[string]any{
+			"next_run_at": next.UTC(),
+			"lease_owner": "",
+			"lease_until": nil,
+		})
+	if res.Error != nil {
+		return false, fmt.Errorf("advance skipped schedule %q: %w", id, res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
 // SetScheduleSession 记录计划最近复用的节点与会话，供下次到点直接续用。
 func (s *Store) SetScheduleSession(ctx context.Context, id, nodeID, sessionID string) error {
 	res := s.db.WithContext(ctx).

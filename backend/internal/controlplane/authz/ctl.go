@@ -25,6 +25,7 @@ type CtlOp string
 const (
 	CtlNodeRead      CtlOp = "node.read"
 	CtlProjectRead   CtlOp = "project.read"
+	CtlProjectWrite  CtlOp = "project.write"
 	CtlTaskRead      CtlOp = "task.read"
 	CtlScheduleRead  CtlOp = "schedule.read"
 	CtlScheduleWrite CtlOp = "schedule.write"
@@ -77,7 +78,7 @@ func CtlAllowed(p Principal, op CtlOp) bool {
 		return false
 	}
 	switch op {
-	case CtlNodeRead, CtlProjectRead, CtlTaskRead, CtlScheduleRead, CtlScheduleWrite, CtlScheduleRun:
+	case CtlNodeRead, CtlProjectRead, CtlProjectWrite, CtlTaskRead, CtlScheduleRead, CtlScheduleWrite, CtlScheduleRun:
 		return true
 	default:
 		return false

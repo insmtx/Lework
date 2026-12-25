@@ -13,6 +13,7 @@ import (
 	"github.com/insmtx/lework/backend/internal/agentd/protocol"
 	"github.com/insmtx/lework/backend/internal/controlplane/authn"
 	"github.com/insmtx/lework/backend/internal/controlplane/node"
+	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
 )
@@ -92,6 +93,67 @@ func TestCtlProjectsSkipsAliasRows(t *testing.T) {
 	}
 }
 
+func TestCtlProjectsMarksArchivedAndSortsLast(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	ctx := context.Background()
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(ctx, []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: node.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now.Add(-time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetProjectArchivedFor(ctx, "u1", "p1", true); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/projects", "")
+	requireStatus(t, resp, http.StatusOK)
+	var projects []ctlapi.Project
+	if err := json.Unmarshal(decodeCtlEnvelope(t, resp.Body.Bytes()).Data, &projects); err != nil {
+		t.Fatalf("decode projects: %v", err)
+	}
+	if len(projects) != 2 || projects[0].Key != "p2" || projects[0].Archived {
+		t.Fatalf("projects = %+v, want active p2 first", projects)
+	}
+	if projects[1].Key != "p1" || !projects[1].Archived {
+		t.Fatalf("projects = %+v, want archived p1 last", projects)
+	}
+}
+
+func TestCtlProjectArchivedSetsOwnerPreference(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	other, _ := env.claimNodeForUser("n2", "u1")
+	ctx := context.Background()
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(ctx, []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: other.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, archived := range []bool{true, false} {
+		body := fmt.Sprintf(`{"archived":%t}`, archived)
+		resp := env.serveWith("127.0.0.1:1", raw, "PUT", "/api/ctl/v1/projects/p1/archived", body)
+		requireStatus(t, resp, http.StatusNoContent)
+		prefs, err := env.store.ListProjectPreferencesFor(ctx, "u1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(prefs) != 1 || prefs[0].ProjectKey != "p1" || prefs[0].Archived != archived {
+			t.Fatalf("archived=%t prefs=%+v", archived, prefs)
+		}
+	}
+
+	missing := env.serveWith("127.0.0.1:1", raw, "PUT", "/api/ctl/v1/projects/p_missing/archived", `{"archived":true}`)
+	requireStatus(t, missing, http.StatusNotFound)
+	foreign := env.serveWith("127.0.0.1:1", raw, "PUT", "/api/ctl/v1/projects/p2/archived", `{"archived":true}`)
+	requireStatus(t, foreign, http.StatusNotFound)
+}
+
 func TestSetPrimaryNodeRejectsAliasKey(t *testing.T) {
 	env := newTestEnv(t, time.Second)
 	rec, agent, conn := env.addNode("node-a")
@@ -153,6 +215,9 @@ func TestCtlMetaReturnsNodeAndFeatures(t *testing.T) {
 	}
 	if !slices.Contains(meta.Features, ctlapi.FeatureTasks) {
 		t.Fatalf("features = %v, want %s", meta.Features, ctlapi.FeatureTasks)
+	}
+	if !slices.Contains(meta.Features, ctlapi.FeatureProjectArchive) {
+		t.Fatalf("features = %v, want %s", meta.Features, ctlapi.FeatureProjectArchive)
 	}
 }
 
@@ -434,6 +499,85 @@ func TestCtlTasksFiltersAndSorts(t *testing.T) {
 	}
 	if len(only) != 1 || only[0].ID != "new-a" {
 		t.Fatalf("filtered = %+v", only)
+	}
+}
+
+// TestCtlTasksHidesArchivedProjectUnlessExplicit 固化日常任务默认过滤归档项目，
+// 但显式 --project 仍可查看历史任务作为参考。
+func TestCtlTasksHidesArchivedProjectUnlessExplicit(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	rec, agent, conn, raw := env.claimNodeForUserWithAgent("n1", "u1")
+	now := time.Now()
+	if err := env.store.UpsertProjectIndex(context.Background(), []store.ProjectIndex{
+		{ProjectKey: "p1", NodeID: rec.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: now},
+		{ProjectKey: "p2", NodeID: rec.ID, ProjectID: "p2", Canonical: "/w/p2", CardKey: "p2", LastSeen: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetProjectArchivedFor(context.Background(), "u1", "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	const sessions = `[
+		{"id":"task-p1","title":"归档项目","projectID":"p1","directory":"/w/p1","updatedAt":"2026-12-07T11:00:00Z"},
+		{"id":"task-p2","title":"活跃项目","projectID":"p2","directory":"/w/p2","updatedAt":"2026-12-07T10:00:00Z"}
+	]`
+	window := "since=2026-12-07T00:00:00%2B08:00&until=2026-12-08T00:00:00%2B08:00"
+
+	replyNextAgentRequest(agent, conn, sessions)
+	resp := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?"+window, "")
+	requireStatus(t, resp, http.StatusOK)
+	var tasks []ctlapi.Task
+	if err := json.Unmarshal(decodeCtlEnvelope(t, resp.Body.Bytes()).Data, &tasks); err != nil {
+		t.Fatalf("decode tasks: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != "task-p2" {
+		t.Fatalf("tasks = %+v, want only active project task", tasks)
+	}
+
+	replyNextAgentRequest(agent, conn, sessions)
+	explicit := env.serveWith("127.0.0.1:1", raw, "GET", "/api/ctl/v1/tasks?"+window+"&project=p1", "")
+	requireStatus(t, explicit, http.StatusOK)
+	tasks = nil
+	if err := json.Unmarshal(decodeCtlEnvelope(t, explicit.Body.Bytes()).Data, &tasks); err != nil {
+		t.Fatalf("decode explicit tasks: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != "task-p1" {
+		t.Fatalf("tasks = %+v, want archived project task on explicit query", tasks)
+	}
+}
+
+func TestCtlArchivedProjectRejectsNewAndManualRun(t *testing.T) {
+	env := newTestEnv(t, time.Minute)
+	node, raw := env.claimNodeForUser("n1", "u1")
+	ctx := context.Background()
+	if err := env.store.UpsertProjectIndex(ctx, []store.ProjectIndex{{
+		ProjectKey: "p1", NodeID: node.ID, ProjectID: "p1", Canonical: "/w/p1", CardKey: "p1", LastSeen: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetProjectArchivedFor(ctx, "u1", "p1", true); err != nil {
+		t.Fatal(err)
+	}
+
+	create := env.serveWith("127.0.0.1:1", raw, "POST", "/api/ctl/v1/schedules",
+		`{"project_key":"p1","name":"巡检","instruction":"检查","cadence":"interval","interval_minutes":120}`)
+	requireStatus(t, create, http.StatusConflict)
+	if envelope := decodeCtlEnvelope(t, create.Body.Bytes()); envelope.Error == nil || envelope.Error.Code != ctlapi.CodeProjectArchived {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+
+	sch, err := env.store.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", UserID: "u1", ProjectKey: "p1", Name: "日报", Instruction: "检查",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.api.schedules = fakeScheduleRunner{err: schedule.ErrProjectArchived}
+	run := env.serveWith("127.0.0.1:1", raw, "POST", "/api/ctl/v1/schedules/"+sch.ID+"/run", "")
+	requireStatus(t, run, http.StatusConflict)
+	if envelope := decodeCtlEnvelope(t, run.Body.Bytes()); envelope.Error == nil || envelope.Error.Code != ctlapi.CodeProjectArchived {
+		t.Fatalf("envelope = %+v", envelope)
 	}
 }
 

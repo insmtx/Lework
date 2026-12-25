@@ -3,6 +3,7 @@ import { filterProjects, type ProjectStatusFilter } from "@lework/api";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import {
+	Alert,
 	FlatList,
 	Pressable,
 	RefreshControl,
@@ -32,9 +33,11 @@ const STATUS_OPTIONS: { value: ProjectStatusFilter; label: string }[] = [
 function ProjectCard({
 	project,
 	lastActivityAt,
+	onToggleArchived,
 }: {
 	project: ProjectSummary;
 	lastActivityAt: number;
+	onToggleArchived: () => void;
 }) {
 	const styles = useThemedStyles(createStyles);
 	const online = project.nodes.some((node) => node.online);
@@ -45,30 +48,46 @@ function ProjectCard({
 		.join(" · ");
 
 	return (
-		<Pressable
-			style={[styles.card, !online && styles.cardOffline]}
-			onPress={() => router.push(projectRoute(project.key))}
+		<View
+			style={[styles.card, !online && styles.cardOffline, project.archived && styles.cardArchived]}
 		>
-			<View style={styles.nameRow}>
-				<Text style={styles.name} numberOfLines={1}>
-					{projectDisplayName(project)}
+			<Pressable style={styles.cardBody} onPress={() => router.push(projectRoute(project.key))}>
+				<View style={styles.nameRow}>
+					<Text style={styles.name} numberOfLines={1}>
+						{projectDisplayName(project)}
+					</Text>
+					{project.archived ? <Text style={styles.archivedBadge}>已归档</Text> : null}
+					<Text style={styles.count}>{sessionCount} 个会话</Text>
+				</View>
+				<Text style={styles.meta} numberOfLines={1}>
+					{project.canonical}
 				</Text>
-				<Text style={styles.count}>{sessionCount} 个会话</Text>
+				{activitySummary ? (
+					<Text style={styles.recent} numberOfLines={2}>
+						{activitySummary}
+					</Text>
+				) : null}
+			</Pressable>
+			<View style={styles.footerRow}>
+				<Text style={[styles.status, !online && styles.statusOffline]}>
+					{!online ? "节点离线" : lastActivityAt ? formatRelativeTime(lastActivityAt) : "暂无会话"}
+				</Text>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={project.archived ? "取消归档项目" : "归档项目"}
+					hitSlop={8}
+					onPress={onToggleArchived}
+				>
+					<Text style={styles.archiveAction}>{project.archived ? "取消归档" : "归档"}</Text>
+				</Pressable>
 			</View>
-			<Text style={styles.meta} numberOfLines={1}>
-				{project.canonical}
-			</Text>
-			{activitySummary ? (
-				<Text style={styles.recent} numberOfLines={2}>
-					{activitySummary}
-				</Text>
-			) : null}
-			<Text style={[styles.status, !online && styles.statusOffline]}>
-				{!online ? "节点离线" : lastActivityAt ? formatRelativeTime(lastActivityAt) : "暂无会话"}
-			</Text>
-		</Pressable>
+		</View>
 	);
 }
+
+type ProjectListItem =
+	| { kind: "project"; project: ProjectSummary }
+	| { kind: "section"; key: string; title: string };
 
 /** 项目列表：「我的」已在侧边栏和首页，这里列出其余项目。 */
 export default function ProjectsScreen() {
@@ -76,7 +95,7 @@ export default function ProjectsScreen() {
 	const styles = useThemedStyles(createStyles);
 	const theme = useTheme();
 	const { settings, settingsLoading, projects, groups } = useAppShell();
-	const { projects: allProjects, inbox, loading, error, refresh } = projects;
+	const { projects: allProjects, inbox, loading, error, refresh, setProjectArchived } = projects;
 	const [query, setQuery] = useState("");
 	const [status, setStatus] = useState<ProjectStatusFilter>("all");
 	const [nodeID, setNodeID] = useState<string | null>(null);
@@ -108,6 +127,26 @@ export default function ProjectsScreen() {
 		() => filterProjects(others, { query, status, nodeID }),
 		[others, query, status, nodeID],
 	);
+	const listItems = useMemo<ProjectListItem[]>(() => {
+		const active = visibleProjects.filter((project) => !project.archived);
+		const archived = visibleProjects.filter((project) => project.archived);
+		const items: ProjectListItem[] = active.map((project) => ({ kind: "project", project }));
+		if (archived.length > 0) {
+			items.push({
+				kind: "section",
+				key: "archived-section",
+				title: `已归档 (${archived.length})`,
+			});
+			for (const project of archived) items.push({ kind: "project", project });
+		}
+		return items;
+	}, [visibleProjects]);
+
+	const toggleArchived = (project: ProjectSummary) => {
+		void setProjectArchived(project.key, !project.archived).catch((caught: unknown) => {
+			Alert.alert("操作失败", caught instanceof Error ? caught.message : "请稍后重试");
+		});
+	};
 
 	if (settingsLoading) {
 		return <LoadingScreen text="正在加载项目…" />;
@@ -183,13 +222,21 @@ export default function ProjectsScreen() {
 		<>
 			<FlatList
 				contentContainerStyle={styles.list}
-				data={visibleProjects}
-				keyExtractor={(project) => project.key}
+				data={listItems}
+				keyExtractor={(item) => (item.kind === "section" ? item.key : item.project.key)}
 				refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
 				ListHeaderComponent={header}
-				renderItem={({ item }) => (
-					<ProjectCard project={item} lastActivityAt={activityOf.get(item.key) ?? 0} />
-				)}
+				renderItem={({ item }) =>
+					item.kind === "section" ? (
+						<Text style={styles.sectionTitle}>{item.title}</Text>
+					) : (
+						<ProjectCard
+							project={item.project}
+							lastActivityAt={activityOf.get(item.project.key) ?? 0}
+							onToggleArchived={() => toggleArchived(item.project)}
+						/>
+					)
+				}
 				ListEmptyComponent={
 					<View style={styles.center}>
 						<Text style={styles.title}>
@@ -267,6 +314,20 @@ function createStyles(theme: Theme) {
 			gap: 4,
 		},
 		cardOffline: { opacity: 0.6 },
+		cardArchived: { opacity: 0.75 },
+		cardBody: { gap: 4 },
+		sectionTitle: { fontSize: 13, fontWeight: "600", color: colors.textSecondary, marginTop: 8 },
+		footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+		archivedBadge: {
+			fontSize: 11,
+			color: colors.textSecondary,
+			borderWidth: 1,
+			borderColor: colors.border,
+			borderRadius: 6,
+			paddingHorizontal: 5,
+			paddingVertical: 1,
+		},
+		archiveAction: { fontSize: 12, color: colors.accent },
 		nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
 		name: { flex: 1, fontSize: 16, fontWeight: "600", color: colors.text },
 		count: { fontSize: 12, color: colors.textSecondary },

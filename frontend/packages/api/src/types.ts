@@ -180,6 +180,8 @@ export interface ProjectSummary {
 	vcs?: string;
 	primary_node_id?: string;
 	alias?: string;
+	/** 用户逻辑归档：项目沉底、不参与日常任务与定时计划，数据仍可访问。 */
+	archived?: boolean;
 	nodes: ProjectNode[];
 	last_seen: string;
 	activity?: ProjectActivity;

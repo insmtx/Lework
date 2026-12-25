@@ -87,8 +87,13 @@ export function buildSidebarGroups(
 	);
 
 	return {
-		// Array.prototype.sort 稳定，lastActivityAt 相同的项目保持输入顺序。
-		groups: [...groups].sort((left, right) => right.lastActivityAt - left.lastActivityAt),
+		// Array.prototype.sort 稳定，lastActivityAt 相同的项目保持输入顺序；归档项目沉底。
+		groups: [...groups].sort((left, right) => {
+			const leftArchived = Boolean(left.project.archived);
+			const rightArchived = Boolean(right.project.archived);
+			if (leftArchived !== rightArchived) return leftArchived ? 1 : -1;
+			return right.lastActivityAt - left.lastActivityAt;
+		}),
 		ungrouped:
 			ungrouped.length === 0
 				? null

@@ -198,6 +198,40 @@ describe("buildSidebarGroups", () => {
 		expect(groups.map((group) => group.project.key)).toEqual(["active", "empty-a", "empty-b"]);
 	});
 
+	it("已归档项目即使有更新活动也沉底", () => {
+		const active = project({
+			key: "active",
+			canonical: "/work/active",
+			nodes: [{ node_id: "node-1", online: true, last_seen: "" }],
+		});
+		const archived = project({
+			key: "archived",
+			canonical: "/work/archived",
+			archived: true,
+			nodes: [{ node_id: "node-1", online: true, last_seen: "" }],
+		});
+		const sessions = [
+			{
+				nodeID: "node-1",
+				session: session("a1", "2026-11-01T00:00:00Z", {
+					projectID: "active",
+					directory: "/work/active",
+				}),
+			},
+			{
+				nodeID: "node-1",
+				session: session("b1", "2026-11-30T00:00:00Z", {
+					projectID: "archived",
+					directory: "/work/archived",
+				}),
+			},
+		];
+
+		const groups = buildSidebarGroups([archived, active], sessions, ["node-1"]);
+
+		expect(groups.map((group) => group.project.key)).toEqual(["active", "archived"]);
+	});
+
 	it("按 projectID 归组，不在项目节点上的会话不混入", () => {
 		const sessions = [
 			{ nodeID: "node-1", session: session("mine", "2026-11-14T10:00:00Z") },

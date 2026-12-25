@@ -283,6 +283,16 @@ describe("project aggregation", () => {
 		expect(JSON.parse(String(init.body))).toEqual({ node_id: "n1" });
 	});
 
+	it("setProjectArchived 编码项目 key 并提交归档标记", async () => {
+		stubFetch(new Response(null, { status: 204 }));
+		const api = createApiClient();
+		await api.setProjectArchived("global:/w/repo", true);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/projects/global%3A%2Fw%2Frepo/archived");
+		const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+		expect(init.method).toBe("PUT");
+		expect(JSON.parse(String(init.body))).toEqual({ archived: true });
+	});
+
 	it("getPreferences 返回 values 映射", async () => {
 		stubFetch(
 			new Response(JSON.stringify({ values: { "inbox.dir.n1": "/w/inbox" } }), { status: 200 }),

@@ -220,6 +220,7 @@ export interface ApiClient {
 	createProject(node: string, name: string): Promise<ProjectCreateResult>;
 	routeTask(node: string, directory: string, text: string): Promise<TaskRouteDecision>;
 	setProjectPrimaryNode(projectKey: string, node: string): Promise<unknown>;
+	setProjectArchived(projectKey: string, archived: boolean): Promise<unknown>;
 	listSchedules(): Promise<Schedule[]>;
 	createSchedule(input: ScheduleInput): Promise<Schedule>;
 	updateSchedule(id: string, patch: SchedulePatch): Promise<Schedule>;
@@ -685,6 +686,12 @@ export function createApiClient(ctx: RequestContext = {}): ApiClient {
 			request<unknown>(`/api/projects/${encodeURIComponent(projectKey)}/primary-node`, {
 				method: "PUT",
 				body: JSON.stringify({ node_id: node }),
+			}),
+
+		setProjectArchived: (projectKey, archived) =>
+			request<unknown>(`/api/projects/${encodeURIComponent(projectKey)}/archived`, {
+				method: "PUT",
+				body: JSON.stringify({ archived }),
 			}),
 
 		listSchedules: () => request<Schedule[]>("/api/schedules"),

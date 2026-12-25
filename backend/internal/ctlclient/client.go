@@ -159,8 +159,8 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 func knownCode(code string) string {
 	switch code {
 	case ctlapi.CodeUnauthenticated, ctlapi.CodeForbidden, ctlapi.CodeNotFound,
-		ctlapi.CodeInvalidArgument, ctlapi.CodeConflict, ctlapi.CodeUnavailable,
-		ctlapi.CodeUnsupported, ctlapi.CodeInternal, ctlapi.CodeNodeUnclaimed:
+		ctlapi.CodeInvalidArgument, ctlapi.CodeConflict, ctlapi.CodeProjectArchived,
+		ctlapi.CodeUnavailable, ctlapi.CodeUnsupported, ctlapi.CodeInternal, ctlapi.CodeNodeUnclaimed:
 		return code
 	default:
 		return ctlapi.CodeInternal
@@ -212,6 +212,12 @@ func (c *Client) Projects(ctx context.Context) ([]ctlapi.Project, error) {
 		return nil, err
 	}
 	return projects, nil
+}
+
+// SetProjectArchived 设置本节点项目的归档标记。
+func (c *Client) SetProjectArchived(ctx context.Context, key string, archived bool) error {
+	path := "/api/ctl/v1/projects/" + url.PathEscape(key) + "/archived"
+	return c.do(ctx, http.MethodPut, path, ctlapi.ProjectArchiveInput{Archived: archived}, nil)
 }
 
 func (c *Client) ListSchedules(ctx context.Context, project string) ([]ctlapi.Schedule, error) {

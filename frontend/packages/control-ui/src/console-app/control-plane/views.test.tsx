@@ -13,6 +13,7 @@ const { mockClient } = vi.hoisted(() => ({
 		getOverview: vi.fn(),
 		listNodeForms: vi.fn(),
 		setProjectPrimaryNode: vi.fn(),
+		setProjectArchived: vi.fn(),
 		claimPreview: vi.fn(),
 		claimConfirm: vi.fn(),
 		setNodeColor: vi.fn(),
@@ -147,6 +148,39 @@ describe("WorkspacesView", () => {
 		fireEvent.click(screen.getByText("离线"));
 		expect(screen.queryByText("demo")).toBeNull();
 		expect(screen.getByText("other")).toBeTruthy();
+	});
+
+	it("归档项目调用接口并移入已归档分区", async () => {
+		mockClient.listProjects.mockResolvedValue([
+			{
+				key: "proj-1",
+				id: "p1",
+				canonical: "/work/demo",
+				archived: true,
+				nodes: [{ node_id: "node-1", online: true, last_seen: "2026-11-24T00:00:00Z" }],
+				last_seen: "2026-11-24T00:00:00Z",
+			},
+			{
+				key: "proj-2",
+				id: "p2",
+				canonical: "/work/live",
+				nodes: [{ node_id: "node-1", online: true, last_seen: "2026-11-24T00:00:00Z" }],
+				last_seen: "2026-11-24T00:00:00Z",
+			},
+		]);
+		mockClient.setProjectArchived.mockResolvedValue(null);
+
+		render(<WorkspacesView onOpenWorkspace={vi.fn()} onOpenNodes={vi.fn()} />);
+
+		await screen.findByText("live");
+		expect(screen.getByText("已归档 (1)")).toBeTruthy();
+		expect(screen.getByText("已归档", { selector: "span" })).toBeTruthy();
+		fireEvent.click(screen.getByLabelText("取消归档项目"));
+
+		await waitFor(() =>
+			expect(mockClient.setProjectArchived).toHaveBeenCalledWith("proj-1", false),
+		);
+		await waitFor(() => expect(screen.queryByText("已归档 (1)")).toBeNull());
 	});
 });
 

@@ -240,6 +240,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.nodeRoute(mux, "GET /api/nodes/{id}/projects", a.handleNodeProjects)
 	a.nodeRoute(mux, "POST /api/nodes/{id}/projects", a.handleCreateProject)
 	mux.HandleFunc("PUT /api/projects/{key}/primary-node", a.handleSetProjectPrimaryNode)
+	mux.HandleFunc("PUT /api/projects/{key}/archived", a.handleSetProjectArchived)
 	mux.HandleFunc("GET /api/preferences", a.handleListPreferences)
 	mux.HandleFunc("PUT /api/preferences/{key}", a.handleSetPreference)
 

@@ -214,6 +214,28 @@ export function ProjectView({
 		}
 	};
 
+	const toggleArchived = async () => {
+		if (!project) return;
+		const next = !project.archived;
+		const previous = project;
+		setProject({ ...project, archived: next });
+		setAllProjects((current) =>
+			current.map((item) => (item.key === project.key ? { ...item, archived: next } : item)),
+		);
+		setActionError(null);
+		try {
+			await client.setProjectArchived(project.key, next);
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : "无法更新归档状态");
+			setProject(previous);
+			setAllProjects((current) =>
+				current.map((item) =>
+					item.key === project.key ? { ...item, archived: previous.archived } : item,
+				),
+			);
+		}
+	};
+
 	const send = async (
 		text: string,
 		files: File[],
@@ -292,6 +314,7 @@ export function ProjectView({
 				description={resolved?.canonical ?? project.canonical}
 				meta={
 					<>
+						{project.archived ? <Badge variant="outline">已归档</Badge> : null}
 						{project.vcs ? <Badge variant="secondary">{project.vcs}</Badge> : null}
 						<span className="lework-chip lework-chip-neutral">
 							{onlineNodeIDs.length}/{project.nodes.length} 个节点在线
@@ -300,6 +323,22 @@ export function ProjectView({
 				}
 				actions={
 					<>
+						<Button
+							variant="outline"
+							size="sm"
+							className="gap-1.5"
+							onClick={() => void toggleArchived()}
+						>
+							{project.archived ? (
+								<>
+									<ArchiveRestore className="size-3.5" /> 取消归档
+								</>
+							) : (
+								<>
+									<Archive className="size-3.5" /> 归档
+								</>
+							)}
+						</Button>
 						<Button variant="outline" size="sm" onClick={onOpenFiles}>
 							文件
 						</Button>
@@ -399,6 +438,7 @@ export function ProjectView({
 				<ScheduleSection
 					projectKey={project.key}
 					online={resolved?.online ?? false}
+					archived={Boolean(project.archived)}
 					onOpenSession={onOpenSession}
 				/>
 

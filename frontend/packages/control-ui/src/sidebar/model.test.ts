@@ -172,6 +172,36 @@ describe("buildSidebarGroups", () => {
 		).toEqual(["b", "a"]);
 	});
 
+	it("已归档项目即使有更新活动也沉底", () => {
+		const active = project("active", "/work/active");
+		const archived = { ...project("archived", "/work/archived"), archived: true };
+		const rows = [
+			{
+				nodeID: "node-1",
+				session: {
+					id: "a1",
+					projectID: "active",
+					directory: "/work/active",
+					updatedAt: "2026-11-01T00:00:00Z",
+				},
+			},
+			{
+				nodeID: "node-1",
+				session: {
+					id: "b1",
+					projectID: "archived",
+					directory: "/work/archived",
+					updatedAt: "2026-11-30T00:00:00Z",
+				},
+			},
+		];
+		expect(
+			buildSidebarGroups([archived, active], rows, ["node-1"]).groups.map(
+				(group) => group.project.key,
+			),
+		).toEqual(["active", "archived"]);
+	});
+
 	it("全组已归档时按最新归档活动排序", () => {
 		const rows = [
 			ref("node-1", "older", "2026-11-01T00:00:00Z"),

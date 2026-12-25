@@ -668,6 +668,38 @@ func TestProjectPreferencesAreScopedPerUser(t *testing.T) {
 	}
 }
 
+// TestProjectArchivePreservesOtherPreferences 固化归档只改标记，不覆盖
+// 同一项目上的主节点等已有配置，取消归档也走同一条路径。
+func TestProjectArchivePreservesOtherPreferences(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	if err := s.SetProjectPrimaryNodeFor(ctx, "u1", "abc", "node_1"); err != nil {
+		t.Fatalf("set primary: %v", err)
+	}
+	if err := s.SetProjectArchivedFor(ctx, "u1", "abc", true); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	prefs, err := s.ListProjectPreferencesFor(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prefs) != 1 || !prefs[0].Archived || prefs[0].PrimaryNodeID != "node_1" {
+		t.Fatalf("prefs = %#v, want archived with primary preserved", prefs)
+	}
+
+	if err := s.SetProjectArchivedFor(ctx, "u1", "abc", false); err != nil {
+		t.Fatalf("unarchive: %v", err)
+	}
+	prefs, err = s.ListProjectPreferencesFor(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prefs) != 1 || prefs[0].Archived || prefs[0].PrimaryNodeID != "node_1" {
+		t.Fatalf("prefs = %#v, want unarchived with primary preserved", prefs)
+	}
+}
+
 // TestDeprecatedPreferenceWrappersUseLegacyNamespace 固化旧方法只是
 // userID == "" 的包装：行为与改造前一致，且不触碰任何账号命名空间。
 func TestDeprecatedPreferenceWrappersUseLegacyNamespace(t *testing.T) {

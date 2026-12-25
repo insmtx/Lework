@@ -545,6 +545,63 @@ func TestRunNowManualDoesNotAdvanceNextRun(t *testing.T) {
 	}
 }
 
+// TestRunDueSkipsArchivedProjectThenResumes 固化归档项目：到点跳过并推进下一次
+// 时间，不写触发记录也不刷新 last_run_at；取消归档后计划按原配置恢复执行。
+func TestRunDueSkipsArchivedProjectThenResumes(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	n := addOnlineNode(t, st, "a", now)
+	addProjectIndex(t, st, "p1", n.ID, "/work/p1")
+	if err := st.AddNodeMember(ctx, store.NodeMember{NodeID: n.ID, UserID: "u1", Role: store.NodeRoleOwner}); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	_, _ = st.CreateSchedule(ctx, store.Schedule{
+		ID: "sch_1", UserID: "u1", ProjectKey: "p1", Name: "检查", Instruction: "跑一下",
+		Cadence: store.ScheduleCadenceDaily, Timezone: "Asia/Shanghai", Hour: 21,
+		Enabled: true, NextRunAt: ptrTime(now.Add(-time.Minute)),
+	})
+	if err := st.SetProjectArchivedFor(ctx, "u1", "p1", true); err != nil {
+		t.Fatalf("archive project: %v", err)
+	}
+	router := newFakeRouter()
+	e := NewExecutor(st, router, Config{Now: func() time.Time { return now }, HeartbeatTimeout: time.Minute})
+	if err := e.RunDue(ctx); err != nil {
+		t.Fatalf("run due: %v", err)
+	}
+	if calls := router.called(); len(calls) != 0 {
+		t.Fatalf("router calls = %+v, want none for archived project", calls)
+	}
+	runs, err := st.ListLastRunsFor(ctx, []string{"sch_1"})
+	if err != nil {
+		t.Fatalf("list last runs: %v", err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("runs = %+v, want no trigger record", runs)
+	}
+	sch, _, _ := st.GetScheduleFor(ctx, "u1", "sch_1")
+	if sch.NextRunAt == nil || !sch.NextRunAt.After(now) || sch.LastRunAt != nil || sch.LeaseOwner != "" {
+		t.Fatalf("schedule = %+v, want advanced without last_run_at and lease", sch)
+	}
+	if _, err := e.RunNow(ctx, "u1", "sch_1"); !errors.Is(err, ErrProjectArchived) {
+		t.Fatalf("run now err = %v, want ErrProjectArchived", err)
+	}
+
+	if err := st.SetProjectArchivedFor(ctx, "u1", "p1", false); err != nil {
+		t.Fatalf("unarchive project: %v", err)
+	}
+	sch.NextRunAt = ptrTime(now.Add(-time.Minute))
+	if updated, err := st.UpdateScheduleFor(ctx, "u1", sch); err != nil || !updated {
+		t.Fatalf("reset next_run_at: updated=%v err=%v", updated, err)
+	}
+	if err := e.RunDue(ctx); err != nil {
+		t.Fatalf("run due after unarchive: %v", err)
+	}
+	if got := router.count("session.prompt"); got != 1 {
+		t.Fatalf("prompt calls = %d, want 1 after unarchive", got)
+	}
+}
+
 func TestRunDueSkipsTerminalOccurrence(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

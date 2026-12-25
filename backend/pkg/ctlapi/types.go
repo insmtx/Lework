@@ -13,12 +13,13 @@ import (
 const APIVersion = "v1"
 
 const (
-	FeatureSchedules = "schedules"
-	FeatureProjects  = "projects"
-	FeatureRun       = "run"
-	FeatureRuns      = "runs"
-	FeatureOutput    = "output"
-	FeatureTasks     = "tasks"
+	FeatureSchedules      = "schedules"
+	FeatureProjects       = "projects"
+	FeatureProjectArchive = "project-archive"
+	FeatureRun            = "run"
+	FeatureRuns           = "runs"
+	FeatureOutput         = "output"
+	FeatureTasks          = "tasks"
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 	CodeUnsupported     = "unsupported"
 	CodeInternal        = "internal"
 	CodeNodeUnclaimed   = "node_unclaimed"
+	CodeProjectArchived = "project_archived"
 )
 
 // Envelope 是所有 ctl 响应的外层：schema 标识线格式版本，ok 表示成功与否。
@@ -71,9 +73,15 @@ type Node struct {
 
 // Project 是本节点上项目索引的一行；key 是跨节点聚合用的稳定标识。
 type Project struct {
-	Key  string `json:"key"`
-	Path string `json:"path"`
-	VCS  string `json:"vcs"`
+	Key      string `json:"key"`
+	Path     string `json:"path"`
+	VCS      string `json:"vcs"`
+	Archived bool   `json:"archived"`
+}
+
+// ProjectArchiveInput 是设置项目归档标记的请求体。
+type ProjectArchiveInput struct {
+	Archived bool `json:"archived"`
 }
 
 // Schedule 是 ctl 看到的计划视图；last_run 只有存在触发记录时非空。

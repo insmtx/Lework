@@ -69,7 +69,7 @@ func exitCode(err error) int {
 		return 4
 	case ctlclient.IsCode(err, ctlapi.CodeNotFound):
 		return 5
-	case ctlclient.IsCode(err, ctlapi.CodeConflict):
+	case ctlclient.IsCode(err, ctlapi.CodeConflict), ctlclient.IsCode(err, ctlapi.CodeProjectArchived):
 		return 6
 	default:
 		return 1
@@ -127,6 +127,7 @@ Examples:
   lework ctl meta
   lework ctl node
   lework ctl project list
+  lework ctl project archive demo
   lework ctl task list
   lework ctl schedule list --project demo
   lework ctl schedule create --project demo --name 巡检 --instruction 检查 --every 2h
@@ -417,15 +418,64 @@ func newCtlProjectCommand(o *ctlOptions) *cobra.Command {
 		Use:   "project",
 		Short: "Inspect projects on this node",
 	})
-	cmd.AddCommand(silence(&cobra.Command{
-		Use:   "list",
-		Short: "List projects on this node",
-		Args:  o.exactArgs(0),
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return o.report(cmd, runCtlProjectList(cmd, o))
-		},
-	}))
+	cmd.AddCommand(
+		silence(&cobra.Command{
+			Use:   "list",
+			Short: "List projects on this node",
+			Args:  o.exactArgs(0),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return o.report(cmd, runCtlProjectList(cmd, o))
+			},
+		}),
+		silence(&cobra.Command{
+			Use:   "archive KEY",
+			Short: "Archive a project on this node",
+			Args:  o.exactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return o.report(cmd, runCtlProjectArchive(cmd, o, args[0], true))
+			},
+		}),
+		silence(&cobra.Command{
+			Use:   "unarchive KEY",
+			Short: "Unarchive a project on this node",
+			Args:  o.exactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return o.report(cmd, runCtlProjectArchive(cmd, o, args[0], false))
+			},
+		}),
+	)
 	return cmd
+}
+
+func runCtlProjectArchive(cmd *cobra.Command, o *ctlOptions, key string, archived bool) error {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return &exitError{code: 2, err: errors.New("project key is required")}
+	}
+	path := "/api/ctl/v1/projects/" + url.PathEscape(key) + "/archived"
+	in := ctlapi.ProjectArchiveInput{Archived: archived}
+	if o.dryRun {
+		return o.printDryRun(cmd, http.MethodPut, path, in)
+	}
+	client, err := o.session(0)
+	if err != nil {
+		return err
+	}
+	if err := ensureMeta(cmd.Context(), client, ctlapi.FeatureProjectArchive); err != nil {
+		return err
+	}
+	if err := client.SetProjectArchived(cmd.Context(), key, archived); err != nil {
+		return err
+	}
+	if o.json {
+		return o.writeJSON(cmd, map[string]any{"key": key, "archived": archived})
+	}
+	action := "已归档项目"
+	if !archived {
+		action = "已取消归档项目"
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", action, key)
+	return nil
 }
 
 func runCtlProjectList(cmd *cobra.Command, o *ctlOptions) error {
@@ -447,9 +497,10 @@ func runCtlProjectList(cmd *cobra.Command, o *ctlOptions) error {
 		return o.writeJSON(cmd, projects)
 	}
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "KEY\t路径\tVCS")
+	fmt.Fprintln(tw, "KEY\t路径\tVCS\t归档")
 	for _, project := range projects {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", project.Key, project.Path, orDash(project.VCS))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", project.Key, project.Path, orDash(project.VCS),
+			map[bool]string{true: "是", false: "-"}[project.Archived])
 	}
 	return tw.Flush()
 }

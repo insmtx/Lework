@@ -13,6 +13,7 @@ import (
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/projectkey"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectpref"
 	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 )
@@ -359,6 +360,15 @@ func (a *API) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "project not found")
 		return
 	}
+	archived, err := projectpref.Archived(ctx, a.store, principal.UserID, projectKey)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if archived {
+		writeAPIError(w, http.StatusConflict, "project_archived", "project is archived")
+		return
+	}
 
 	next, err := schedule.NextOccurrence(sch, time.Now())
 	if err != nil {
@@ -503,6 +513,10 @@ func (a *API) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, schedule.ErrScheduleNotFound) {
 			writeAPIError(w, http.StatusNotFound, "not_found", "schedule not found")
+			return
+		}
+		if errors.Is(err, schedule.ErrProjectArchived) {
+			writeAPIError(w, http.StatusConflict, "project_archived", "project is archived")
 			return
 		}
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "internal error")

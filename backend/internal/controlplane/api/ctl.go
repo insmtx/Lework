@@ -14,6 +14,7 @@ import (
 
 	"github.com/insmtx/lework/backend/internal/controlplane/authz"
 	"github.com/insmtx/lework/backend/internal/controlplane/node"
+	"github.com/insmtx/lework/backend/internal/controlplane/projectpref"
 	"github.com/insmtx/lework/backend/internal/controlplane/schedule"
 	"github.com/insmtx/lework/backend/internal/controlplane/store"
 	"github.com/insmtx/lework/backend/pkg/ctlapi"
@@ -23,6 +24,7 @@ import (
 var ctlScopes = []string{
 	string(authz.CtlNodeRead),
 	string(authz.CtlProjectRead),
+	string(authz.CtlProjectWrite),
 	string(authz.CtlTaskRead),
 	string(authz.CtlScheduleRead),
 	string(authz.CtlScheduleWrite),
@@ -33,6 +35,7 @@ var ctlScopes = []string{
 var ctlFeatures = []string{
 	ctlapi.FeatureSchedules,
 	ctlapi.FeatureProjects,
+	ctlapi.FeatureProjectArchive,
 	ctlapi.FeatureRun,
 	ctlapi.FeatureRuns,
 	ctlapi.FeatureOutput,
@@ -47,6 +50,7 @@ func (a *API) RegisterCtl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ctl/v1/meta", a.ctl(a.handleCtlMeta))
 	mux.HandleFunc("GET /api/ctl/v1/node", a.ctl(a.handleCtlNode))
 	mux.HandleFunc("GET /api/ctl/v1/projects", a.ctl(a.handleCtlProjects))
+	mux.HandleFunc("PUT /api/ctl/v1/projects/{key}/archived", a.ctl(a.handleCtlProjectArchived))
 	mux.HandleFunc("GET /api/ctl/v1/tasks", a.ctl(a.handleCtlTasks))
 	mux.HandleFunc("GET /api/ctl/v1/schedules", a.ctl(a.handleCtlSchedules))
 	mux.HandleFunc("GET /api/ctl/v1/schedules/{id}", a.ctl(a.handleCtlScheduleGet))
@@ -144,6 +148,12 @@ func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
 		return
 	}
+	prefs, err := a.store.ListProjectPreferencesFor(r.Context(), p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	archived := projectpref.ArchivedSet(prefs, merges)
 	out := make([]ctlapi.Project, 0, len(rows))
 	for _, row := range rows {
 		if row.NodeID != p.NodeID {
@@ -157,9 +167,68 @@ func (a *API) handleCtlProjects(w http.ResponseWriter, r *http.Request, p authz.
 		if key == "" {
 			key = row.ProjectKey
 		}
-		out = append(out, ctlapi.Project{Key: resolveProjectMerge(merges, key), Path: row.Canonical, VCS: row.VCS})
+		key = resolveProjectMerge(merges, key)
+		out = append(out, ctlapi.Project{
+			Key:      key,
+			Path:     row.Canonical,
+			VCS:      row.VCS,
+			Archived: projectpref.IsArchived(archived, merges, key),
+		})
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return !out[i].Archived && out[j].Archived
+	})
 	writeCtlData(w, out)
+}
+
+// handleCtlProjectArchived 设置本节点项目的归档标记，保存到节点 owner 的偏好。
+func (a *API) handleCtlProjectArchived(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	if !authz.CtlAllowed(p, authz.CtlProjectWrite) {
+		writeCtlError(w, http.StatusForbidden, ctlapi.CodeForbidden, "forbidden")
+		return
+	}
+	key := r.PathValue("key")
+	if strings.TrimSpace(key) == "" {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "project key is required")
+		return
+	}
+	var in ctlapi.ProjectArchiveInput
+	if err := decodeRequest(w, r, &in); err != nil {
+		writeCtlError(w, http.StatusBadRequest, ctlapi.CodeInvalidArgument, "invalid request body")
+		return
+	}
+	rows, err := a.store.ListProjectIndexByNode(r.Context(), p.NodeID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	merges, err := loadProjectMerges(r.Context(), a.store, p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	target := ""
+	for _, row := range rows {
+		rawCard := row.CardKey
+		if rawCard == "" {
+			rawCard = row.ProjectKey
+		}
+		card := resolveProjectMerge(merges, rawCard)
+		if row.ProjectKey == key || rawCard == key || card == key ||
+			resolveProjectMerge(merges, row.ProjectKey) == key {
+			target = card
+			break
+		}
+	}
+	if target == "" {
+		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
+		return
+	}
+	if err := a.store.SetProjectArchivedFor(r.Context(), p.UserID, target, in.Archived); err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleCtlTasks 列出本节点在时间窗内更新过的顶层会话。
@@ -194,6 +263,12 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
 		return
 	}
+	prefs, err := a.store.ListProjectPreferencesFor(r.Context(), p.UserID)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	archived := projectpref.ArchivedSet(prefs, merges)
 	if project != "" && !ctlProjectKnown(rows, project, merges) {
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
 		return
@@ -220,6 +295,9 @@ func (a *API) handleCtlTasks(w http.ResponseWriter, r *http.Request, p authz.Pri
 		}
 		if project != "" && view.ProjectKey != project {
 			continue
+		}
+		if project == "" && projectpref.IsArchived(archived, merges, view.ProjectKey) {
+			continue // 日常任务列表隐藏归档项目；显式按项目查询仍可参考
 		}
 		updated, _ := time.Parse(time.RFC3339, view.UpdatedAt)
 		if !ctlInWindow(updated, since, until) {
@@ -379,6 +457,15 @@ func (a *API) handleCtlScheduleCreate(w http.ResponseWriter, r *http.Request, p 
 	}
 	if !onNode {
 		writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "project not found")
+		return
+	}
+	archived, err := projectpref.Archived(r.Context(), a.store, p.UserID, projectKey)
+	if err != nil {
+		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")
+		return
+	}
+	if archived {
+		writeCtlError(w, http.StatusConflict, ctlapi.CodeProjectArchived, "project is archived")
 		return
 	}
 
@@ -598,6 +685,10 @@ func (a *API) handleCtlScheduleRun(w http.ResponseWriter, r *http.Request, p aut
 	if err != nil {
 		if errors.Is(err, schedule.ErrScheduleNotFound) {
 			writeCtlError(w, http.StatusNotFound, ctlapi.CodeNotFound, "schedule not found")
+			return
+		}
+		if errors.Is(err, schedule.ErrProjectArchived) {
+			writeCtlError(w, http.StatusConflict, ctlapi.CodeProjectArchived, "project is archived")
 			return
 		}
 		writeCtlError(w, http.StatusInternalServerError, ctlapi.CodeInternal, "internal error")

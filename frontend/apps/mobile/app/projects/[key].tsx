@@ -62,6 +62,7 @@ export default function ProjectScreen() {
 		error,
 		refresh,
 		setPrimaryNode,
+		setProjectArchived,
 		isArchived,
 		isMarkedArchived,
 		setArchived,
@@ -313,6 +314,13 @@ export default function ProjectScreen() {
 		[projectKey, setPrimaryNode],
 	);
 
+	const toggleArchived = useCallback(() => {
+		if (!project) return;
+		void setProjectArchived(project.key, !project.archived).catch((caught: unknown) => {
+			Alert.alert("操作失败", caught instanceof Error ? caught.message : "请稍后重试");
+		});
+	}, [project, setProjectArchived]);
+
 	if (settingsLoading) {
 		return <LoadingScreen text="正在加载项目…" />;
 	}
@@ -372,13 +380,26 @@ export default function ProjectScreen() {
 				ListHeaderComponent={
 					<View style={styles.header}>
 						<Text style={styles.meta}>{projectDirectoryOnNode(project, nodeID ?? "")}</Text>
-						<Pressable
-							accessibilityRole="button"
-							style={styles.filesLink}
-							onPress={() => router.push(filesRoute(project.key))}
-						>
-							<Text style={styles.filesText}>浏览文件 ›</Text>
-						</Pressable>
+						<View style={styles.actionRow}>
+							<Pressable
+								accessibilityRole="button"
+								style={styles.filesLink}
+								onPress={() => router.push(filesRoute(project.key))}
+							>
+								<Text style={styles.filesText}>浏览文件 ›</Text>
+							</Pressable>
+							<View style={styles.archiveRow}>
+								{project.archived ? <Text style={styles.archivedBadge}>已归档</Text> : null}
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel={project.archived ? "取消归档项目" : "归档项目"}
+									hitSlop={8}
+									onPress={toggleArchived}
+								>
+									<Text style={styles.archiveAction}>{project.archived ? "取消归档" : "归档"}</Text>
+								</Pressable>
+							</View>
+						</View>
 						<View style={styles.filterRow}>
 							<Pressable style={styles.primary} onPress={() => setPickerOpen(true)}>
 								<Text style={styles.primaryText}>主节点：{primaryLabel} ▾</Text>
@@ -397,6 +418,7 @@ export default function ProjectScreen() {
 						</View>
 						<SchedulePanel
 							projectKey={project.key}
+							archived={Boolean(project.archived)}
 							schedules={schedules}
 							onlineOf={scheduleOnline}
 							onOpenSession={openScheduleSession}
@@ -549,8 +571,20 @@ function createStyles(theme: Theme) {
 		empty: { paddingVertical: 32, alignItems: "center" },
 		title: { fontSize: 20, fontWeight: "700", color: colors.text },
 		meta: { fontSize: 12, color: colors.textSecondary },
+		actionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 		filesLink: { alignSelf: "flex-start", paddingVertical: 2 },
 		filesText: { fontSize: 13, color: colors.accent },
+		archiveRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+		archivedBadge: {
+			fontSize: 11,
+			color: colors.textSecondary,
+			borderWidth: 1,
+			borderColor: colors.border,
+			borderRadius: 6,
+			paddingHorizontal: 5,
+			paddingVertical: 1,
+		},
+		archiveAction: { fontSize: 13, color: colors.accent },
 		hint: { color: colors.textSecondary, textAlign: "center" },
 		warn: { fontSize: 12, color: colors.warning },
 		error: { fontSize: 12, color: colors.danger },

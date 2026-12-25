@@ -96,6 +96,9 @@ function latestActivity(
 // orderProjects 给出的顺序（last_seen 倒序、再按 key），跨刷新不会跳。
 function sortGroupsByActivity(groups: SidebarGroup[], inboxKey?: string | null): SidebarGroup[] {
 	return [...groups].sort((left, right) => {
+		const leftArchived = Boolean(left.project.archived);
+		const rightArchived = Boolean(right.project.archived);
+		if (leftArchived !== rightArchived) return leftArchived ? 1 : -1;
 		if (inboxKey) {
 			const leftInbox = left.project.key === inboxKey;
 			const rightInbox = right.project.key === inboxKey;

@@ -14,6 +14,7 @@ const { mockClient } = vi.hoisted(() => ({
 		sendPrompt: vi.fn(),
 		uploadFile: vi.fn(),
 		setProjectPrimaryNode: vi.fn(),
+		setProjectArchived: vi.fn(),
 		renameSession: vi.fn(),
 		deleteSession: vi.fn(),
 		listSchedules: vi.fn(),
@@ -138,6 +139,24 @@ describe("ProjectView", () => {
 		await screen.findByRole("heading", { name: "演示" });
 		fireEvent.change(screen.getByLabelText("主节点"), { target: { value: "n2" } });
 		await waitFor(() => expect(mockClient.setProjectPrimaryNode).toHaveBeenCalledWith("p1", "n2"));
+	});
+
+	it("项目页可以归档并取消归档", async () => {
+		mockClient.setProjectArchived.mockResolvedValue(null);
+		render(
+			<ProjectView
+				projectKey="p1"
+				onBack={vi.fn()}
+				onOpenSession={vi.fn()}
+				onOpenFiles={vi.fn()}
+			/>,
+		);
+		await screen.findByRole("heading", { name: "演示" });
+		fireEvent.click(screen.getByText("归档"));
+		await waitFor(() => expect(mockClient.setProjectArchived).toHaveBeenCalledWith("p1", true));
+		expect(await screen.findByText("已归档")).toBeTruthy();
+		fireEvent.click(screen.getByText("取消归档"));
+		await waitFor(() => expect(mockClient.setProjectArchived).toHaveBeenCalledWith("p1", false));
 	});
 
 	it("按节点筛选会话，不影响发送目标", async () => {

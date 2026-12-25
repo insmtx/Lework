@@ -36,6 +36,8 @@ export interface ScheduleSectionProps {
 	projects?: ProjectSummary[];
 	/** 项目页：当前项目主节点是否在线；汇总模式按 projects[].nodes 判断。 */
 	online?: boolean;
+	/** 项目页：当前项目已归档时暂停新建与立即运行。 */
+	archived?: boolean;
 	onOpenSession: (nodeID: string, sessionID: string) => void;
 }
 
@@ -82,6 +84,7 @@ export function ScheduleSection({
 	projectKey,
 	projects,
 	online,
+	archived,
 	onOpenSession,
 }: ScheduleSectionProps): React.ReactElement {
 	const { client } = useControlApi();
@@ -126,14 +129,23 @@ export function ScheduleSection({
 		() => new Map((projects ?? []).map((item) => [item.key, item.nodes.some((n) => n.online)])),
 		[projects],
 	);
+	const projectArchived = useMemo(
+		() => new Map((projects ?? []).map((item) => [item.key, Boolean(item.archived)])),
+		[projects],
+	);
 
 	const onlineOf = (schedule: Schedule): boolean =>
 		aggregate ? (projectOnline.get(schedule.project_key) ?? false) : Boolean(online);
+	const archivedOf = (schedule: Schedule): boolean =>
+		aggregate ? (projectArchived.get(schedule.project_key) ?? false) : Boolean(archived);
 
 	const openCreate = () => {
 		setDraft(emptyScheduleDraft(defaultTimezone()));
 		setDialogError(null);
-		setSelectedProject(aggregate ? (projects?.length === 1 ? (projects[0]?.key ?? "") : "") : "");
+		const activeProjects = (projects ?? []).filter((item) => !item.archived);
+		setSelectedProject(
+			aggregate ? (activeProjects.length === 1 ? (activeProjects[0]?.key ?? "") : "") : "",
+		);
 		setDialog({ kind: "create" });
 	};
 
@@ -168,6 +180,10 @@ export function ScheduleSection({
 		const targetProject = projectKey || selectedProject;
 		if (dialog.kind === "create" && !targetProject) {
 			setDialogError("请选择项目");
+			return;
+		}
+		if (dialog.kind === "create" && projectArchived.get(targetProject)) {
+			setDialogError("已归档项目不能新建计划，请先取消归档");
 			return;
 		}
 		setSaving(true);
@@ -238,13 +254,18 @@ export function ScheduleSection({
 		<section className="space-y-2">
 			<div className="flex items-center justify-between">
 				<h2 className="lework-section-title">计划</h2>
-				<Button size="sm" variant="outline" onClick={openCreate}>
+				<Button size="sm" variant="outline" disabled={!aggregate && archived} onClick={openCreate}>
 					新建
 				</Button>
 			</div>
 			{aggregate ? null : online ? null : (
 				<p className="text-xs text-[var(--lework-text-subtle)]">没有在线节点</p>
 			)}
+			{!aggregate && archived ? (
+				<p className="text-xs text-[var(--lework-text-subtle)]">
+					项目已归档，计划到期会自动跳过，取消归档后恢复；归档期间不能新建或立即运行。
+				</p>
+			) : null}
 			{actionError ? (
 				<p
 					role="alert"
@@ -310,7 +331,7 @@ export function ScheduleSection({
 							<Button
 								size="sm"
 								variant="outline"
-								disabled={!onlineOf(schedule) || busy === schedule.id}
+								disabled={!onlineOf(schedule) || archivedOf(schedule) || busy === schedule.id}
 								onClick={() => void run(schedule)}
 							>
 								立即运行
@@ -360,8 +381,9 @@ export function ScheduleSection({
 								>
 									<option value="">选择项目</option>
 									{(projects ?? []).map((project) => (
-										<option key={project.key} value={project.key}>
+										<option key={project.key} value={project.key} disabled={project.archived}>
 											{project.alias || project.canonical}
+											{project.archived ? "（已归档）" : ""}
 										</option>
 									))}
 								</select>
