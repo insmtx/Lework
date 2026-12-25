@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.18.62] - 2026-12-25
+
+### 新增
+
+- `lework ctl node list` 只读列出 owner 名下全部节点，不暴露节点凭证
+- `lework ctl task list --all-nodes` 按日期跨节点、跨项目汇总任务，输出带 `node_id`，个别节点离线时跳过
+
 ## [v0.18.61] - 2026-12-25
 
 ### 新增
