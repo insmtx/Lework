@@ -240,6 +240,23 @@ describe("MarkdownRenderer tables", () => {
 		expect(wrap).not.toBeNull();
 		expect(wrap?.querySelector("table")).not.toBeNull();
 	});
+
+	it("keeps the table container and horizontal scroll position across rerenders", () => {
+		const onOpen = vi.fn();
+		const content = "| a | b |\n| - | - |\n| 1 | 2 |";
+		const view = render(
+			<MarkdownRenderer content={content} fileLinks={{ directory: "/repo", onOpen }} />,
+		);
+		const wrap = view.container.querySelector(".markdown-table-wrap") as HTMLDivElement;
+		wrap.scrollLeft = 120;
+
+		view.rerender(
+			<MarkdownRenderer content={content} fileLinks={{ directory: "/repo", onOpen }} />,
+		);
+
+		expect(view.container.querySelector(".markdown-table-wrap")).toBe(wrap);
+		expect(wrap.scrollLeft).toBe(120);
+	});
 });
 
 describe("MarkdownRenderer diagrams", () => {

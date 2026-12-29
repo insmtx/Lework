@@ -1,7 +1,7 @@
 "use client";
 
 import { preserveMarkdownDiagrams, resolveWorkspaceTarget } from "@lework/api";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -105,12 +105,17 @@ function processContent(content: string): { text: string; planBlocks: PlanDirect
 	return segments;
 }
 
-function buildMarkdownComponents(
-	fileLinks?: MarkdownRendererProps["fileLinks"],
-	localPreview?: MarkdownRendererProps["localPreview"],
-): Components {
+type MarkdownRenderContext = {
+	fileLinks?: MarkdownRendererProps["fileLinks"];
+	localPreview?: MarkdownRendererProps["localPreview"];
+};
+
+// 组件函数一旦在渲染间换身份，React 会把整个子树卸载重建，表格横向滚动位置也会被清零；
+// 通过 ref 读取最新回调，让组件映射本身跨渲染保持稳定。
+function buildMarkdownComponents(context: { current: MarkdownRenderContext }): Components {
 	return {
 		a: ({ href, children, ...props }) => {
+			const { fileLinks, localPreview } = context.current;
 			const target = fileLinks ? resolveWorkspaceTarget(href ?? "", fileLinks.directory) : null;
 			if (fileLinks && target) {
 				return (
@@ -185,10 +190,9 @@ export function MarkdownRenderer({
 }: MarkdownRendererProps) {
 	const normalizedContent = useMemo(() => preserveMarkdownDiagrams(content), [content]);
 	const segments = useMemo(() => processContent(normalizedContent), [normalizedContent]);
-	const components = useMemo(
-		() => buildMarkdownComponents(fileLinks, localPreview),
-		[fileLinks, localPreview],
-	);
+	const renderContext = useRef<MarkdownRenderContext>({ fileLinks, localPreview });
+	renderContext.current = { fileLinks, localPreview };
+	const components = useMemo(() => buildMarkdownComponents(renderContext), []);
 	const rehypePlugins = useMemo(
 		() =>
 			fileLinks
