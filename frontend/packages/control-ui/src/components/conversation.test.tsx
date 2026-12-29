@@ -95,6 +95,27 @@ describe("Conversation synthetic events", () => {
 		expect(screen.getByText("提示").tagName).toBe("STRONG");
 		expect(screen.getByText("正文")).toBeTruthy();
 	});
+
+	it("隐藏过程时 synthetic 事件不展示", () => {
+		window.localStorage.setItem(
+			"lework-display-prefs",
+			JSON.stringify({ processDisplay: "hidden" }),
+		);
+		renderConversation([
+			{
+				id: "s1",
+				role: "synthetic",
+				text: [
+					'<background-result kind="shell" id="sh_1" state="completed" command="echo hi">',
+					"hi",
+					"</background-result>",
+				].join("\n"),
+			},
+		]);
+
+		expect(screen.queryByText("事件")).toBeNull();
+		expect(screen.queryByText("Shell")).toBeNull();
+	});
 });
 
 describe("Conversation copy", () => {

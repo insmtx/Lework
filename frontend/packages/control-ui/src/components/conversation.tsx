@@ -120,6 +120,8 @@ function isTurnVisible(
 	processDisplay: "hidden" | "brief" | "full",
 ): boolean {
 	if (message.role === "user" || message.role === "idle") return true;
+	// synthetic 是后台任务等合成事件，随过程展示一起隐藏。
+	if (message.role === "synthetic" && processDisplay === "hidden") return false;
 	if ((message.text ?? "").trim() !== "") return true;
 	if (message.error) return true;
 	if (

@@ -188,6 +188,12 @@ describe("sessionRows", () => {
 		const messages = [message({ id: "m1", parts: [{ type: "tool", tool: "question" }] })];
 		expect(ids(sessionRows(messages, hidden))).toEqual(["m1"]);
 	});
+
+	it("隐藏过程时 synthetic 事件不占位", () => {
+		const messages = [message({ id: "m1", role: "synthetic", text: "后台完成" })];
+		expect(sessionRows(messages, hidden)).toEqual([]);
+		expect(ids(sessionRows(messages, options))).toEqual(["m1"]);
+	});
 });
 
 describe("visibleToolParts", () => {

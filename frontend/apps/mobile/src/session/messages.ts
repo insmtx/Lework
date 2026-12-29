@@ -78,6 +78,8 @@ function isMessageVisible(
 	options: { toolDisplay: ToolDisplay; processDisplay: ProcessDisplay },
 ): boolean {
 	if (message.role === "idle") return shouldRenderMessage(message);
+	// synthetic 是后台任务等合成事件，随过程展示一起隐藏。
+	if (message.role === "synthetic" && options.processDisplay === "hidden") return false;
 	if (messageText(message).trim() !== "") return true;
 	if (message.error) return true;
 	if (visibleToolParts(message, options.toolDisplay).length > 0) return true;
