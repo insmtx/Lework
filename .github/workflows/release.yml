@@ -663,7 +663,9 @@ jobs:
       - backend
       - android
       - desktop
-    if: startsWith(github.ref, 'refs/tags/')
+    # 可选矩阵任务失败/被取消时 needs 会让本 job 默认跳过；这里改为进入后
+    # 按必需产物校验决定是否推进 LATEST.txt。
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -709,6 +711,8 @@ jobs:
       # 指向一个还没传完的版本。
       - name: Stage COS checksums
         shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
 
@@ -738,6 +742,25 @@ jobs:
             echo "::error::COS 布局缺少 server 或 android 产物"
             exit 1
           fi
+
+          # 可选目标（darwin/arm64、desktop mac-arm64）缺失不阻断；其余必需产物
+          # 缺失时必须在推进 LATEST.txt 前失败，避免客户端看到无包可下的新版本。
+          required_files=(
+            "cos-upload/server/lework-linux_amd64-${VERSION}.tar.gz"
+            "cos-upload/server/lework-linux_arm64-${VERSION}.tar.gz"
+            "cos-upload/server/lework-darwin_amd64-${VERSION}.tar.gz"
+            "cos-upload/server/lework-windows_amd64-${VERSION}.zip"
+            "cos-upload/android/lework-android-${VERSION}.zip"
+            "cos-upload/darwin/x64/latest-mac.yml"
+            "cos-upload/win32/x64/latest.yml"
+            "cos-upload/linux/x64/latest-linux.yml"
+          )
+          for file in "${required_files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "::error::缺少必需产物，拒绝推进 LATEST.txt：${file}"
+              exit 1
+            fi
+          done
 
           ( cd cos-upload && find . -type f ! -name 'SHA256SUMS.txt' -print0 \
               | sort -z | xargs -0 sha256sum > SHA256SUMS.txt )
