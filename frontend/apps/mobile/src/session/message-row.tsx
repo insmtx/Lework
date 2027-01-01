@@ -260,7 +260,14 @@ function createStyles(theme: Theme) {
 		actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 		actionButton: { paddingHorizontal: 6, paddingVertical: 4 },
 		userBubble: { backgroundColor: colors.userBubble, borderBottomRightRadius: 4 },
-		assistantBubble: { backgroundColor: colors.messageBubble, borderTopLeftRadius: 4 },
+		// Markdown 段落带 width:100%、列表内容 flex:1；气泡若靠内容收缩，Yoga 会按
+		// 第一段算出偏窄宽度并量错后续块高度，导致文字溢出压到相邻行。给助手气泡
+		// 确定宽度，Markdown 才有稳定约束；PC 端的助手消息同样是定宽容器。
+		assistantBubble: {
+			width: "82%",
+			backgroundColor: colors.messageBubble,
+			borderTopLeftRadius: 4,
+		},
 		messageText: { fontSize: 15, lineHeight: 21, color: colors.text },
 		userMessageText: { color: colors.userBubbleText },
 		reasoningCard: {
