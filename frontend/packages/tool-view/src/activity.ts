@@ -163,10 +163,7 @@ export function groupProcessRows(
 			rows.push({ kind: "message", message, index });
 			return;
 		}
-		if (!hasProcessContent(message)) {
-			flush();
-			return;
-		}
+		if (!hasProcessContent(message)) return;
 		group.push(message);
 	});
 

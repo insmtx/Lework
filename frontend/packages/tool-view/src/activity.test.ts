@@ -226,4 +226,31 @@ describe("groupProcessRows", () => {
 	it("跳过没有任何内容的占位消息", () => {
 		expect(groupProcessRows([message({ id: "m1" })], () => false)).toHaveLength(0);
 	});
+
+	it("无过程内容的隐藏占位消息不切断连续过程分组", () => {
+		const rows = groupProcessRows(
+			[
+				message({
+					id: "m1",
+					parts: [{ type: "tool", tool: "shell", timing: { kind: "tool", category: "shell" } }],
+				}),
+				message({ id: "m2", role: "compaction" }),
+				message({ id: "m3", role: "idle", outcome: "succeeded" }),
+				message({ id: "m4", parts: [{ type: "reasoning", text: "继续" }] }),
+				message({
+					id: "m5",
+					parts: [{ type: "tool", tool: "read", timing: { kind: "tool", category: "read" } }],
+				}),
+			],
+			() => false,
+		);
+
+		expect(rows).toEqual([
+			{
+				kind: "process",
+				id: "process:m1",
+				label: "1 次读取（1 耗时未知） · 1 次命令（1 耗时未知） · 1 段思考",
+			},
+		]);
+	});
 });

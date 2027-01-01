@@ -194,6 +194,18 @@ describe("sessionRows", () => {
 		expect(sessionRows(messages, hidden)).toEqual([]);
 		expect(ids(sessionRows(messages, options))).toEqual(["m1"]);
 	});
+
+	it("compaction 与成功 idle 占位消息不把连续过程拆成多行", () => {
+		const messages = [
+			message({ id: "m1", parts: [{ type: "tool", tool: "bash" }] }),
+			message({ id: "m2", role: "compaction" }),
+			message({ id: "m3", role: "idle", outcome: "succeeded" }),
+			message({ id: "m4", parts: [{ type: "tool", tool: "read" }] }),
+		];
+		expect(sessionRows(messages, hidden)).toEqual([
+			{ kind: "process", id: "process:m1", label: "2 个工具" },
+		]);
+	});
 });
 
 describe("visibleToolParts", () => {
